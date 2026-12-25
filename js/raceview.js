@@ -6,10 +6,10 @@ G.makeRaceView = (scene, world, ev) => {
   const g = new T.ShapeGeometry(s).rotateX(-Math.PI / 2), m = new T.MeshBasicMaterial({ transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, toneMapped: false }), mesh = new T.InstancedMesh(g, m, N);
   mesh.frustumCulled = false; mesh.renderOrder = 2; const M = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(0, 0, 0, 'YXZ'), p = new T.Vector3(), k = new T.Vector3(), c = COL.map(h => new T.Color(h)); for (let i = 0; i < N; i++) mesh.setColorAt(i, c[0]); scene.add(mesh);
   return {
-    // help: 'beginner' whole line, 'normal' only where you must slow down, 'none' nothing
+    // help: 'full' whole line, 'some' only where you must slow down, 'off' nothing
     update(help) {
-      const on = help !== 'none' && ev.rules && ev.state !== 'done' && !ev.pit; mesh.visible = !!on; if (!on) return;
-      ev.rules.guide(N, STEP).forEach((o, i) => { const show = help !== 'normal' || o.k > 0, y = world.ground(o.x, o.z), fx = -Math.sin(o.yaw), fz = -Math.cos(o.yaw), size = !show ? 0 : Math.min(1, (N - i) / 8) * (1 + i * .012); e.set(Math.atan2(world.ground(o.x + fx * 2, o.z + fz * 2) - y, 2), o.yaw, 0); M.compose(p.set(o.x, y + .04, o.z), q.setFromEuler(e), k.setScalar(size)); mesh.setMatrixAt(i, M); mesh.setColorAt(i, c[o.k]); });
+      const on = help !== 'off' && ev.rules && ev.state !== 'done' && !ev.pit; mesh.visible = !!on; if (!on) return;
+      ev.rules.guide(N, STEP).forEach((o, i) => { const show = help !== 'some' || o.k > 0, y = world.ground(o.x, o.z), fx = -Math.sin(o.yaw), fz = -Math.cos(o.yaw), size = !show ? 0 : Math.min(1, (N - i) / 8) * (1 + i * .012); e.set(Math.atan2(world.ground(o.x + fx * 2, o.z + fz * 2) - y, 2), o.yaw, 0); M.compose(p.set(o.x, y + .04, o.z), q.setFromEuler(e), k.setScalar(size)); mesh.setMatrixAt(i, M); mesh.setColorAt(i, c[o.k]); });
       mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
     },
     dispose() { scene.remove(mesh); g.dispose(); m.dispose(); mesh.dispose(); }

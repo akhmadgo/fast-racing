@@ -37,7 +37,7 @@ G.makeRaceHud = (def, kind, X) => {
   }
   // New things are explained once each, one at a time, when they first matter.
   const LESSONS = [
-    ['rc-line', p => settings.assist === 'beginner' && drove > 2.5, () => 'Follow the coloured line. Yellow: ease off. Red: brake'],
+    ['rc-line', p => settings.help === 'full' && drove > 2.5, () => 'Follow the coloured line. Yellow: ease off. Red: brake'],
     ['rc-boost', p => p.boost?.store > .6 && drove > 14 && !ev.corner && p.speed > 25, () => touch() ? 'Hold <b>Boost</b> on a straight for extra power' : `Hold ${kb('Shift')} on a straight for extra power`],
     ['rc-draft', p => p.draft > .45 && p.speed > 35, () => 'The car ahead breaks the wind for you. Pull out late and pass'],
     ['rc-dirty', p => p.dirty > .4 && ev.corner && ev.corner.dist < 40 && drove > 40, () => 'Close behind a car you have less grip in bends. Leave a gap'],
@@ -65,7 +65,7 @@ G.makeRaceHud = (def, kind, X) => {
     if ((tw -= dt) <= 0) { tw = .25; tower(); }
     T(E.cur, clock(num(tm.lap), 1)); const dl = tm.delta; Hm(E.sub, tm.deleted ? '<em class="bad">Lap will not count</em>' : dl != null && run ? `<em class="${dl <= 0 ? 'up' : 'dn'}">${signed(dl)}</em> to your best` : tm.last != null ? `Last ${clock(tm.last, 1)}${tm.best != null && !trial ? `, best ${clock(tm.best, 1)}` : ''}` : 'This lap');
     E.sec.forEach((e, i) => { const q = tm.sectors?.[i]; C(e, 's' + i, q ? q.diff == null || q.diff <= 0 ? 'up' : 'dn' : i === (tm.sector || 0) ? 'now' : ''); T(e, q ? q.t.toFixed(1) : ''); });
-    const b = run && settings.assist !== 'none' && !ev.pit ? ev.corner : null; hide(E.bend, !b); if (b) { C(E.bend, 'bend', 'bend box' + (b.brake === 2 ? ' brk' : b.brake ? ' ease' : '')); once(E.arr, b.dir, d => E.arr.style.transform = d === 'right' ? 'scaleX(-1)' : ''); T(E.bb, `${Math.round(spd(b.speed) / 5) * 5} ${sunit()}`); T(E.bs, b.brake === 2 ? 'Brake' : b.brake ? 'Ease off' : b.dist < 12 ? (b.dir === 'left' ? 'Left bend' : 'Right bend') : `${b.dir === 'left' ? 'Left' : 'Right'} in ${dist(Math.round(b.dist / 10) * 10)}`); }
+    const b = run && settings.help !== 'off' && !ev.pit ? ev.corner : null; hide(E.bend, !b); if (b) { C(E.bend, 'bend', 'bend box' + (b.brake === 2 ? ' brk' : b.brake ? ' ease' : '')); once(E.arr, b.dir, d => E.arr.style.transform = d === 'right' ? 'scaleX(-1)' : ''); T(E.bb, `${Math.round(spd(b.speed) / 5) * 5} ${sunit()}`); T(E.bs, b.brake === 2 ? 'Brake' : b.brake ? 'Ease off' : b.dist < 12 ? (b.dir === 'left' ? 'Left bend' : 'Right bend') : `${b.dir === 'left' ? 'Left' : 'Right'} in ${dist(Math.round(b.dist / 10) * 10)}`); }
     map(p, head);
     // start: red lights, or 3 2 1 before a timed lap
     const L = ev.lights, cd = st === 'countdown'; hide(E.lights, !(cd && L)); if (cd && L) E.lt.forEach((e, i) => C(e, 'l' + i, i < L.on ? 'on' : '')); const cn = cd && !L ? Math.max(1, Math.ceil(num(ev.countdown))) : null;
@@ -76,7 +76,7 @@ G.makeRaceHud = (def, kind, X) => {
     // one message at a time, most urgent first
     const u = p.q ? 1 - 2 * (p.q[0] ** 2 + p.q[2] ** 2) : 1, press = num(s.input?.gas) || num(s.input?.brake); if (run) { drove += sp > 3 ? dt : 0; idle = sp < 1.5 && !press ? idle + dt : 0; stuck = sp < .8 && press && !pit ? stuck + dt : sp > 2 ? 0 : stuck; tip = u < .35 && sp < 4 ? tip + dt : 0; }
     const R1 = touch() ? 'Tap <b>Recover</b>' : `Press ${kb('R')}`; let m = '', c = '';
-    if (cd) m = L ? settings.assist === 'beginner' ? touch() ? 'Hold Go. The car leaves by itself when the lights go out' : `Hold ${kb('W')}. The car leaves when the red lights go out` : 'Wait. Go when the red lights go out' : touch() ? 'Hold Go to drive when it says Go' : `When it says Go, hold ${kb('W')} to drive`;
+    if (cd) m = L ? settings.help === 'full' ? touch() ? 'Hold Go. The car leaves by itself when the lights go out' : `Hold ${kb('W')}. The car leaves when the red lights go out` : 'Wait. Go when the red lights go out' : touch() ? 'Hold Go to drive when it says Go' : `When it says Go, hold ${kb('W')} to drive`;
     if (cd && /lights went out/.test(ev.message || '')) { m = esc(ev.message); c = 'bad'; }
     else if (p.state === 'crashed') { m = `${esc(p.why || 'You crashed.')} ${R1} to carry on`; c = 'bad'; } else if (tip > .6) { m = `${R1} to get back on your wheels`; c = 'key'; } else if (stuck > 2) { m = `Stuck? ${R1} to get going again`; c = 'key'; }
     else if (run && ev.wrongWay) { m = 'Wrong way. Turn around'; c = 'bad'; } else if (run && idle > 1.4 && !pit) m = touch() ? 'Hold Go to drive' : `Hold ${kb('W')} to drive`;

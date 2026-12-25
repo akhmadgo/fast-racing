@@ -16,7 +16,7 @@
 //
 // Online: every computer judges the cars it drives itself (vehicle.remote is false there). snapshot() is plain JSON with those cars and, on
 // the host, the phase, the grid order and the lights. apply(snapshot) takes over the rows of cars that are remote here. Send it about
-// twice a second and after every new ev.rules.log entry. The driving help level is read from vehicle.help: 'beginner', 'normal' or 'none'. opts: host (false on guests), quali, seed (must be the same everywhere).
+// twice a second and after every new ev.rules.log entry. The driving help level is read from vehicle.assist: 'full', 'some' or 'off'. opts: host (false on guests), quali, seed (must be the same everywhere).
 {
 globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot, mod = (a, n) => (a % n + n) % n;
@@ -87,7 +87,7 @@ R.make = (ev, H) => {
   const pits = R.pitLane(data.track), lim = G.raceTools?.LIMITS?.[def.vehicle] || { base: 3, lock: 0.35, r: 1 }, kinds = typeof data.surface(c.pts[0][0], c.pts[0][1])?.kind === 'string';
   const cuts = data.track?.sectors?.length === 2 ? data.track.sectors : [L / 3, L * 2 / 3];
   units.forEach((u, q) => { u.id ??= u.player ? 'me' : u.name || 'car' + q; u.grid0 = u.grid; u.boxN = q; });
-  const byId = id => units.find(u => u.id === id), local = u => !u.vehicle.remote, assist = () => me.vehicle.help || 'normal', fixable = () => !!(pits && me.vehicle.service);
+  const byId = id => units.find(u => u.id === id), local = u => !u.vehicle.remote, assist = () => me.vehicle.assist || 'some', fixable = () => !!(pits && me.vehicle.service);
   let run = 0, total = 0, t0 = 0, tick = 0, judge = 0, best = null, trace = null, rec = null, tyre = null, logN = 0, hintT = 0, seen = {}, best3 = [];
   ev.phase = !isRace ? 'trial' : opts.quali ? 'quali' : 'race'; ev.run = 0; ev.racing = true; ev.ghost = null;
   const flying = () => ev.phase !== 'race', race = () => ev.phase === 'race';
@@ -152,7 +152,7 @@ R.make = (ev, H) => {
   function drive(u, w, dt, input) {
     const v = u.vehicle, sp = v.speed || 0, p = u.pit; if (!local(u)) return w;
     if (ev.state === 'countdown') {
-      if (!u.player || !race() || assist() === 'beginner' || u.falseStart || !input) return w;
+      if (!u.player || !race() || assist() === 'full' || u.falseStart || !input) return w;
       return input.gas > 0.02 ? { ...input, handbrake: false, boost: false } : { ...w, steer: input.steer || 0 };
     }
     if (u.finished) { const slow = sp > (u.player ? 30 : 45); return { ...w, gas: slow ? 0 : Math.min(w.gas || 0, 0.6), brake: slow ? Math.max(w.brake || 0, 0.12) : w.brake || 0, boost: false }; }
@@ -160,7 +160,7 @@ R.make = (ev, H) => {
       const box = pits.boxes[u.boxN % pits.boxes.length], togo = box.s - p.s; w = { ...w, boost: false };
       if (p.work > 0 && !p.done) return { gas: 0, brake: 1, steer: 0, handbrake: true, lean: 0 };
       if (sp > pits.speed + 0.2) { w.gas = 0; w.brake = Math.max(w.brake || 0, clamp((sp - pits.speed) * 0.25, 0.1, 1)); } else if (sp > pits.speed - 1.5) w.gas = Math.min(w.gas || 0, (pits.speed - sp) * 0.5 + 0.1);
-      if (u.player && v.service && !p.done && assist() !== 'none' && togo > -2.4) { const most = Math.sqrt(2 * 4 * Math.max(0, togo - 0.3)); if (sp > most) { w.gas = 0; w.brake = Math.max(w.brake || 0, clamp((sp - most) * 0.6 + 0.15, 0, 1)); } if (Math.abs(togo) < 1.2) { w.gas = 0; w.brake = 1; } }
+      if (u.player && v.service && !p.done && assist() !== 'off' && togo > -2.4) { const most = Math.sqrt(2 * 4 * Math.max(0, togo - 0.3)); if (sp > most) { w.gas = 0; w.brake = Math.max(w.brake || 0, clamp((sp - most) * 0.6 + 0.15, 0, 1)); } if (Math.abs(togo) < 1.2) { w.gas = 0; w.brake = 1; } }
       return w;
     }
     if (!u.player && v.boost && w.boost === undefined) { const near = units.some(o => o !== u && !o.gone && o.sx < u.sx && u.sx - o.sx < 25); return { ...w, boost: w.gas > 0.95 && sp > 25 && Math.abs(w.steer) < 0.12 && v.boost.store > (v.boost.on ? 0.05 : 0.4) && (v.draft > 0.25 || near) }; }

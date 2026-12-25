@@ -68,7 +68,7 @@ const Scenes = (() => {
   async function run() {
     if (busy || hold || !queue.length) return; busy = true; const j = queue.shift(); init(); const { w, W, H, globe } = j; let out;
     if (!gl) out = globe ? flat(w, 8, 8) : flat(w, W, H); else {
-      cv.width = W; cv.height = H; gl.viewport(0, 0, W, H); gl.uniform2f(U('R'), W, H); gl.uniform1i(U('W'), w === 'circuit' ? 2 : ALL.indexOf(w)); gl.uniform1i(U('AA'), globe ? 3 : 2); gl.uniform1i(U('GL'), globe ? 1 : 0); gl.uniform1f(U('SH'), H > W ? -.02 : -.10); gl.enable(gl.SCISSOR_TEST);
+      cv.width = W; cv.height = H; gl.viewport(0, 0, W, H); gl.uniform2f(U('R'), W, H); gl.uniform1i(U('W'), ALL.indexOf(w)); gl.uniform1i(U('AA'), globe ? 3 : 2); gl.uniform1i(U('GL'), globe ? 1 : 0); gl.uniform1f(U('SH'), H > W ? -.02 : -.10); gl.enable(gl.SCISSOR_TEST);
       const n = globe ? 1 : Math.max(4, Math.ceil(W * H / 90000)); for (let i = 0; i < n; i++) { gl.scissor(0, Math.floor(H * i / n), W, Math.ceil(H / n) + 1); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.flush(); if (n > 1) await new Promise(r => { let d = 0; const f = () => d++ || r(); requestAnimationFrame(f); setTimeout(f, 60); }); }
       out = document.createElement('canvas'); out.width = W; out.height = H; out.getContext('2d').drawImage(cv, 0, 0);
     }
@@ -93,7 +93,6 @@ const WORDS = {
   moon: { name: 'Moon', air: 'None', drive: 'You weigh a sixth of your Earth weight. Every bump can lift the wheels, and stopping takes a long time. There is no air, so drones cannot fly.' },
   earth: { name: 'Earth desert', air: 'Normal air', drive: 'Full weight on the tyres gives the shortest stops of the four worlds. Deep sand slows you down.' },
   proxima: { name: 'Proxima b', air: 'Unknown', drive: 'Nobody has seen this ground. Everything you see here is invented.' },
-  circuit: { name: 'Fallowmere', air: 'Normal air', drive: 'Smooth asphalt grips far better than sand. Brake in a straight line before each bend, then steer.' },
   titan: { name: 'Titan', air: 'Thick, cold nitrogen', drive: 'Gravity is weaker than on the Moon, but the air is thicker than on Earth. It slows you at speed, and drones lift off with little effort.' }
 };
 const KIND = { race: 'Race', trial: 'Time trial', jump: 'Longest jump', land: 'Precision landing', deliver: 'Delivery', dronerace: 'Drone race', free: 'Free roam', roam: 'Free roam' };
@@ -103,7 +102,7 @@ const FREE = d => d?.kind === 'story' || d?.kind === 'explore', isRoam = d => !d
 const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const clock = (s, d = 1) => { if (!Number.isFinite(s)) return '–'; const k = 10 ** d, r = Math.floor(Math.max(0, s) * k + 1e-6) / k, m = Math.floor(r / 60); return m + ':' + (r - m * 60).toFixed(d).padStart(d ? 3 + d : 2, '0'); };
 const value = (d, v) => G.formatValue && d.medals ? G.formatValue(d, v) : v == null || !Number.isFinite(+v) ? '–' : (d.unit || 's') === 's' ? clock(+v, 1) : dist(+v, 1);
-const settings = { volume: .8, muted: false, units: 'kmh', quality: 'high', drone: 'assisted', assist: 'beginner', hints: true, coached: {} };
+const settings = { volume: .8, muted: false, units: 'kmh', quality: 'high', drone: 'assisted', help: 'full', hints: true, coached: {} };
 const SKEY = 'planetgame.settings'; try { Object.assign(settings, JSON.parse(localStorage.getItem(SKEY) || '{}')); } catch {}
 const saveSettings = () => { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} };
 G.settings = settings;
@@ -263,7 +262,7 @@ G.makeUI = root => {
       <div><span class="lab" id="l-units">Speed and distance</span>${seg('units', [['kmh', 'km/h, metres'], ['mph', 'mph, feet']])}</div>
       <div><span class="lab" id="l-quality">Graphics<small>Choose a lower setting if the picture stutters</small></span>${seg('quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}</div>
       <div><span class="lab" id="l-drone">Drone flying<small>Assisted holds height and position for you. Manual gives you the raw throttle and tilt</small></span>${seg('drone', [['assisted', 'Assisted'], ['manual', 'Manual']])}</div>
-      <div><span class="lab" id="l-assist">Help in the single-seater<small>Beginner: a coloured line shows the way and where to brake, the car helps you not to spin and waits for the start lights. Normal: only the braking points. None: you are on your own. Gears always change by themselves</small></span>${seg('assist', [['beginner', 'Beginner'], ['normal', 'Normal'], ['none', 'None']])}</div>
+      <div><span class="lab" id="l-help">Help in the single-seater<small>Beginner: a coloured line shows the way and where to brake, the car helps you to stay on the road, to brake and not to spin, and it waits for the start lights. Normal: the braking points, and wheels that do not spin or lock. None: you are on your own. Gears always change by themselves</small></span>${seg('help', [['full', 'Beginner'], ['some', 'Normal'], ['off', 'None']])}</div>
       <div><span class="lab" id="l-hints">Key hints along the bottom</span>${seg('hints', [[true, 'Show'], [false, 'Hide']])}</div>
       ${playing ? '' : '<div class="rs"><span class="lab">Saved progress<small>Best results, medals and unlocked events on this device</small></span><button data-a="wipe" id="wipe">Reset progress</button></div>'}</div></div>`, after: volText };
     },

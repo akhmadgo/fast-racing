@@ -81,12 +81,12 @@ function raceExtras(r) {
   if (!r.ev.rules) return; r.line ||= G.makeRaceView(world.scene, world, r.ev); if (!r.ev.ghost || r.cast.some(c => c.ghost)) return;
   const v = r.ev.ghost.vehicle, model = G.makeModel(v.kind, { color: '#bfe6ff', rider: true, world: r.def.world }); G.seeThrough(model.root); world.scene.add(model.root); r.cast.push({ u: { ghost: true }, v, model, down: false, ghost: true });
 }
-function raceLook(r) { if (!r.ev.rules) return; for (const c of r.cast) c.model.root.visible = c.ghost ? r.ev.ghost?.active : !c.v.gone; r.line?.update(S.assist); }
+function raceLook(r) { if (!r.ev.rules) return; for (const c of r.cast) c.model.root.visible = c.ghost ? r.ev.ghost?.active : !c.v.gone; r.line?.update(S.help); }
 function begin() { const r = run; r.runN = r.ev.run; raceExtras(r); r.shown = false; r.after = 0; r.over = null; acc = 0; r.fx.clear(); world.clearDents(); r.cast.forEach(c => { c.down = false; c.was = null; c.model.reset(); }); cams.reset(cams.state.view); }
 
 const view = () => cams.state.view, eyes = () => run.me.v.kind !== 'drone' && view() === 1, held = () => run.me.v.kind === 'drone' && view() < 2;
 function physics(dt) {
-  const r = run, ev = r.ev, kind = r.me.v.kind; let inp = G.readInput(kind); if (ev.state === 'done') inp = null; t.input = inp; if (ev.rules) { r.me.v.help = S.assist; r.me.v.assist = S.assist !== 'none'; if (ev.run !== r.runN) begin(); }
+  const r = run, ev = r.ev, kind = r.me.v.kind; let inp = G.readInput(kind); if (ev.state === 'done') inp = null; t.input = inp; if (ev.rules) { r.me.v.assist = S.help; if (ev.run !== r.runN) begin(); }
   acc += Math.min(dt, .1) * t.speed;                             // time is never rounded; drawing blends the last two steps instead
   let n = 0, was = r.me.v.impact || 0; while (acc >= STEP - 1e-9 && n < 12 * t.speed) { acc -= STEP; n++; for (const c of r.cast) keep(c); ev.step(STEP, t.auto ? ev.autopilot(t.auto) : cams.steer(r.me.v, inp)); if (inp?.recover) inp = { ...inp, recover: false }; }
   for (const c of r.cast) { const v = c.v;
