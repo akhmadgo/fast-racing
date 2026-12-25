@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm'), ROOT = path.join(__dirname, '..');
 globalThis.G ??= {};
 const load = f => { const p = path.join(ROOT, f); if (fs.existsSync(p)) vm.runInThisContext(fs.readFileSync(p, 'utf8'), { filename: f }); };
-['js/util.js', 'js/worlds.js', 'js/ships.js', 'js/sites.js', 'js/robots.js', 'js/race.js', 'js/events.js', 'js/mining.js', 'js/factory.js', 'js/walker.js'].forEach(load);
+['js/util.js', 'js/worlds.js', 'js/ships.js', 'js/sites.js', 'js/robots.js', 'js/race.js', 'js/events.js', 'js/mining.js', 'js/factory.js', 'js/walker.js', 'js/missions.js'].forEach(load);
 const readPng = f => G.unpng(fs.readFileSync(path.join(ROOT, f))), cache = {};
 const world = async id => cache[id] ||= G.WORLDS[id] && fs.existsSync(path.join(ROOT, 'data', id, 'height.png')) || G.WORLDS[id]?.data === undefined && G.WORLDS[id] ? await G.worldData(id, readPng) : null;
 // centrelines of every course in a world, as points about 4 m apart
