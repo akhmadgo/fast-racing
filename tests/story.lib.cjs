@@ -44,7 +44,7 @@ class Bot {
   beside(q) { for (let r = 1.4; r < 4; r += 0.4) for (let a = 0; a < 6.28; a += 0.4) { const x = q.x + sin(a) * r, z = q.z + cos(a) * r; if (!this.W.data.rocks(x, z, 0.5).length && route([x, z], [q.x, q.z], 1.2, this.foot(2000))) return { x, z }; } return { x: q.x, z: q.z }; }
   ctx() { return { walker: this.w, vehicle: this.v, mode: this.mode, robots: this.robots, spots: this.W.s.spots, clock: this.t, world: this.W.id, data: this.W.data }; }
   foot(limit = 150000) { const D = this.W.data; return { cell: 0.4, hop: 0.3, limit, ground: D.ground, free: (x, z) => !D.rocks(x, z, 0.44).some(o => (o.h ?? o.r) > 0.3) && !(this.vs || []).some(v => v.kind !== 'drone' && G.vehicleSolid(v).some(o => hypot(o.x - x, o.z - z) < o.r + 0.42)) }; }
-  wheels(tight) { const D = this.W.data, sx = this.v.x, sz = this.v.z; return { cell: 3, hop: 1.15, limit: 400000, ground: D.ground, free: (x, z) => abs(x) < 1440 && abs(z) < 1440 && !D.rocks(x, z, tight && hypot(x - sx, z - sz) < 7 ? 1.3 : 2.3).some(o => (o.h ?? o.r) > 0.25) && !D.inside(x, z) }; }
+  wheels(tight, hop = 0.75) { const D = this.W.data, sx = this.v.x, sz = this.v.z; return { cell: 3, hop, limit: 400000, ground: D.ground, free: (x, z) => abs(x) < 1440 && abs(z) < 1440 && !D.rocks(x, z, tight && hypot(x - sx, z - sz) < 7 ? 1.3 : 2.3).some(o => (o.h ?? o.r) > 0.25) && !D.inside(x, z) }; }
   tick(u = {}) {
     this.t += DT; if (this.mode === 'walk') this.w.step(DT, u); else { this.v.step(DT, u); if (this.mode === 'drive') { this.w.x = this.v.x; this.w.z = this.v.z; this.w.y = this.v.y; } else this.w.step(DT, {}); }
     if (this.w.state === 'down') { this.falls++; this.w.recover(); } this.m.step(DT, this.ctx());
@@ -72,7 +72,7 @@ class Bot {
   drive(x, z, reach) {
     if (!this.on()) return false; const v = this.v; let back = 0;
     for (let tries = 0; tries < 8; tries++) {
-      if (hypot(v.x - x, v.z - z) <= reach) { this.halt(); return true; } const p = route([v.x, v.z], [x, z], reach - 1, this.wheels(tries > 3)) || route([v.x, v.z], [x, z], reach - 1, this.wheels(true)); if (!p) { this.block = `no route from ${v.x.toFixed(1)}, ${v.z.toFixed(1)}`; return false; } let i = 0, t = 0, lx = v.x, lz = v.z;
+      if (hypot(v.x - x, v.z - z) <= reach) { this.halt(); return true; } const go = q => route([v.x, v.z], [x, z], reach - 1, q), p = go(this.wheels(tries > 3)) || go(this.wheels(true)) || go(this.wheels(true, 1.15)); /* gentle slopes first: a quad with a rider stalls on a soft 30 degree bank */ if (!p) { this.block = `no route from ${v.x.toFixed(1)}, ${v.z.toFixed(1)}`; return false; } let i = 0, t = 0, lx = v.x, lz = v.z;
       while (t < 700) {
         const d = hypot(v.x - x, v.z - z); if (d <= reach) { this.halt(); return true; }
         const look = 4 + v.speed * 0.8; while (i < p.length - 1 && hypot(p[i][0] - v.x, p[i][1] - v.z) < look) i++;
