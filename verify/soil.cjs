@@ -1,5 +1,5 @@
 // Tyres on loose ground against terramechanics (Bekker pressure and sinkage, Janosi-Hanamoto shear) with published soil values, and against the lunar rover.
-const L = require('./lib.cjs'), { row, surf } = L; L.load(process.argv[2], ['util', 'worlds', 'sim', 'ground']);
+const L = require('./lib.cjs'), { row, surf } = L; L.load(process.argv[2], ['util', 'worlds', 'sim', 'ground', 'crash']);
 // n, kc N/m^(n+1), kf N/m^(n+2), c Pa, phi deg, K m
 const SOIL = { moon: { n: 1, kc: 1400, kf: 820000, c: 170, phi: 35, K: .018, note: 'Lunar Sourcebook table 9.14' }, earth: { n: 1.1, kc: 990, kf: 1528430, c: 1040, phi: 28, K: .025, note: 'dry sand, Wong (LLL)' }, mars: { n: 1.1, kc: 990, kf: 1528430, c: 300, phi: 31, K: .025, note: 'dry sand under Mars gravity; rover soils 30 to 37 deg' } };
 const wheel = (s, W, b, D) => { const k = s.kc / b + s.kf, z = (3 * W / ((3 - s.n) * b * k * Math.sqrt(D))) ** (2 / (2 * s.n + 1)), R = b * k * z ** (s.n + 1) / (s.n + 1), l = Math.sqrt(D * z), H = i => (b * l * s.c + W * Math.tan(s.phi / 57.29578)) * (1 - s.K / (i * l) * (1 - Math.exp(-i * l / s.K))); return { z, rc: R / W, h: H(1) / W, h3: H(.3) / W }; };

@@ -1,6 +1,6 @@
 // Quad and buggy: expected values are worked out here from Newton's laws and the vehicle's stated data (mass, wheelbase, springs).
 const L = require('./lib.cjs'), { row, rk4, plane, surf, SOFT, bisect } = L, dir = process.argv[2], part = process.argv[3] || 'air';
-L.load(dir, ['util', 'worlds', 'sim', 'ground']); const DT = 1 / 120, H = Math.hypot, sp = (k, e) => G.vehicleSpec ? G.vehicleSpec(k, e) : G.SPEC[k], LB = Object.keys(G.WORLDS);
+L.load(dir, ['util', 'worlds', 'sim', 'ground', 'crash']); const DT = 1 / 120, H = Math.hypot, sp = (k, e) => G.vehicleSpec ? G.vehicleSpec(k, e) : G.SPEC[k], LB = Object.keys(G.WORLDS);
 const envOf = W => ({ g: W.g, rho: W.rho, a: W.a, wind: W.wind || 0 });
 const make = (k, env, data) => { const v = G.makeVehicle(k, { data, env, seed: 3 }); v.reset(0, 0, 0); return v; };
 const run = (v, t, u = {}, dt = DT, each) => { const n = Math.round(t / dt); for (let i = 0; i < n; i++) { v.step(dt, typeof u === 'function' ? u(v, i * dt) : u); if (each) each(v, (i + 1) * dt); } return v; };

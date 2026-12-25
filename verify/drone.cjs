@@ -1,5 +1,5 @@
 // Drone: momentum theory, drag balance and flight arcs worked out here. Stated data (mass, rotor radius, drag area) are read from the game.
-const L = require('./lib.cjs'), { row, rk4, plane } = L; L.load(process.argv[2], ['util', 'worlds', 'sim', 'ground']); const V = Sim.V, DT = 1 / 120, H = Math.hypot, s = { mu: .6, roll: .05, soft: .4 };
+const L = require('./lib.cjs'), { row, rk4, plane } = L; L.load(process.argv[2], ['util', 'worlds', 'sim', 'ground', 'crash']); const V = Sim.V, DT = 1 / 120, H = Math.hypot, s = { mu: .6, roll: .05, soft: .4 };
 const calm = () => .5, mk = (e, rng = calm) => { const c = new Sim.Craft(() => 0, Sim.envFor(e), rng); c.reset(0, 0, 0); return c; }, go = (c, t, u, dt = DT, f) => { for (let i = 0, n = Math.round(t / dt); i < n; i++) { c.step(dt, typeof u === 'function' ? u(i * dt) : u); if (f) f(c, (i + 1) * dt); } return c; };
 const vt = r => r * Math.PI / 30 * V.R, N = { fwd: 0, right: 0, up: 0, turn: 0 };
 for (const [id, W] of Object.entries(G.WORLDS)) { const e = { g: W.g, rho: W.rho, a: W.a, wind: 0 }, w = V.m * W.g; if (!W.rho) { const c = mk(e); go(c, 5, { ...N, up: 1 }); row(id, 'air', 'drone cannot leave the ground without air', 0, c.y, 'm', { tol: 0 }); continue; }

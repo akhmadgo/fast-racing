@@ -1,7 +1,7 @@
 // Vehicle physics checks. Run: node tests/vehicles.test.cjs [filter]
 // Expected values are worked out by hand from the formulas next to each check, not copied from the program's output.
 const path = require('path'), fs = require('fs'), root = path.join(__dirname, '..');
-for (const f of ['util', 'sim', 'ground']) require(path.join(root, 'js', f + '.js'));
+for (const f of ['util', 'sim', 'ground', 'crash']) require(path.join(root, 'js', f + '.js'));
 const D = 1 / 120, KMH = 3.6, only = process.argv[2]; let bad = 0, n = 0;
 const ok = (name, pass, info) => { n++; if (!pass) bad++; console.log((pass ? 'ok   ' : 'FAIL ') + name + '  ' + info); };
 const near = (name, got, want, tol, unit = '') => ok(name, Math.abs(got - want) <= tol, `got ${got.toFixed(3)} want ${want.toFixed(3)} +/- ${tol.toFixed(3)} ${unit}`);
