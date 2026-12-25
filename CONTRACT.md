@@ -90,3 +90,8 @@ G.makeMission(def, ctx) -> { step(dt, ctx), objective:{text,x,z,y,distance}, dia
 ## js/travel.js (owner: travel)
 G.travelFacts(from, to) -> pure numbers with units and sources (distance, transfer time, ship time, Earth time).   G.makeTravel(renderer, { from, to, mode:'transfer'|'jump', calm }) -> { scene, camera, update(dt) , done, skip(), captions:[{t,text}], dispose() }
 World id 'proxima' (Proxima Centauri b, generated surface, measured:false) is added to G.WORLDS by the worlds builder.
+## js/mining.js (owner: mining)
+G.MINES[world] = { siteId, x, z, r, resource, product, method, facts:[{text,label,url?}] }
+G.makeMine(world, { data, env, seed, save }) -> pure sim { crew:[robot], deposits, stock:{ore,product,energy}, power, alerts:[], orders, setOrder(robotId, order), playerDig(x,z,tool), depth(x,z) metres removed,
+  spots, solids(x,z,r), step(dt, ctx{player:{x,z,mode}, clock}), summary(), save(), load() }.   G.makeMineView(mine, world, scene) -> { update(dt, focus, camera), dispose() } visuals.
+main.js subtracts depth(x,z) from data.ground, so pits are real for walkers and vehicles.
