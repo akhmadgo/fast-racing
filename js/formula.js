@@ -268,7 +268,7 @@ G.formulaPlan = (c, env, b) => {
 // Only produces inputs, like every rival. ev, unit, style: see makeDriver in race.js. skill 0..1: how close to the limit, how steady, how often it errs.
 G.formulaDriver = (ev, unit, skill, style, seed) => {
   const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), form = 1 + (rng() - 0.5) * 0.02, wrap = a => atan2(sin(a), cos(a));
-  const plan = G.formulaPlan(c, env, { pace: clamp(0.1 + 0.9 * skill, 0, 1), brk: clamp((0.50 + 0.50 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) });
+  const plan = G.formulaPlan(c, env, { pace: clamp(0.1 + 0.9 * skill, 0, 1), brk: clamp((0.42 + 0.58 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) });
   const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0, boost: false, raw: true }, d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: inp };
   let acc = 0, off = 0, drift = 0, mood = 0, q = 1, was = v.state, down = 0, still = 0, back = 0, backs = 0, side = 1, ax = 0, az = 0, err = 0, cool = 0;
   const room = c.hw - 1.35;
@@ -301,7 +301,8 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
     if (back > 0) { back -= h; if (far > 3 + backs) back = min(back, 0); inp.gas = 0; inp.brake = 1; inp.steer = side * 0.8; if (back <= 0) off = clamp(-side * 2, -3, 3); return inp; }
     const miss = unit.missed;
     if (stop) { cool += h; pick(i, sp); const e = (c.off[i] > 0 ? 1 : -1) * (c.hw - 2) - c.off[i]; off += clamp(e - off, -2 * h, 2 * h); }           // after the flag: slow down at the side of the road, then park
-    else { cool = 0; const to = pick(i, sp), go = (d.tight ? 5.5 : 3.4) * h; off += clamp(to - off, -go, go); }
+    else { cool = 0; const to = pick(i, sp), go = (d.tight ? 5.5 : 3.4) * h; off += clamp(to - off, -go, go);
+      for (const u of d.near) { const g = unit.lat - u.lat, w = u.wide + (u.me ? 0.8 : 0.5) - abs(g); if (abs(u.ahead) > 6 || w <= 0) continue; const s = sign(g) || side, k = min(6, 5 * w) * h; if (s * (c.off[i] + off) < room) off += s * k; if (u.ahead > 0) d.cap = min(d.cap, max(6, u.along - 2 - 2 * w)); } }      // too close side by side: both move apart, the one behind lets go
     // how much grip there is now against the plan's: worn or cold tyres, dirty air, a broken wing
     const ref = FORMULA.grip(max(fwd, 5), env, c.mu[i]); q += (clamp((v.most || ref) / ref, 0.45, 1.01) - q) * min(1, h / 0.35);
     // my own path: the racing line moved sideways, bent back smoothly before the edge of the road
