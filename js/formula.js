@@ -268,17 +268,17 @@ G.formulaPlan = (c, env, b) => {
 // Only produces inputs, like every rival. ev, unit, style: see makeDriver in race.js. skill 0..1: how close to the limit, how steady, how often it errs.
 G.formulaDriver = (ev, unit, skill, style, seed) => {
   const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), form = 1 + (rng() - 0.5) * 0.02, wrap = a => atan2(sin(a), cos(a));
-  const plan = G.formulaPlan(c, env, { pace: clamp(0.2 + 0.8 * skill, 0, 1), brk: clamp((0.54 + 0.46 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) });
+  const plan = G.formulaPlan(c, env, { pace: clamp(0.1 + 0.9 * skill, 0, 1), brk: clamp((0.50 + 0.50 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) });
   const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0, boost: false, raw: true }, d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: inp };
   let acc = 0, off = 0, drift = 0, mood = 0, q = 1, was = v.state, down = 0, still = 0, back = 0, backs = 0, side = 1, ax = 0, az = 0, err = 0, cool = 0;
   const room = c.hw - 1.35;
   const pick = (i, sp) => {                                 // a lane beside the racing line: free of other cars, close to the line
     const near = []; for (const u of ev.units) { if (u === unit) continue; const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 130 * 130) continue;
-      let ahead = u.s - unit.s; if (c.closed) ahead -= Math.round(ahead / c.L) * c.L; if (ahead > -9) near.push({ ahead, lat: u.lat, off: u.lat - c.off[u.i], along: u.along, len: 2.6 + (w.radius || 1), wide: 1.05 + (w.kind === 'formula' ? 1.05 : 0.9), go: w.state !== 'crashed' && u.along > 8 }); }
-    let best = 1e18, bo = 0, cap = 1e9;
+      let ahead = u.s - unit.s; if (c.closed) ahead -= Math.round(ahead / c.L) * c.L; if (ahead > -9) near.push({ ahead, me: !!u.player && !u.auto, lat: u.lat, off: u.lat - c.off[u.i], along: u.along, len: 2.6 + (w.radius || 1), wide: 1.05 + (w.kind === 'formula' ? 1.05 : 0.9), go: w.state !== 'crashed' && u.along > 8 }); }
+    let best = 1e18, bo = 0, cap = 1e9, turn = 0; for (let b = 0; b <= 1.4 * sp / c.ds; b += 2) turn = max(turn, abs(c.k[c.ix(i + b)])); const extra = 0.35 + 0.45 * min(1, turn * 120);      // more room in a bend
     for (let e = -8; e <= 8; e++) { const o = e * 0.9; if (abs(c.off[i] + o) > room && e) continue; let cost = 0.10 * abs(o) ** 1.4 + 0.22 * abs(o - off), slow = 1e9;
-      for (const u of near) { const close = sp - u.along, space = u.ahead - u.len, wide = u.wide + 0.35; let gap = 9;      // both cars hold their place beside the line as it swings across the road
-        for (let t = 0; t < 4; t++) { const j = c.ix(i + Math.round((max(0, u.ahead) * (t ? 0 : 1) + t * 0.4 * sp) / c.ds)); gap = min(gap, abs(clamp(c.off[j] + u.off, -room, room) - clamp(c.off[j] + o, -room, room)) - wide); }
+      for (const u of near) { const close = sp - u.along, space = u.ahead - u.len, wide = u.wide + extra + (u.me ? 0.3 : 0); let gap = 9;      // both cars hold their place beside the line as it swings across the road
+        for (let t = 0; t < 4; t++) { const j = c.ix(i + Math.round((max(0, u.ahead) * (t ? 0 : 1) + t * 0.4 * sp) / c.ds)); gap = min(gap, abs(clamp(c.off[j] + u.off, -room, room) - clamp(c.off[j] + o, -room, room)) - wide); if (u.me) gap = min(gap, abs(u.lat - clamp(c.off[j] + o, -room, room)) - wide); }      // a person may stay where they are instead
         const now = abs(u.lat - unit.lat) - u.wide;
         if (u.ahead > 3) { const T = space / max(close, 0.1); if (gap < 0 && (T < 3.2 || space < 8)) cost += (4 - 2.5 * gap) * (T < 1.6 || space < 5 ? 2 : 1);
           if (min(gap, now) < 0) slow = min(slow, sqrt(max(0, u.along) ** 2 + 2 * 14 * max(0, space - 2)) - (space < 2 ? 2 : 0)); }
@@ -290,7 +290,7 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
     acc += dt; if (acc < 1 / 60 - 1e-9) return inp; const h = acc; acc = 0;
     const i = unit.i, sp = v.speed, up = 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2), fwd = -(v.vx * v.M[6] + v.vz * v.M[8]);
     if (v.state === 'crashed' && was !== 'crashed') d.crashes++; was = v.state; inp.handbrake = inp.boost = false;
-    if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; if (down > 1.8) { v.recover(); d.recoveries++; down = still = back = 0; } return inp; }
+    if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; const jam = down < 6 && ev.units.some(u => u !== unit && u.sx > unit.sx && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 7); if (down > 1.8 && !jam) { v.recover(); d.recoveries++; down = still = back = 0; } return inp; }
     down = 0; if (ev.state === 'countdown') return inp;
     drift += -drift * 0.4 * h + (1 - skill) * 0.9 * sqrt(h) * (rng() - 0.5) * 2; mood += -mood * 0.25 * h + (1 - skill) * 0.05 * sqrt(h) * (rng() - 0.5) * 2;      // unsteady hands, early and late braking
     // stuck: back out, turning the other way each time
