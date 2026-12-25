@@ -239,9 +239,9 @@ function makeDriver(ev, unit, skill, style, seed) {
     if (stop) { inp.gas = 0; inp.brake = fwd > 0.6 ? 0.5 : 0; inp.handbrake = fwd <= 0.6; inp.steer *= 0.9; if (c.closed) steer(i, fwd, h); inp.gas = 0; return inp; }
     inp.handbrake = false;
     // stuck: back out, turning the other way each time
-    const far = hyp(v.x - ax, v.z - az); if (back <= 0 && far > 0.35) { ax = v.x; az = v.z; still = Math.max(0, still - 0.6); }   // creeping away in low gravity is not being stuck
+    const far = hyp(v.x - ax, v.z - az); if (back <= 0 && far > 0.35) { ax = v.x; az = v.z; still = Math.max(0, still - 0.4); }   // creeping away in low gravity is not being stuck
     if (sp < 0.8 && back <= 0 && !v.airborne) { still += h; d.stuckTime += h; d.worstStuck = Math.max(d.worstStuck, d.stuckTime); } else { still = Math.max(0, still - h * 2); if (sp > 1.5 && Math.abs(moving) > 5) { d.stuckTime = 0; lastS = unit.s; if (moving > 12) backs = 0; } }
-    if (still > 1.2 * slowG) { still = 0; ax = v.x; az = v.z; back = (1.3 + 0.6 * Math.min(backs, 6)) * slowG; backs++; d.recoveries++; side = backs % 2 ? -Math.sign(aim || 1) : -side; }
+    if (still > 1.2 * slowG) { still = 0; ax = v.x; az = v.z; back = (1.3 + 0.6 * Math.min(backs, 6)) * slowG * slowG; backs++; d.recoveries++; side = backs % 2 ? -Math.sign(aim || 1) : -side; }
     if (back > 0) {
       back -= h; if (far > 2.5 + backs) back = Math.min(back, 0); inp.gas = 0; inp.brake = 1; inp.steer = side * 0.8; inp.lean = 0;
       if (backs > 3 && back < 0.4) { inp.brake = 0; inp.gas = 1; }
