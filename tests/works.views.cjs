@@ -13,3 +13,12 @@ module.exports = { ships: [
   ['whimbrel', ship, { id: 'whimbrel', w: 'space', p: [230, 90, -250], t: [0, 0, 5], fov: 46, th: .6, az: 2 }],
   ['whimbrel-back', ship, { id: 'whimbrel', w: 'space', p: [180, 60, 210], t: [0, 0, 30], fov: 46, th: 1, az: 1 }],
 ] };
+const launch = a => { sunSpan = 160; const s = stage(a.w, a.az ?? .8, .7), L = G.makeLaunch(a.id, { world: a.w, count: 1 }), v = G.makeLaunchView(L, s); while (L.t < a.at) { L.step(1 / 30); v.update(1 / 30, cam); } for (const m of a.men || []) man(s, ...m); cam.fov = a.fov || 45; v.update(0, cam); const P = new THREE.Vector3(0, L.alt * (a.follow ?? .6), 0); return { ...snap(s, a.p, [P.x, P.y + (a.ty || 12), P.z], a.fov || 45), alt: L.alt, text: L.caption(), at: L.at(a.p[0]) }; };
+module.exports.launch = [
+  ['launch-moon-3', launch, { id: 'stonecurlew', w: 'moon', at: 3, p: [150, 6, 130], men: [[140, 122]] }],
+  ['launch-moon-7', launch, { id: 'stonecurlew', w: 'moon', at: 7, p: [230, 10, 160], follow: .5 }],
+  ['launch-hopper', launch, { id: 'dabchick', w: 'moon', at: 4, p: [40, 4, 30], ty: 3, men: [[33, 26]] }],
+  ['launch-mars-3', launch, { id: 'stonecurlew', w: 'mars', at: 3.4, p: [150, 6, 130], men: [[140, 122]] }],
+  ['launch-mars-9', launch, { id: 'stonecurlew', w: 'mars', at: 9, p: [260, 12, 200], follow: .6 }],
+  ['launch-titan', launch, { id: 'dipper', w: 'titan', at: 18, p: [38, 5, 30], ty: 3 }],
+];
