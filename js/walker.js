@@ -20,9 +20,9 @@ const PMAX = 1500, PREST = 140, PMEAN = 270;             // W of body heat outpu
 const PUSH = 1600;                                       // N, both legs together
 const SUITS = {
   // tap, full: how far the legs push in a short and in a full jump, m. cost: extra effort of moving the joints
-  pressure: { name: 'Pressure suit', mass: 96, hours: 7, tap: 0.0884, full: 0.20, cost: 1.2, stride: 0.8 },
-  cold: { name: 'Heated suit', mass: 35, hours: 7, tap: 0.09, full: 0.20, cost: 1.15, stride: 0.88 },
-  light: { name: 'Light training suit', mass: 25, hours: 7, tap: 0.18, full: 0.35, cost: 1, stride: 1 }
+  pressure: { name: 'Pressure suit', mass: 96, hours: 7, tap: 0.0884, full: 0.20, cost: 1.2, stride: 0.66 },
+  cold: { name: 'Heated suit', mass: 35, hours: 7, tap: 0.09, full: 0.20, cost: 1.15, stride: 0.76 },
+  light: { name: 'Light training suit', mass: 25, hours: 7, tap: 0.18, full: 0.35, cost: 1, stride: 0.92 }
 };
 const BACKUP = 1800;                                     // s of emergency oxygen after the main supply
 
@@ -61,7 +61,7 @@ class Walker {
   }
   reset(x = 0, z = 0, yaw = 0) {
     Object.assign(this, { x: num(x), z: num(z), yaw: num(yaw), pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, gait: 0, cadence: 0, stance: 0.6, stepLength: 0, lift: 0, speed: 0, state: 'idle', why: '', hit: null,
-      air: 1, reserve: BACKUP, health: 1, power: PREST, airTime: 0, lastAir: 0, top: 0, jumpHeight: 0, crouch: 0, landT: 9, impact: 0, stun: 0, slip: 0, ax: 0, az: 0, turn: 0, steps: 0, foot: null, dist: 0, held: false, fwd: 0, side: 0 });
+      air: 1, reserve: BACKUP, health: 1, power: PREST, airTime: 0, lastAir: 0, top: 0, jumpHeight: 0, crouch: 0, landT: 9, impact: 0, stun: 0, slip: 0, ax: 0, az: 0, turn: 0, steps: 0, foot: null, lastFoot: null, dist: 0, held: false, fwd: 0, side: 0 });
     this.x = clamp(this.x, -this.lim, this.lim); this.z = clamp(this.z, -this.lim, this.lim); this.nx = 1e9; this.look(); this.free(); this.y = this.floor(this.x, this.z, 1e9); this.safe = [this.x, this.z]; return this;
   }
   // Stand up again on the last firm place. Keeps the air that is left, but never less than a tenth.
@@ -145,13 +145,13 @@ class Walker {
     if (!Number.isFinite(this.x + this.y + this.z + this.vx + this.vy + this.vz)) { this.reset(this.safe?.[0], this.safe?.[1], 0); return this; }
     this.speed = hypot(this.vx, this.vz); this.dist += hypot(moved[0], moved[1]); this.landT += dt;
     if (this.grounded && !this.slip && this.stun <= 0) { this.safeT = (this.safeT || 0) + dt; if (this.safeT > 1) { this.safeT = 0; this.safe = [this.x, this.z]; } }
-    this.stride(dt); this.breathe(dt, sf); this.name(); return this;
+    this.stride(dt); if (this.foot) this.lastFoot = this.foot; this.breathe(dt, sf); this.name(); return this;
   }
 
   // Step timing. gait 0..1 is one full stride: the left boot lands at 0, the right boot at 0.5.
   stride(dt) {
     const F = this.f, v = this.speed, run = v > F.walkRun; let T, tc;
-    if (run) { const k = clamp((v / F.walkRun - 1) / 0.35, 0, 1); T = this.walkT(F.walkRun) * (1 - k) + F.stepTime * k; tc = T * 1.1 * (1 - k) + F.contact * k; } else { T = this.walkT(max(v, 0.15)); tc = T * 1.2; }
+    if (run) { const k = clamp((v / F.walkRun - 1) / 0.35, 0, 1); T = this.walkT(F.walkRun) * (1 - k) + F.stepTime * k; tc = T * 1.05 * (1 - k) + F.contact * k; } else { T = this.walkT(max(v, 0.15)); tc = T * 1.18; }
     this.stance = tc / (2 * T); this.stepLength = v * T;
     const turning = v < 0.2 && abs(this.turn) > 0.6, go = this.grounded && (v > 0.08 || turning) && this.state !== 'down' && this.slip < 0.5; this.cadence = go ? (turning ? 1.4 : 1 / T) : 0;
     const dir = (-sin(this.yaw) * this.vx - cos(this.yaw) * this.vz) < -0.05 ? -1 : 1, a = this.gait, was = fl(a * 2); let b = a + dir * this.cadence * dt / 2; b -= fl(b);
@@ -203,5 +203,258 @@ G.dismountSpot = (v, data) => {
   for (let ring = 0; ring < 9; ring++) for (const a0 of base) { const a = v.yaw + a0, ux = -sin(a), uz = -cos(a); let r = 0.3; while (min(...own.map(o => hypot(ux * r + v.x - o.x, uz * r + v.z - o.z) - o.r)) < R + 0.2 && r < 6) r += 0.05; r += ring * 0.5;
       const x = v.x + ux * r, z = v.z + uz * r; if (ok(x, z)) return { x, z, y: data.ground(x, z), yaw: v.yaw }; }
   return null;
+};
+}
+
+// ---------- the astronaut you see (needs G.THREE) ----------
+// One skeleton, soft suit and hard parts as skinned meshes, helmet as plain meshes. Built facing -z, 1.90 m tall in boots and helmet.
+{
+const { sin, cos, abs, min, max, PI, hypot, sqrt, exp, atan2 } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, hash = (i, j) => { const s = sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
+const HIP = [0.105, 0.93], KNEE = 0.50, ANKLE = 0.10, SHO = [0.262, 1.475], ELB = 1.20, WRI = 0.955, SPINE = 1.10, HEAD = [0, 1.715, -0.022];
+const DUST = { mars: 0xa8623a, moon: 0x77746f, earth: 0xc09a68, titan: 0x6e4a22 }, guess = f => f.g < 1.5 ? 'titan' : f.g < 2 ? 'moon' : f.g < 6 ? 'mars' : 'earth';
+
+// Collects triangles for one material.
+class Bag {
+  constructor(T) { Object.assign(this, { T, p: [], uv: [], c: [], si: [], sw: [], ix: [], n: [], seams: [] }); }
+  vert(x, y, z, u, v, col, w) { const s = [...w].sort((a, b) => b[1] - a[1]).slice(0, 4), t = s.reduce((a, b) => a + b[1], 0); while (s.length < 4) s.push([0, 0]);
+    this.p.push(x, y, z); this.uv.push(u, v); this.c.push(col.r, col.g, col.b); for (const [b, k] of s) { this.si.push(b); this.sw.push(k / t); } return this.p.length / 3 - 1; }
+  // Rings joined into a tube. ring: { c:[x,y,z], a:[..], b:[..], w, col, n } point = c + a cos + b sin; n > 2 squares the section off.
+  // bump(ring index, angle) adds to the radius in metres.
+  loft(rings, seg, { bump, cap0, cap1, flip, vs = 4 } = {}) {
+    const start = this.p.length / 3, W = seg + 1; let len = 0;
+    rings.forEach((r, i) => { const q = rings[max(0, i - 1)]; len += hypot(r.c[0] - q.c[0], r.c[1] - q.c[1], r.c[2] - q.c[2]);
+      for (let j = 0; j < W; j++) { const t = j % seg / seg * 2 * PI, ct = cos(t), st = sin(t), e = 2 / (r.n || 2), C = Math.sign(ct) * abs(ct) ** e, D = Math.sign(st) * abs(st) ** e, k = 1 + (bump ? bump(i, t, r) / max(.01, hypot(...r.a)) : 0);
+        const P = [0, 1, 2].map(d => r.c[d] + (r.a[d] * C + r.b[d] * D) * k); this.vert(...P, j / seg * (r.ur || 2), len * vs, r.col, r.w); } });
+    const tri = (a, b, c) => flip ? this.ix.push(a, c, b) : this.ix.push(a, b, c);
+    for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < seg; j++) { const a = start + i * W + j, b = a + 1, c = a + W, d = c + 1; tri(a, b, c); tri(b, d, c); }
+    for (const [on, i, s] of [[cap0, 0, 1], [cap1, rings.length - 1, -1]]) if (on) { const r = rings[i], m = this.vert(...r.c, .5, 0, r.col, r.w); for (let j = 0; j < seg; j++) { const a = start + i * W + j; s > 0 ? tri(m, a + 1, a) : tri(m, a, a + 1); } }
+    for (let i = 0; i < rings.length; i++) this.seams.push([start + i * W, start + i * W + seg]);
+  }
+  geo(g, bone, col, m) { if (m) g.applyMatrix4(m); const P = g.attributes.position, N = g.attributes.normal, s = this.p.length / 3; for (let i = 0; i < P.count; i++) { this.vert(P.getX(i), P.getY(i), P.getZ(i), 0, 0, col, [[bone, 1]]); this.n[s + i] = [N.getX(i), N.getY(i), N.getZ(i)]; }
+    if (g.index) for (let i = 0; i < g.index.count; i++) this.ix.push(s + g.index.getX(i)); else for (let i = 0; i < P.count; i++) this.ix.push(s + i); g.dispose(); }
+  build() { const T = this.T, g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2)); g.setAttribute('color', new T.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('skinIndex', new T.Uint16BufferAttribute(this.si, 4)); g.setAttribute('skinWeight', new T.Float32BufferAttribute(this.sw, 4)); g.setIndex(this.ix); g.computeVertexNormals(); const n = g.attributes.normal;
+    for (const [a, b] of this.seams) { const x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = hypot(x, y, z) || 1; n.setXYZ(a, x / l, y / l, z / l); n.setXYZ(b, x / l, y / l, z / l); }
+    for (const i in this.n) n.setXYZ(+i, ...this.n[i]); return g; }
+}
+
+// Creased cloth: a tiling normal map, 25 cm across.
+function clothMap(T) {
+  const N = 256, h = new Float32Array(N * N), wrap = (i, n) => ((i % n) + n) % n;
+  const noise = (x, y, n, s) => { const X = x * n, Y = y * n, i = Math.floor(X), j = Math.floor(Y), a = X - i, b = Y - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b), q = (p, r) => hash(wrap(p, n) + s * 17, wrap(r, n) + s * 5); return mix(mix(q(i, j), q(i + 1, j), u), mix(q(i, j + 1), q(i + 1, j + 1), u), v); };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const u = x / N, v = y / N, w = noise(u, v, 4, 1) * .25, a = 1 - abs(2 * noise(u + w, v + w, 5, 2) - 1), b = 1 - abs(2 * noise(u - w, v + w * .5, 9, 3) - 1); h[y * N + x] = a * a * a * 5 + b * b * 1.6 + noise(u, v, 24, 4) * .4; }
+  const d = new Uint8Array(N * N * 4); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const X = h[y * N + wrap(x - 1, N)] - h[y * N + wrap(x + 1, N)], Y = h[wrap(y - 1, N) * N + x] - h[wrap(y + 1, N) * N + x], l = hypot(X, Y, 1.6), i = (y * N + x) * 4; d[i] = 127.5 + 127.5 * X / l; d[i + 1] = 127.5 + 127.5 * Y / l; d[i + 2] = 127.5 + 127.5 * 1.6 / l; d[i + 3] = 255; }
+  const t = new T.DataTexture(d, N, N); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
+
+const BONES = ['hips', 'chest', 'thighL', 'shinL', 'footL', 'toeL', 'thighR', 'shinR', 'footR', 'toeR', 'armL', 'foreL', 'handL', 'finL', 'tipL', 'armR', 'foreR', 'handR', 'finR', 'tipR'], B = Object.fromEntries(BONES.map((n, i) => [n, i]));
+const prof = (tab, y) => { for (let i = 1; i < tab.length; i++) if (y >= tab[i][0]) { const a = tab[i - 1], b = tab[i], t = smooth(0, 1, (a[0] - y) / (a[0] - b[0])); return a.map((v, k) => mix(v, b[k], t)); } return tab.at(-1); };
+// extra pairs of rings where the colour changes, so bands have sharp edges
+const bands = (ys, at) => [...ys, ...at.flatMap(y => [y + .0008, y - .0008])].sort((a, b) => b - a);
+const ring = (x, y, z, rx, rz, w, col, n) => ({ c: [x, y, z], a: [0, 0, rz], b: [rx, 0, 0], w, col, n, ur: max(1, Math.round(rx * 25)) });
+
+function buildSuit(T, accent) {
+  const C = h => new T.Color(h), white = C(0xd9d6cd), grey = C(0x8d8f90), dark = C(0x34373b), mid = C(0x5d6166), acc = C(accent), metal = C(0xaeb3b8), rub = C(0x1d1f22), soft = new Bag(T), hard = new Bag(T), glow = new Bag(T);
+  const M = (x, y, z, rx = 0, ry = 0, rz = 0, s = 1) => new T.Matrix4().compose(new T.Vector3(x, y, z), new T.Quaternion().setFromEuler(new T.Euler(rx, ry, rz)), new T.Vector3(s, s, s));
+  const crease = (x, sharp = 1.6) => (1 - abs(sin(x))) ** sharp;
+  const box = (w, h, d, r = .02) => { const s = new T.Shape(), x = w / 2 - r, y = h / 2 - r, q = r * .55; s.absarc(x, y, r - q, 0, PI / 2); s.absarc(-x, y, r - q, PI / 2, PI); s.absarc(-x, -y, r - q, PI, PI * 1.5); s.absarc(x, -y, r - q, PI * 1.5, PI * 2); const g = new T.ExtrudeGeometry(s, { depth: d - 2 * q, bevelEnabled: true, bevelSize: q, bevelThickness: q, bevelSegments: 1, curveSegments: 3 }); g.translate(0, 0, -d / 2 + q); return g; };
+
+  // legs
+  const legTab = [[1.0, .112, .125, -.002], [.86, .108, .118, -.006], [.70, .098, .104, -.008], [.56, .089, .092, -.008], [.50, .088, .094, -.012], [.42, .086, .092, .004], [.34, .083, .09, .006], [.24, .074, .08, .004]];
+  for (const [s, L] of [[-1, 'L'], [1, 'R']]) {
+    let ys = []; for (let y = 1.0; y > .235; y -= abs(y - KNEE) < .1 ? .0118 : .021) ys.push(y); ys = bands(ys, [.80, .755, .745, .73, KNEE + .09, KNEE - .08]);
+    const rs = ys.map(y => { const [, rx, rz, cz] = prof(legTab, y), k = smooth(KNEE + .055, KNEE - .055, y), h = smooth(.86, .97, y), kneeJ = abs(y - KNEE - .005) < .085;
+      const col = y < .80 && y > .755 ? acc : y < .745 && y > .73 ? acc : kneeJ ? grey : white; return ring(s * (HIP[0] + .004 * (1 - y)), y, cz, rx, rz, [[B.hips, h * .75], [B['thigh' + L], (1 - k) * (1 - h * .75)], [B['shin' + L], k]], col); });
+    soft.loft(rs, 21, { flip: true, cap0: true, bump: (i, t) => { const y = ys[i], kn = exp(-(((y - KNEE) / .065) ** 2)), up = exp(-(((y - .84) / .07) ** 2)), lo = smooth(.40, .27, y); // bellows at the knee, sagging folds at the thigh and above the boot
+      return .0085 * kn * (crease(y / .0235 * PI / 2, 1) - .5) * 1.6 + .009 * up * (crease(y * 62 + s * sin(t) * 1.6 + cos(t) * 1.2) - .3) + .012 * lo * (crease(y * 74 + cos(t + s) * 1.1) - .25) + .006 * (1 - kn) * (crease(y * 31 + sin(t * 2 + s) * 1.3 + cos(t) * 2.2, 2.2) - .3); } });
+    // knee pad and thigh pocket
+    hard.loft([-.062, -.05, 0, .045, .058].map((d, i) => { const k = [.3, .8, 1, .8, .3][i]; return { c: [s * .107, KNEE + .005 + d, -.088 - .012 * k], a: [0, 0, .016 * k + .004], b: [.056 * k + .008, 0, 0], w: [[B['thigh' + L], .5], [B['shin' + L], .5]], col: mid, n: 2.6 }; }), 14, { cap0: true, cap1: true });
+    hard.geo(box(.115, .15, .045, .02), B['thigh' + L], white, M(s * .207, .715, .0, 0, PI / 2, s * .04)); hard.geo(box(.117, .035, .048, .012), B['thigh' + L], grey, M(s * .209, .775, 0, 0, PI / 2, s * .04));
+    // boot: cuff, upper, toe cap, sole with bars
+    const bt = [[.285, .080, .086, .004], [.272, .086, .092, .004], [.25, .085, .091, .004], [.238, .076, .082, .003], [.19, .070, .081, -.002], [.15, .066, .090, -.014], [.115, .063, .112, -.036], [.085, .063, .135, -.055], [.055, .063, .15, -.062], [.032, .061, .153, -.063]], fw = z => { const t = smooth(-.125, -.165, z); return [[B['foot' + L], 1 - t], [B['toe' + L], t]]; };
+    const s0 = soft.p.length / 3; soft.loft(bt.map(([y, rx, rz, cz], i) => { const k = smooth(.17, .27, y); return ring(s * HIP[0], y, cz, rx, rz, [[B['foot' + L], 1 - k], [B['shin' + L], k]], i < 4 || i > 7 ? mid : grey, i > 5 ? 2.5 : 2.1); }), 22, { cap0: true, flip: true, bump: (i, t) => i > 3 && i < 7 ? .004 * (crease(i * 1.6 + cos(t) * 1.4) - .4) : 0 });
+    for (let v = s0; v < soft.p.length / 3; v++) if (soft.p[v * 3 + 1] < .13) { const w = fw(soft.p[v * 3 + 2]); for (let k = 0; k < 4; k++) { soft.si[v * 4 + k] = w[k]?.[0] || 0; soft.sw[v * 4 + k] = w[k]?.[1] || 0; } }
+    const N = 26, pts = []; for (let i = 0; i < N; i++) { const t = i / N * 2 * PI, z = -.063 - cos(t) * .162, u = (z + .063) / .158, wd = .068 - .012 * smooth(-.1, .5, u) * smooth(1, .4, u) + (u < 0 ? .003 : -.004); pts.push([s * HIP[0] + Math.sign(sin(t)) * abs(sin(t)) ** .72 * wd, z]); }
+    { const a = [.04, .012].map(y => pts.map(([x, z]) => hard.vert(x, y, z, 0, 0, rub, fw(z)))), b = pts.map(([x, z]) => hard.vert(x, .04, z, 0, 0, rub, fw(z))), c = pts.map(([x, z]) => hard.vert(x, .012, z, 0, 0, rub, fw(z))); for (let i = 0; i < N; i++) { const j = (i + 1) % N; hard.ix.push(a[0][i], a[0][j], a[1][i], a[0][j], a[1][j], a[1][i]); if (i > 0 && i < N - 1) hard.ix.push(b[0], b[i + 1], b[i], c[0], c[i], c[i + 1]); } }
+    for (let i = 0; i < 9; i++) { const z = .075 - i * .034, wd = .098 - (i > 2 && i < 5 ? .014 : 0) - (i === 8 ? .02 : 0) - (i === 0 ? .016 : 0), bar = new T.BoxGeometry(wd, .014, .019); bar.translate(s * HIP[0], .007, z); hard.geo(bar, z < -.14 ? B['toe' + L] : B['foot' + L], rub); }
+    for (const y of [.205, .165]) { const st = new T.TorusGeometry(.076, .0075, 5, 18); st.scale(.96, y > .19 ? 1.1 : 1.2, 1); hard.geo(st, B['foot' + L], dark, M(s * HIP[0], y, y > .19 ? -.001 : -.011, PI / 2 + .12, 0, 0)); }
+  }
+
+  // body: hips to neck ring
+  const bodyTab = [[1.575, .118, .118, -.012], [1.545, .15, .13, -.006], [1.50, .195, .148, 0], [1.42, .212, .165, .004], [1.30, .208, .165, .004], [1.20, .19, .155, .002], [1.12, .178, .148, 0], [1.03, .186, .153, 0], [.95, .196, .158, 0], [.885, .18, .142, 0], [.845, .11, .09, 0]];
+  { let ys = []; for (let y = 1.575; y > .84; y -= y < 1.21 && y > 1.03 ? .0118 : .0235) ys.push(y); ys = bands(ys, [1.19, 1.05]); const rs = ys.map(y => { const [, rx, rz, cz] = prof(bodyTab, y), k = smooth(SPINE - .06, SPINE + .07, y); return ring(0, y, cz, rx, rz, [[B.chest, k], [B.hips, 1 - k]], y < 1.19 && y > 1.05 ? grey : white, 2.35); });
+    soft.loft(rs, 26, { flip: true, cap0: true, cap1: true, bump: (i, t) => { const y = ys[i], w = smooth(1.03, 1.07, y) * smooth(1.2, 1.16, y), c = smooth(1.2, 1.3, y); return .01 * w * (crease(y / .0235 * PI / 2, 1) - .5) * 1.5 + .007 * (1 - w) * (1 - c * .55) * (crease(y * 34 + sin(t * 2) * 1.5 + cos(t * 3) * .8, 2) - .3); } });
+    hard.loft([[-.02, .98], [-.014, 1.02], [.014, 1.02], [.02, .98]].map(([d, k]) => ring(0, 1.035 - d, 0, .197 * k, .163 * k, [[B.hips, 1]], dark, 2.35)), 30, { flip: true });
+    hard.geo(box(.07, .045, .02, .008), B.hips, metal, M(0, 1.035, -.166)); }
+  hard.geo(new T.TorusGeometry(.128, .0155, 7, 30), B.chest, metal, M(0, 1.58, -.012, PI / 2 + .06)); hard.geo(new T.TorusGeometry(.137, .012, 7, 30), B.chest, acc, M(0, 1.559, -.01, PI / 2 + .06));
+  const tube = (pts, n, r, k) => new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(v => new T.Vector3(...v))), n, r, k);
+  // shoulder straps
+  for (const s of [-1, 1]) hard.geo(tube([[s * .115, 1.24, -.172], [s * .13, 1.40, -.173], [s * .137, 1.505, -.125], [s * .137, 1.553, -.02], [s * .137, 1.52, .10], [s * .13, 1.43, .18]], 14, .017, 6), B.chest, dark);
+  // chest unit with a small lit panel and two knobs
+  hard.geo(box(.25, .165, .085, .024), B.chest, white, M(0, 1.295, -.198, -.06)); hard.geo(box(.21, .066, .012, .01), B.chest, rub, M(0, 1.325, -.243, -.06)); hard.geo(box(.252, .02, .087, .008), B.chest, acc, M(0, 1.262, -.199, -.06));
+  glow.geo(new T.PlaneGeometry(.085, .036), B.chest, C(0x4fc3d9), M(-.045, 1.325, -.2505, -.06, PI)); for (let i = 0; i < 3; i++) glow.geo(new T.PlaneGeometry(.012, .012), B.chest, C([0x5ad06a, 0x5ad06a, 0xe8b23a][i]), M(.035 + i * .022, 1.325, -.2505, -.06, PI));
+  for (const x of [-.07, .07]) hard.geo(new T.CylinderGeometry(.017, .02, .022, 14), B.chest, dark, M(x, 1.238, -.246, PI / 2 - .06));
+  // backpack: main body, top unit, side tanks, hoses
+  hard.geo(box(.40, .56, .175, .045), B.chest, white, M(0, 1.335, .258)); hard.geo(box(.33, .11, .15, .035), B.chest, grey, M(0, 1.655, .262)); hard.geo(box(.25, .30, .02, .02), B.chest, mid, M(0, 1.36, .349)); hard.geo(box(.402, .028, .178, .01), B.chest, acc, M(0, 1.145, .258));
+  for (let i = 0; i < 6; i++) hard.geo(new T.BoxGeometry(.2, .012, .008), B.chest, dark, M(0, 1.27 + i * .034, .361));
+  for (const s of [-1, 1]) { hard.geo(new T.CapsuleGeometry(.038, .30, 3, 10), B.chest, metal, M(s * .222, 1.33, .275)); for (const y of [1.21, 1.45]) hard.geo(new T.TorusGeometry(.04, .006, 5, 14), B.chest, dark, M(s * .222, y, .275, PI / 2));
+    hard.geo(tube([[s * .175, 1.18, .24], [s * .235, 1.13, .13], [s * .235, 1.14, -.05], [s * .185, 1.20, -.165], [s * .105, 1.262, -.205]], 16, .0135, 6), B.chest, s < 0 ? mid : dark); hard.geo(new T.CylinderGeometry(.02, .02, .025, 12), B.chest, metal, M(s * .115, 1.258, -.203, PI / 2, 0, s * .5)); }
+  hard.geo(new T.CylinderGeometry(.0035, .005, .26, 6), B.chest, dark, M(.13, 1.82, .29)); hard.geo(new T.SphereGeometry(.009, 8, 6), B.chest, acc, M(.13, 1.95, .29)); glow.geo(new T.BoxGeometry(.05, .014, .006), B.chest, C(0xff5a3c), M(-.12, 1.655, .338));
+
+  // arms and gloves
+  const armTab = [[1.555, .035, .035, 0], [1.54, .062, .062, 0], [1.51, .082, .084, 0], [1.46, .088, .092, 0], [1.38, .081, .085, 0], [1.27, .073, .077, 0], [1.20, .070, .075, .004], [1.12, .068, .072, 0], [1.03, .061, .064, -.002], [.965, .052, .055, -.004]];
+  for (const [s, L] of [[-1, 'L'], [1, 'R']]) {
+    let ys = []; for (let y = 1.555; y > .96; y -= y > 1.5 ? .013 : abs(y - ELB) < .085 ? .0112 : .02) ys.push(y); ys = bands(ys, [1.475, 1.385, 1.335, ELB + .07, ELB - .07]); const X = s * SHO[0];
+    soft.loft(ys.map(y => { const [, rx, rz, cz] = prof(armTab, y), k = smooth(ELB + .05, ELB - .05, y); return ring(X, y, cz, rx, rz, [[B['arm' + L], 1 - k], [B['fore' + L], k]], y < 1.385 && y > 1.335 ? acc : abs(y - ELB) < .07 || y > 1.475 ? grey : white); }), 20, { flip: true, cap0: true, bump: (i, t) => { const y = ys[i], e = exp(-(((y - ELB) / .055) ** 2)), sh = exp(-(((y - 1.45) / .035) ** 2)), lo = smooth(1.08, 1.0, y);
+      return .0075 * e * (crease(y / .0225 * PI / 2, 1) - .5) * 1.6 + .006 * sh * (crease(y * 95 + cos(t)) - .4) + .008 * lo * (crease(y * 82 + s * sin(t) * 1.4) - .3) + .005 * (1 - e) * (crease(y * 37 + cos(t + s) * 1.8 + sin(2 * t), 2) - .3); } });
+    hard.geo(new T.TorusGeometry(.09, .0125, 7, 26), B.chest, metal, M(s * .20, 1.47, 0, 0, PI / 2, 0)); // shoulder bearing
+    const H = B['hand' + L], F = B['fin' + L], P = B['tip' + L]; hard.loft([[.985, .058], [.978, .064], [.955, .064], [.948, .057]].map(([y, r]) => ring(X, y, -.003, r * .95, r, [[B['fore' + L], 1]], metal)), 20, { flip: true, cap0: true, cap1: true });
+    soft.loft([[.952, .046, .049, 0], [.925, .047, .051, -.002], [.905, .036, .046, -.004], [.885, .031, .046, -.006], [.86, .030, .049, -.006], [.835, .028, .049, -.005], [.818, .022, .046, -.004]].map(([y, rx, rz, cz], i) => ring(X, y, cz, rx, rz, [[H, 1]], i < 2 ? mid : grey, 2.5)), 16, { flip: true, cap1: true });
+    for (let f = 0; f < 4; f++) { const z = -.040 + f * .0245, len = [.074, .083, .078, .062][f], r = [.0142, .0147, .0142, .013][f]; soft.loft([0, .18, .4, .5, .6, .82, .94, 1].map((q, i) => { const rr = r * [1, 1.02, .98, 1.06, .97, .95, .7, .25][i], k = smooth(.38, .62, q), b = smooth(0, .2, q); return ring(X - s * .001, .826 - q * len, z, rr, rr, [[H, 1 - b], [F, b * (1 - k)], [P, b * k]], q > .7 ? rub : grey); }), 9, { flip: true, cap1: true }); }
+    { const a = new T.Vector3(X - s * .006, .892, -.034), d = new T.Vector3(-s * .18, -.72, -.68).normalize(), x = new T.Vector3(1, 0, 0).cross(d).normalize(), y = d.clone().cross(x); soft.loft([-.1, .15, .45, .6, .85, .96, 1.02].map((q, i) => { const r = .0168 * [1.1, 1.08, .97, 1.03, .94, .7, .25][i]; return { c: a.clone().addScaledVector(d, q * .078).toArray(), a: x.clone().multiplyScalar(r).toArray(), b: y.clone().multiplyScalar(r).toArray(), w: [[H, 1]], col: q > .7 ? rub : grey }; }), 9, { cap1: true }); }
+    hard.geo(box(.05, .06, .012, .012), H, mid, M(X + s * .031, .862, -.004, 0, PI / 2)); // knuckle guard
+  }
+  { const X = -SHO[0]; hard.geo(box(.062, .085, .018, .01), B.foreL, dark, M(X - .062, 1.055, -.012, 0, PI / 2)); glow.geo(new T.PlaneGeometry(.042, .058), B.foreL, C(0x3f9fb5), M(X - .0725, 1.055, -.012, 0, -PI / 2)); } // wrist display
+  return { soft: soft.build(), hard: hard.build(), glow: glow.build() };
+}
+
+function buildHelmet(T) {
+  // polar coordinates around the forward axis; the opening is wider than it is high
+  const open = a => { const c = cos(a), s = sin(a); return 1 / hypot(c / 1.32, s / (s > 0 ? .98 : 1.02)); };
+  const patch = (r, from, to, nA, nR, col) => { const p = [], ix = [], c = []; for (let i = 0; i <= nR; i++) for (let j = 0; j <= nA; j++) { const a = j / nA * 2 * PI, t = mix(from(a), to(a), i / nR), k = r(a, t); p.push(cos(a) * sin(t) * k, sin(a) * sin(t) * k * 1.04, -cos(t) * k * 1.05); if (col) { const q = col(a, t); c.push(q.r, q.g, q.b); } }
+    for (let i = 0; i < nR; i++) for (let j = 0; j < nA; j++) { const a = i * (nA + 1) + j, b = a + 1, d = a + nA + 1; ix.push(a, b, d, b, d + 1, d); } const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); if (c.length) g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.setIndex(ix); g.computeVertexNormals(); const n = g.attributes.normal;
+    for (let i = 0; i <= nR; i++) { const a = i * (nA + 1), b = a + nA, x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = hypot(x, y, z) || 1; n.setXYZ(a, x / l, y / l, z / l); n.setXYZ(b, x / l, y / l, z / l); } return g; };
+  const W = new T.Color(0xdedbd2), D = new T.Color(0x2b2d31), shell = patch((a, t) => .166 + .012 * smooth(0, .08, t - open(a)), a => open(a), () => PI, 38, 12, (a, t) => { return t < open(a) + .05 ? D : W; });
+  const visor = patch(() => .163, () => 0, a => open(a) + .06, 38, 9), rimPts = []; for (let i = 0; i < 40; i++) { const a = i / 40 * 2 * PI, t = open(a) - .01; rimPts.push(new T.Vector3(cos(a) * sin(t) * .169, sin(a) * sin(t) * .169 * 1.04, -cos(t) * .169 * 1.05)); }
+  const crest = new T.TorusGeometry(.1755, .0045, 6, 26, 2.05); crest.rotateZ(.98); crest.rotateY(PI / 2); crest.scale(5.2, 1.04, 1.05);
+  return { shell, visor, crest, rim: new T.TubeGeometry(new T.CatmullRomCurve3(rimPts, true), 48, .0065, 5, true) };
+}
+
+// Sole print as a height picture: dark is deep, mid grey is untouched ground, light is soil pushed up around the edge.
+function solePicture(T) {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d'), out = g => { x.beginPath(); for (let i = 0; i <= 48; i++) { const t = i / 48 * 2 * PI, v = -cos(t), wd = (.064 - .012 * smooth(-.1, .5, v) * smooth(1, .4, v) + (v > 0 ? -.004 : .003)) / .064; x.lineTo(64 + Math.sign(sin(t)) * abs(sin(t)) ** .72 * (40 * wd + g), 128 + v * (104 + g)); } x.closePath(); };
+  x.fillStyle = 'rgb(128,128,128)'; x.fillRect(0, 0, 128, 256); x.filter = 'blur(5px)'; x.fillStyle = 'rgb(176,176,176)'; out(9); x.fill(); x.filter = 'blur(1px)'; x.fillStyle = 'rgb(62,62,62)'; out(0); x.fill(); x.save(); out(-5); x.clip(); x.filter = 'blur(.6px)'; x.fillStyle = 'rgb(16,16,16)'; for (let i = 0; i < 9; i++) x.fillRect(20, 26 + i * 22.6, 88, 12.5); x.restore(); x.filter = 'none';
+  const t = new T.CanvasTexture(c); t.anisotropy = 8; return t;
+}
+
+class Prints {                                            // footprints and kicked-up soil, added to the scene the astronaut stands in
+  constructor(T, parent, look) {
+    const N = this.N = 500; this.T = T; this.parent = parent; this.i = 0; this.look = look; const g = new T.PlaneGeometry(.2, .4).rotateX(-PI / 2), k = this.k = new T.InstancedBufferAttribute(new Float32Array(N), 1); g.setAttribute('aK', k); this.tex = solePicture(T);
+    this.u = { map: { value: this.tex }, sun: { value: new T.Vector3(.4, .6, .3) }, blur: { value: look.blur }, deep: { value: look.deep }, tint: { value: new T.Color(look.dust).lerp(new T.Color(1, 1, 1), .35) } };
+    const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, uniforms: this.u,
+      vertexShader: `#include <common>\n#include <logdepthbuf_pars_vertex>\nattribute float aK; varying vec2 vU; varying vec3 vR, vF, vN; varying float vK, vD; void main(){ vU = uv; vK = aK; mat3 r = mat3(instanceMatrix); vR = normalize(mat3(modelMatrix) * r[0]); vF = -normalize(mat3(modelMatrix) * r[2]); vN = normalize(mat3(modelMatrix) * r[1]); vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.); vD = -mvPosition.z; gl_Position = projectionMatrix * mvPosition;\n#include <logdepthbuf_vertex>\n}`,
+      fragmentShader: `#include <common>\n#include <logdepthbuf_pars_fragment>\nuniform sampler2D map; uniform vec3 sun, tint; uniform float blur, deep; varying vec2 vU; varying vec3 vR, vF, vN; varying float vK, vD; float H(vec2 p){ return texture2D(map, p, blur).r; } void main(){\n#include <logdepthbuf_fragment>\n float h = H(vU), e = exp2(blur) / 128.; float dx = H(vU + vec2(e, 0.)) - H(vU - vec2(e, 0.)), dy = H(vU + vec2(0., e * .5)) - H(vU - vec2(0., e * .5)); vec3 n = normalize(vN - (vR * dx + vF * dy) * deep * vK); float a = max(dot(n, sun), 0.), b = max(dot(vN, sun), .08); float s = a / b - 1. - max(0., .5 - h) * .55 * vK;
+        vec2 q = abs(vU - .5) * 2.; float edge = smoothstep(1., .85, max(q.x, q.y)) * smoothstep(70., 30., vD); if (s < 0.) gl_FragColor = vec4(0., 0., 0., min(.82, -s * .85) * edge); else gl_FragColor = vec4(tint, min(.4, s * .3) * edge);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
+    const mesh = this.mesh = new T.InstancedMesh(g, m, N); mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = 1; parent.add(mesh);
+    const P = this.P = 220; this.pos = new Float32Array(P * 3).fill(-1e4); this.vel = new Float32Array(P * 3); this.inf = new Float32Array(P * 2); this.life = new Float32Array(P); this.j = 0; const pg = this.pg = new T.BufferGeometry(); pg.setAttribute('position', new T.BufferAttribute(this.pos, 3)); pg.setAttribute('aI', new T.BufferAttribute(this.inf, 2));
+    this.pm = new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { col: { value: new T.Color(look.dust) }, H: { value: 900 } }, vertexShader: `#include <common>\n#include <logdepthbuf_pars_vertex>\nattribute vec2 aI; uniform float H; varying float vA; void main(){ vA = aI.y; vec4 mvPosition = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition; gl_PointSize = clamp(aI.x * H / max(.2, -mvPosition.z), 1., 160.);\n#include <logdepthbuf_vertex>\n}`,
+      fragmentShader: `#include <common>\n#include <logdepthbuf_pars_fragment>\nuniform vec3 col; varying float vA; void main(){\n#include <logdepthbuf_fragment>\n float r = length(gl_PointCoord - .5) * 2.; if (r > 1. || vA <= 0.) discard; gl_FragColor = vec4(col, vA * (1. - r * r));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}` });
+    this.pts = new T.Points(pg, this.pm); this.pts.frustumCulled = false; this.pts.renderOrder = 2; parent.add(this.pts); this.M = new T.Matrix4(); this.a = new T.Vector3(); this.b = new T.Vector3(); this.c = new T.Vector3(); this.findSun();
+  }
+  findSun() { this.parent.traverse(o => { if (o.isDirectionalLight && o.intensity > 0) { this.a.setFromMatrixPosition(o.matrixWorld); this.b.setFromMatrixPosition(o.target.matrixWorld); this.a.sub(this.b); if (this.a.lengthSq() > .01) this.u.sun.value.copy(this.a.normalize()); } }); }
+  put(w, x, z, yaw, side, force) {
+    const D = w.data, sf = D.surface ? D.surface(x, z) : { soft: .5 }, y = D.ground(x, z); if (abs(y - w.y) > .25 || D.inside?.(x, z)) return;   // no print on a rock or a floor
+    if (this.i % 20 === 0) this.findSun(); const n = D.normal ? D.normal(x, z) : [0, 1, 0], k = smooth(.08, .45, sf.soft) * min(1.25, .8 + force * .15);
+    if (k > .02) { const i = this.i++ % this.N, N = this.b.set(...n), F = this.a.set(sin(yaw), 0, cos(yaw)); F.addScaledVector(N, -F.dot(N)).normalize(); const R = this.c.crossVectors(N, F); this.M.makeBasis(R, N, F); this.M.setPosition(x + n[0] * .004, y + .004 * n[1], z + n[2] * .004); this.mesh.setMatrixAt(i, this.M); this.k.array[i] = k; this.k.needsUpdate = true; this.mesh.instanceMatrix.needsUpdate = true; this.mesh.count = min(this.N, this.i); }
+    const c = Math.round((2 + force * 6) * smooth(.05, .5, sf.soft)); for (let q = 0; q < min(28, c); q++) { const j = this.j++ % this.P, a = Math.random() * 2 * PI, s = (.15 + Math.random() * .5) * (.6 + force * .35), o = j * 3; this.pos[o] = x + cos(a) * .07; this.pos[o + 1] = y + .015; this.pos[o + 2] = z + sin(a) * .1; this.vel[o] = cos(a) * s + w.vx * .28 * Math.random(); this.vel[o + 1] = (.2 + Math.random() * .7) * (.5 + force * .3); this.vel[o + 2] = sin(a) * s + w.vz * .28 * Math.random(); this.life[j] = 1; this.inf[j * 2] = .012 + Math.random() * .02; this.inf[j * 2 + 1] = .6; }
+  }
+  update(dt, w) { const g = w.f.g, rho = w.f.rho, drag = rho ? 1 + 5 * min(1, rho) : 0; let any = false; for (let j = 0; j < this.P; j++) { if (this.life[j] <= 0) continue; any = true; const o = j * 3, k = exp(-drag * dt); this.vel[o] *= k; this.vel[o + 2] *= k; this.vel[o + 1] = this.vel[o + 1] * k - g * dt * (rho > .5 ? .12 : rho ? .5 : 1); for (let d = 0; d < 3; d++) this.pos[o + d] += this.vel[o + d] * dt;
+      if (rho) { this.life[j] -= dt / (rho > .5 ? 1.3 : 1); this.inf[j * 2] += dt * .11; this.inf[j * 2 + 1] = .28 * max(0, this.life[j]); } if (this.pos[o + 1] < w.data.ground(this.pos[o], this.pos[o + 2])) { if (!rho) this.life[j] = 0; else { this.vel[o + 1] = 0; this.pos[o + 1] += .005; } } if (this.life[j] <= 0) { this.inf[j * 2 + 1] = 0; this.pos[o + 1] = -1e4; } }
+    if (any) { this.pg.attributes.position.needsUpdate = this.pg.attributes.aI.needsUpdate = true; this.pm.uniforms.H.value = (globalThis.innerHeight || 900) * min(2, globalThis.devicePixelRatio || 1); } }
+  dispose() { this.parent.remove(this.mesh, this.pts); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.dispose(); this.pg.dispose(); this.pm.dispose(); this.tex.dispose(); }
+}
+
+// Skeleton shared by astronaut and people. Joints sit at the rest positions above.
+function makeRig(T, parent) {
+  const at = { hips: [0, HIP[1], 0], chest: [0, SPINE, 0] }, par = { chest: 'hips' };
+  for (const [s, L] of [[-1, 'L'], [1, 'R']]) { const X = s * HIP[0], Y = s * SHO[0]; Object.assign(at, { ['thigh' + L]: [X, HIP[1], 0], ['shin' + L]: [X, KNEE, 0], ['foot' + L]: [X, ANKLE, 0], ['toe' + L]: [X, .03, -.145], ['arm' + L]: [Y, SHO[1], 0], ['fore' + L]: [Y, ELB, 0], ['hand' + L]: [Y, WRI, 0], ['fin' + L]: [Y, .826, 0], ['tip' + L]: [Y, .787, 0] });
+    Object.assign(par, { ['thigh' + L]: 'hips', ['shin' + L]: 'thigh' + L, ['foot' + L]: 'shin' + L, ['toe' + L]: 'foot' + L, ['arm' + L]: 'chest', ['fore' + L]: 'arm' + L, ['hand' + L]: 'fore' + L, ['fin' + L]: 'hand' + L, ['tip' + L]: 'fin' + L }); }
+  const b = {}, bones = BONES.map(n => { const o = b[n] = new T.Bone(); o.name = n; return o; }); for (const n of BONES) { const p = par[n], a = at[n], q = p ? at[p] : [0, 0, 0]; b[n].position.set(a[0] - q[0], a[1] - q[1], a[2] - q[2]); (p ? b[p] : parent).add(b[n]); }
+  return { b, bones };
+}
+
+// Moves the skeleton from the walker's state. opt.helmet: gloves kept in the first-person view. opt.arm(i, angles) may change one arm's angles.
+function makePose(T, { b, body, root, eye }) {
+  const V = () => new T.Vector3(), Q = () => new T.Quaternion(), v1 = V(), v2 = V(), v3 = V(), v4 = V(), v5 = V(), X = V(), Y = V(), Z = V(), m4 = new T.Matrix4(), qH = Q(), qC = Q(), qA = Q(), qB = Q(), qF = Q(), q1 = Q(), e = new T.Euler(0, 0, 0, 'YXZ'), hipAt = V(), target = V(), hang = V(), pole = V(), sh = V(), feet = [V(), V()];
+  // two-bone reach: from joint a to target t, lengths l1 l2, middle joint bends toward pole. Results in qA (upper) and qB (lower).
+  const aim = (out, dir, side) => { Y.copy(dir).negate(); X.copy(side).addScaledVector(Y, -side.dot(Y)).normalize(); Z.crossVectors(X, Y); return out.setFromRotationMatrix(m4.makeBasis(X, Y, Z)); };
+  const reach = (a, t, l1, l2, pole, sx) => { const d = v1.copy(t).sub(a), L = clamp(d.length(), abs(l1 - l2) + .05, l1 + l2 - .002); d.normalize(); const p = v2.copy(pole).addScaledVector(d, -pole.dot(d)).normalize(), c = (L * L + l1 * l1 - l2 * l2) / (2 * L), h = sqrt(max(0, l1 * l1 - c * c)), side = v3.crossVectors(d, p).multiplyScalar(sx); v4.copy(d).multiplyScalar(c).addScaledVector(p, h); const k = v5.copy(d).multiplyScalar(L).sub(v4).normalize(); v4.normalize(); aim(qA, v4, side); aim(qB, k, side); };
+  const s = { bend: .02, lean: .05, roll: 0, twist: 0, air: 0, carry: 0, view: 0, kneel: 0, down: 0, slide: 0, t: 0, fy: [0, 0], run: 0, first: true };
+  const fn = (w, dt, opt = {}) => {
+    const F = w.f, st = w.state, g = F.g; s.t += dt; const E = k => s.first ? 1 : 1 - exp(-dt * k), to = (n, v, k = 9) => { s[n] += (v - s[n]) * E(k); }, inHelmet = !!opt.helmet;
+    root.position.set(w.x, w.y, w.z); root.rotation.y = w.yaw;
+    const v = w.speed, sy = sin(w.yaw), cy = cos(w.yaw), lf = v > .05 ? (-sy * w.vx - cy * w.vz) / v : 1, lr = v > .05 ? (cy * w.vx - sy * w.vz) / v : 0, moving = w.cadence > 0, isRun = st === 'run' || st === 'lope', low = clamp(1 - g / 5, 0, 1), air = !w.grounded, dir = lf < -.05 ? -1 : 1;
+    const aF = -sy * w.ax - cy * w.az, land = w.landT < .7 && w.landV > .4 ? min(.24, .07 + w.landV * .045) * (w.landT < .1 ? w.landT / .1 : exp(-(w.landT - .1) * 6)) : 0;
+    to('run', isRun ? 1 : 0, 8); to('air', air ? 1 : 0, air ? 9 : 22); to('carry', w.carrying ? 1 : 0, 6); to('kneel', st === 'stumble' ? 1 : 0, 7); to('down', st === 'down' ? 1 : 0, 3.2); to('slide', st === 'slide' ? 1 : 0, 8); to('view', inHelmet ? 1 : 0, 30);
+    to('bend', .012 + .03 * s.run + (w.crouch > 0 ? .05 + .2 * min(1, w.crouch / .28) : 0) + .1 * s.slide, w.crouch > 0 ? 16 : 10);
+    to('lean', (opt.plain ? 0 : .045 + .07 * low) + clamp(atan2(aF, g) * .55, -.3, .35) + (moving ? .05 + .1 * s.run * (1 + .5 * low) : 0) * dir * (opt.plain ? .5 : 1) + (w.grade > 0 && v > .1 ? w.grade * .5 : 0) - .16 * s.slide + (w.crouch > 0 ? .28 : 0), 6); to('roll', clamp(-lr * v * .04, -.12, .12), 6);
+    const ang = v > .1 ? atan2(-lr * dir, lf * dir) : 0; to('twist', moving ? clamp(ang, -.8, .8) : 0, 7);
+    const idle = moving || air ? 0 : 1, breath = sin(s.t * 1.7) * .004;
+    // each boot: planted and moving back with the ground, then swinging forward. along: metres ahead of the hips
+    const travel = min(.9, 2 * w.stance * w.stepLength), d = w.stance, off = .62 - .22 * low, heel = (1 - s.run * .75) * .32; let lowest = 0, vault = HIP[1] - .012;
+    for (const i of [0, 1]) {
+      const sd = i ? 1 : -1, p = (w.gait + i * .5) % 1; let along = 0, up = 0, pitch = 0;
+      if (moving) { if (p < d) { const q = p / d; along = (.5 - q) * travel; pitch = heel * smooth(.16, 0, q) - off * smooth(.62, 1, q); up = pitch < 0 ? sin(-pitch) * .15 : sin(pitch) * .08; if (s.run < .5) vault = min(vault, ANKLE + up + sqrt(.822 ** 2 - along * along)); }
+        else { const q = (p - d) / (1 - d), qq = smooth(0, 1, q), v0 = travel * (1 - d) / d * .5; along = mix(-.5, .5, qq) * travel - v0 * q * (1 - q) * (1 - 2 * q) * .8; const heelUp = heel * smooth(.5, 1, q), hgt = mix(.075, mix(.24, .13, low), s.run) * min(1, v / F.walk + .3); up = hgt * sin(PI * min(1, q * 1.12)) * (q > .89 ? smooth(1, .89, q) : 1) + .15 * sin(off) * smooth(.35, 0, q) + .08 * sin(heelUp); pitch = -(off + s.run * .35) * smooth(.75, 0, q) + heelUp; } }
+      const f = feet[i].set(sd * ((moving ? .095 - .015 * s.run : .125) + .07 * s.slide) + (v > .05 ? lr * dir * along : 0), 0, (v > .05 ? -abs(lf) * along : 0) + (moving ? 0 : sd * .035)), gd = air ? 0 : clamp(w.data.ground(w.x + cy * f.x + sy * f.z, w.z - sy * f.x + cy * f.z) - (w.y), -.3, .3);
+      s.fy[i] += (gd - s.fy[i]) * E(18); f.up = up; f.pitch = pitch; f.y = s.fy[i]; if (!air) lowest = min(lowest, f.y);
+    }
+    s.vault = s.first ? vault : s.vault + (vault - s.vault) * E(22); // walking: the hip swings over the planted leg
+    const n = w.data.normal && !air ? w.data.normal(w.x, w.z) : [0, 1, 0], slopeF = atan2(-(n[0] * -sy + n[2] * -cy), n[1]);          // positive: ground rises ahead
+    // body: standing height minus bend, plus the flight between running steps
+    b.hips.position.set(moving ? sin((w.gait - d / 2) * 2 * PI) * -.018 * (1 - .5 * s.run) : 0, mix(s.vault, HIP[1], max(s.run, s.air)) - s.bend - land - (moving ? .085 * travel * travel : 0) * s.run + breath * idle + w.lift + lowest * .85 - .34 * s.kneel, .015 + s.lean * .06 - .05 * s.kneel); const cyc = moving ? cos(w.gait * 2 * PI) : 0;   // +1 when the left boot is ahead
+    qH.setFromEuler(e.set(-s.lean * .45 - .3 * s.kneel, s.twist * .75 - cyc * .07 * dir, s.roll * .5)); b.hips.quaternion.copy(qH); qC.setFromEuler(e.set(-s.lean * .7 - land * .7 - .5 * s.kneel - s.air * .06 + (inHelmet || opt.plain ? 0 : clamp(w.pitch, -.5, .5) * .12) + breath * 2, -s.twist * .75 + cyc * .15 * dir + (opt.turn || 0), s.roll * .5)); b.chest.quaternion.copy(qC);
+
+    for (const i of [0, 1]) {
+      const L = i ? 'R' : 'L', sd = i ? 1 : -1, f = feet[i], a = hipAt.set(sd * HIP[0], 0, 0).applyQuaternion(qH).add(b.hips.position), sl = slopeF * (1 - s.air) * (1 - smooth(0, .08, f.up)), vy = w.vy;
+      // hanging legs in flight, one a little ahead; straightening before touchdown
+      const tuck = s.air * clamp(.6 + vy * .12, .25, 1), t = target.set(f.x, ANKLE + f.y + f.up, f.z); hang.set(sd * .12, max(a.y - .80 + .11 * tuck, ANKLE - .03), sd * (.09 + .05 * tuck) + .05); t.lerp(hang, s.air);
+      if (s.kneel > .01) t.lerp(hang.set(sd * .13, ANKLE + .02, i ? .30 : -.12), s.kneel); if (s.down > .01) t.lerp(hang.set(sd * .16, a.y - .81, sd * .03), s.down);
+      reach(a, t, HIP[1] - KNEE, KNEE - ANKLE, pole.set(sd * (.12 + .1 * s.air) - lr * .2, 0, -1), 1);
+      b['thigh' + L].quaternion.copy(q1.copy(qH).invert().multiply(qA)); b['shin' + L].quaternion.copy(q1.copy(qA).invert().multiply(qB));
+      qF.setFromEuler(e.set(mix(f.pitch + sl, -.42 + .3 * smooth(.3, -1.2, vy) * (w.airTime > .3 ? 1 : 0), s.air) - (i ? .9 : 0) * s.kneel - .9 * s.down, s.twist * .8 - sd * .1, 0)); b['foot' + L].quaternion.copy(q1.copy(qB).invert().multiply(qF)); b['toe' + L].rotation.x = moving && !air ? max(0, -f.pitch) * .75 * (f.up < .12 ? 1 : .3) : 0;
+
+      // arms: loose swing against the legs; a pressurised suit keeps the elbows bent
+      const sg = (i ? 1 : -1) * cyc * dir, free = opt.plain || F.suit === G.WALKER.suits.light, sw = mix(.26, .42 - .14 * low, s.run) * (moving ? min(1, v / F.walk) : 0); let P = mix(free ? .06 : .16 + .1 * low, .22, s.run) + sg * sw, Rr = mix(opt.plain ? .07 : .17, .22 + .22 * low, s.run) + breath, El = mix(opt.plain ? .18 : free ? .32 : .55, 1.25 - .25 * low, s.run) + sg * .18 * s.run;
+      const flail = w.airTime > F.airTime * 1.1 && air ? 1 : 0; P = mix(P, mix(.55, .2, clamp(-vy * .5, 0, 1)) + (flail ? sin(s.t * 7 + i * 2.4) * .5 : 0), s.air); Rr = mix(Rr, .55 + .25 * flail, s.air); El = mix(El, .7, s.air); if (w.crouch > 0) P -= .6 * min(1, w.crouch / .25); P += land * 1.8; Rr = mix(Rr, .85, s.slide); P = mix(P, 1.15, s.kneel); El = mix(El, .35, s.kneel); P = mix(P, 2.3, s.down); El = mix(El, .9, s.down); Rr = mix(Rr, .45, s.down);
+      const A = { P, R: Rr, E: El, W: .25, C: .42 + .2 * s.run - .2 * s.air, k: 1 }; if (opt.arm) opt.arm(i, A);
+      s['P' + i] = s.first ? A.P : s['P' + i] + (A.P - s['P' + i]) * E(14 * A.k); s['R' + i] = s.first ? A.R : s['R' + i] + (A.R - s['R' + i]) * E(10 * A.k); s['E' + i] = s.first ? A.E : s['E' + i] + (A.E - s['E' + i]) * E(12 * A.k);
+      e.order = 'ZXY'; const arm = b['arm' + L].quaternion.setFromEuler(e.set(s['P' + i], 0, sd * s['R' + i])); e.order = 'YXZ'; const fore = b['fore' + L].quaternion.setFromEuler(e.set(s['E' + i], sd * A.W, 0));
+      const h = s.view * (1 - s.down), k = max(s.carry, h); let cu = A.C; if (k > .005) {                    // reach for the load, or keep the gloves in the lower part of the helmet view
+        sh.set(sd * SHO[0], SHO[1] - SPINE, 0); const tg = target; if (w.carrying || s.carry > h * .5) tg.set(sd * .205, .02 + .15 * h, -.33 - .05 * h); else { tg.set(sd * (.185 - .02 * s.run), -.265 + sg * .055 * (moving ? 1 : 0) * (1 + s.run) + s.air * .05 - land * .3 + breath, -.40 - sg * .05); tg.applyQuaternion(q1.setFromEuler(e.set(clamp(w.pitch, -.55, .5) * .55 + s.lean * 1.1, 0, 0))); tg.add(eye.position); }
+        reach(sh, tg, SHO[1] - ELB, ELB - WRI + .05, pole.set(sd * .75, -1, .25), -1); arm.slerp(qA, k); fore.slerp(q1.copy(qA).invert().multiply(qB), k); cu = mix(cu, w.carrying ? .55 : .62, k); }
+      b['hand' + L].rotation.set(k * .1, 0, 0); b['fin' + L].rotation.z = -sd * cu; b['tip' + L].rotation.z = -sd * cu * 1.15;
+    }
+    body.rotation.x = -s.down * PI / 2 * .97; body.position.set(0, s.down * .24, s.down * .8); s.first = false;
+  };
+  fn.s = s; return fn;
+}
+
+// color: accent colour. prints: false leaves no footprints. world: only for the colour of the dust.
+G.makeAstronaut = ({ color = 0xc8562c, prints = true, world } = {}) => {
+  const T = G.THREE, root = new T.Group(), body = new T.Group(); root.name = 'astronaut'; root.add(body);
+  const { b, bones } = makeRig(T, body); root.updateMatrixWorld(true); const skel = new T.Skeleton(bones), cloth = clothMap(T), dustU = { dustC: { value: new T.Color(0x8a6a50) }, dustK: { value: .1 } };
+  const dusty = m => { m.onBeforeCompile = s => { Object.assign(s.uniforms, dustU); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform vec3 dustC; uniform float dustK;').replace('#include <color_fragment>', '#include <color_fragment>\n{ float w = sin(vRest.x * 61. + vRest.y * 23.) * sin(vRest.z * 57. - vRest.y * 31.) * .12; float d = clamp(dustK * (smoothstep(.75, .05, vRest.y + w) + .12), 0., .9); diffuseColor.rgb = mix(diffuseColor.rgb, dustC, d); }'); }; return m; };
+  const geo = buildSuit(T, color), hel = buildHelmet(T), mats = { soft: dusty(new T.MeshStandardMaterial({ vertexColors: true, roughness: .93, normalMap: cloth, normalScale: new T.Vector2(.7, .7) })), hard: dusty(new T.MeshStandardMaterial({ vertexColors: true, roughness: .5, metalness: .12 })), glow: new T.MeshBasicMaterial({ vertexColors: true }),
+    shell: new T.MeshStandardMaterial({ vertexColors: true, roughness: .34, metalness: .02, side: T.DoubleSide }), visor: new T.MeshStandardMaterial({ color: 0xc98f3a, metalness: 1, roughness: .07, envMapIntensity: 1.25 }), crest: new T.MeshStandardMaterial({ color, roughness: .45 }), rim: new T.MeshStandardMaterial({ color: 0x3a3d42, roughness: .4, metalness: .5 }), ghost: new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: T.DoubleSide }) };
+  for (const k of ['soft', 'hard', 'glow']) { const m = new T.SkinnedMesh(geo[k], mats[k]); m.bind(skel, new T.Matrix4()); m.frustumCulled = false; m.castShadow = m.receiveShadow = k !== 'glow'; m.name = k; body.add(m); }
+  const helmet = new T.Group(); helmet.position.set(HEAD[0], HEAD[1] - SPINE, HEAD[2]); helmet.rotation.x = -.04; b.chest.add(helmet); const shell = new T.Mesh(hel.shell, mats.shell), visor = new T.Mesh(hel.visor, mats.visor), rim = new T.Mesh(hel.rim, mats.rim), crest = new T.Mesh(hel.crest, mats.crest); for (const m of [shell, visor, rim, crest]) { m.castShadow = m.receiveShadow = true; helmet.add(m); } visor.receiveShadow = false;
+  const lampG = new T.CylinderGeometry(.018, .022, .05, 14).rotateX(PI / 2), lampF = new T.CircleGeometry(.0155, 14).rotateY(PI), lampM = new T.MeshBasicMaterial({ color: 0xfff3d6 }), lamps = []; for (const s of [-1, 1]) { const l = new T.Mesh(lampG, mats.rim), f = new T.Mesh(lampF, lampM); l.position.set(s * .176, .055, -.03); f.position.set(0, 0, -.0262); l.add(f); l.castShadow = true; helmet.add(l); lamps.push(l); }
+  const eye = new T.Object3D(); eye.position.set(0, 1.70 - SPINE, -.15); b.chest.add(eye);
+  const hold = new T.Group(); hold.position.set(0, 1.14 - SPINE, -.40); b.chest.add(hold);                       // things that are carried go here
+  const crate = new T.Group(), cg = [new T.BoxGeometry(.36, .24, .26), new T.BoxGeometry(.37, .03, .27), new T.BoxGeometry(.05, .245, .265)], cm = [new T.MeshStandardMaterial({ color: 0xb9b6ac, roughness: .55 }), new T.MeshStandardMaterial({ color, roughness: .5 }), new T.MeshStandardMaterial({ color: 0x3a3d42, roughness: .5, metalness: .3 })]; [[0, 0, 0], [1, 1, .06], [2, 2, 0, -.11], [2, 2, 0, .11]].forEach(([g, m, y, x = 0]) => { const o = new T.Mesh(cg[g], cm[m]); o.position.set(x, y, 0); o.castShadow = o.receiveShadow = true; crate.add(o); }); hold.add(crate); crate.visible = false;
+  let inHelmet = false, pr = null, look = null, last = null, tris = 14 * 4 * 2 + 28; for (const g of [geo.soft, geo.hard, geo.glow, hel.shell, hel.visor, hel.rim, hel.crest]) tris += g.index.count / 3; const pose = makePose(T, { b, body, root, eye });
+  return { root, hold, eye, bones: b, get triangles() { return Math.round(tris); },
+    update(w, dt = 1 / 60) { dt = clamp(dt, 0, .1);
+      if (!look) { const id = world && DUST[world] ? world : guess(w.f); look = { dust: DUST[id], blur: { moon: 0, mars: .9, earth: 2.1, titan: 1.3 }[id], deep: { moon: 3.4, mars: 2, earth: 1.1, titan: 1.8 }[id] }; dustU.dustC.value.set(look.dust); } dustU.dustK.value = clamp(.12 + w.dist / 700, 0, w.f.breathable ? .4 : .72);
+      if (prints && root.parent && !pr) pr = new Prints(T, root.parent, look);
+      if (pr) { if (w.lastFoot && w.lastFoot !== last) { const f = last = w.lastFoot, fx = -sin(f.yaw) * .06, fz = -cos(f.yaw) * .06; if (f.both) for (const k of [-1, 1]) pr.put(w, f.x + cos(f.yaw) * .13 * k, f.z - sin(f.yaw) * .13 * k, f.yaw, k, f.force); else pr.put(w, f.x + fx, f.z + fz, f.yaw, f.side, f.force); } pr.update(dt, w); }
+      pose(w, dt, { helmet: inHelmet }); hold.position.set(0, 1.14 - SPINE + .15 * pose.s.view, -.40 - .05 * pose.s.view); crate.visible = !!w.carrying && hold.children.length === 1; },
+    eyePosition(out) { root.updateMatrixWorld(true); return eye.getWorldPosition(out || new T.Vector3()); },          // where the camera goes in the first-person view; near plane 0.05 m
+    setHelmetView(on) { inHelmet = !!on; shell.material = on ? mats.ghost : mats.shell; visor.material = on ? mats.ghost : mats.visor; rim.material = on ? mats.ghost : mats.rim; crest.material = on ? mats.ghost : mats.crest; for (const l of lamps) l.visible = !on; },
+    clearPrints() { if (pr) { pr.i = 0; pr.mesh.count = 0; } },
+    dispose() { root.removeFromParent(); pr?.dispose(); pr = null; for (const o of [...Object.values(geo), ...Object.values(hel), ...Object.values(mats), ...cg, ...cm, lampG, lampF, lampM, cloth]) o.dispose(); skel.dispose(); } };
 };
 }
