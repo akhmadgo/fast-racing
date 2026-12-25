@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Mars drone flight</title>
+<link rel="icon" href="data:,">
+<meta name="claude:search" content="A 3D flight simulator of a small Mars helicopter, flown in the browser over real Jezero Crater terrain. The player takes off, flies to a landing ring and lands, and can switch between autopilot and manual throttle, cut the motors, switch between Mars and Earth gravity and air, or change air density, rotor speed and wind. Butterscotch sky, rust-brown cliffs and dunes, a detailed handheld controller in the foreground with moving sticks and a live camera screen. Also: drone game, Ingenuity simulator, planet physics sandbox.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5.0.8/400.css" rel="stylesheet"><link href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5.0.8/500.css" rel="stylesheet"><link href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5.0.8/600.css" rel="stylesheet"><link href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5.0.8/700.css" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#24130c;--pane:rgba(33,17,10,.84);--ink:#fff3e6;--dim:#e0bfa3;--line:rgba(255,226,200,.2);--hot:#8fd4ff;--bad:#ff8d75}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:500 15px/1.4 Barlow,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+button,select,input{font:inherit;color:inherit}
+button,select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:rgba(255,226,200,.1);padding:0 14px;cursor:pointer}
+option{background:#2c180f}
+button:hover{background:rgba(255,226,200,.2)}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.pane{background:var(--pane);border-radius:12px}
+[hidden]{display:none!important}
+#gauges{position:fixed;left:16px;bottom:calc(16px + var(--b,0px));width:292px;padding:14px 16px;font-variant-numeric:tabular-nums}
+#gauges .big{display:flex;gap:18px}
+#gauges .big div{flex:1}
+#gauges b{display:block;font-size:30px;line-height:1.05;font-weight:600;white-space:nowrap}
+#gauges b small{font-size:15px;font-weight:500;color:var(--dim)}
+#gauges span{color:var(--dim);font-size:14px}
+.bar{position:relative;height:12px;border-radius:3px;background:rgba(255,226,200,.16);margin:5px 0 3px}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--ink);border-radius:3px}
+.bar u{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:var(--hot)}
+.bar.low i{background:var(--bad)}
+.row{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-top:9px}
+.row em{font-style:normal}
+#tag{position:fixed;left:0;top:0;pointer-events:none}#tag i{position:absolute;width:84px;height:60px;left:-42px;top:-30px;border:2px solid var(--hot);border-radius:8px;opacity:.8}
+#tag span{position:absolute;top:-22px;left:54px;white-space:nowrap;font-size:14px;line-height:1.3;padding:4px 10px;border-radius:8px;background:var(--pane);font-variant-numeric:tabular-nums}#tag b{font-size:17px;font-weight:600}#tag em{font-style:normal;color:var(--dim)}#tag.fast b,#tag.fast em{color:var(--bad)}
+#help{position:fixed;left:0;right:0;bottom:0;z-index:1;display:flex;flex-wrap:wrap;justify-content:center;gap:2px 22px;padding:9px 16px;background:#24130c;font-size:15px;color:var(--dim)}
+#help b{color:var(--ink);font-weight:700}#help i{font-style:normal}#help span{white-space:nowrap}
+#help .t,.touch #help .k{display:none}.touch #help .t{display:inline}
+#top{position:fixed;top:16px;left:16px;right:16px;display:flex;gap:8px;align-items:flex-start;pointer-events:none}
+#top>*{pointer-events:auto}
+#goal{padding:10px 14px;margin-right:auto;max-width:330px}
+#goal strong{display:block;font-weight:600}
+#goal span{color:var(--dim);font-size:14px}
+#top button{background:var(--pane)}
+#panel{position:fixed;top:72px;right:16px;width:300px;max-height:calc(100% - 88px - var(--b,0px));overflow-y:auto;padding:16px}
+#panel label,#panel .lab{display:block;margin-top:14px;font-size:14px}
+#panel label output{float:right;font-variant-numeric:tabular-nums}
+#panel input[type=range]{width:100%;height:28px;margin:0;accent-color:var(--hot)}
+#panel select{width:100%;margin-top:4px;font-size:16px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
+.seg button[aria-pressed=true]{background:var(--ink);color:#2c180f;font-weight:600}
+#panel p{margin:10px 0 0;font-size:14px;color:var(--dim)}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:16px}
+.acts button{padding:0 6px}
+#msg{position:fixed;left:16px;top:88px;z-index:1;padding:10px 14px;width:max-content;max-width:min(236px,calc(100% - 32px))}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(20px,5vw,64px);background:linear-gradient(transparent 20%,rgba(36,19,12,.88))}
+#start h1{font-size:clamp(34px,6vw,52px);line-height:1.05;margin:0 0 10px;font-weight:700;max-width:14em;text-wrap:balance}
+#start p{font-size:17px;max-width:56ch;margin:0 0 18px}
+#start button{background:var(--ink);color:#2c180f;font-weight:700;font-size:18px;min-height:52px;padding:0 28px;align-self:flex-start}
+#start button:disabled{opacity:.75;cursor:progress}
+#keys{display:flex;flex-wrap:wrap;gap:8px 20px;margin:18px 0 0;padding:0;list-style:none;color:var(--dim)}
+#keys b{color:var(--ink)}
+#osd{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#osd path{fill:none;stroke:#fff3e6;stroke-width:1.6;filter:none}
+.held .stick{background:none;border-color:transparent;bottom:auto;right:auto;margin:-62px}.held .stick *{display:none}
+.held:not(.touch) #gauges{display:none}
+#top{z-index:1}#panel{z-index:2}
+dialog{border:0;border-radius:12px;background:#2c180f;color:var(--ink);max-width:640px;width:calc(100% - 32px);max-height:85%;padding:22px;font-size:16px;-webkit-user-select:text;user-select:text}
+dialog::backdrop{background:rgba(20,8,4,.6)}
+dialog h2{margin:0 0 8px;font-size:24px}dialog h3{margin:18px 0 4px;font-size:17px}
+dialog ul{margin:0;padding-left:20px}dialog li{margin:5px 0}dialog a{color:var(--hot)}
+.stick{position:fixed;bottom:calc(20px + var(--b,0px));width:124px;height:124px;border-radius:50%;background:rgba(33,17,10,.5);border:2px solid var(--line);touch-action:none;display:none}
+.stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(255,243,230,.85)}
+.stick span{position:absolute;bottom:100%;left:0;right:0;text-align:center;font-size:13px;padding-bottom:4px;text-shadow:0 1px 3px #000}
+#sl{left:20px}#sr{right:20px}
+.touch .stick{display:block}
+.touch #gauges{bottom:auto;top:84px;width:auto;right:16px;padding:10px 14px}
+.touch #gauges .row.x{display:none}
+.touch #kbd{display:none}
+@media(min-width:901px){.touch #gauges{right:auto;width:292px}}
+@media(max-width:600px){#goal{max-width:none;flex:1}#gauges b{font-size:25px}#panel{left:16px;width:auto;z-index:2;background:#2c180f}.touch #gauges{top:134px}#top{flex-wrap:wrap;justify-content:flex-end}#goal{flex:1 0 100%!important}#top button{padding:0 11px}#goal{padding:8px 12px}#msg{top:300px;max-width:calc(100% - 32px)}#top button{font-size:14px}}
+</style></head><body>
+<canvas id="view" aria-label="3D view of the helicopter over Jezero Crater"></canvas>
+<div id="hud" hidden>
+  <div id="top">
+    <div id="goal" class="pane" aria-live="off"><strong id="g1"></strong><span id="g2"></span></div>
+    <claude-share></claude-share>
+    <button id="mode">Assisted</button>
+    <button id="cam">Pilot view</button>
+    <button id="open" aria-expanded="false" aria-controls="panel">Physics</button>
+  </div>
+  <svg id="osd" viewBox="-300 -200 600 400" aria-hidden="true"><g id="hz"><path d="M-230 0H-60M60 0H230"/><path d="M-60 -60H-25M25 -60H60M-60 60H-25M25 60H60" opacity=".6"/></g><path d="M-16 0H-5M5 0H16M0 -5V-12"/></svg>
+  <div id="gauges" class="pane">
+    <div class="big"><div><b><i id="alt" style="font-style:normal">0.0</i> <small>m</small></b><span>above ground</span></div>
+      <div><b><i id="spd" style="font-style:normal">0.0</i> <small>m/s</small></b><span id="vs">climb 0.0</span></div></div>
+    <div class="row"><em>Lift, blue mark is weight</em><em id="lt"></em></div>
+    <div class="bar" id="lb"><i></i><u></u></div>
+    <div class="row"><em>Flight energy</em><em id="et"></em></div>
+    <div class="bar" id="eb"><i></i></div>
+    <div class="row x"><em>Rotors</em><em id="rt"></em></div>
+    <div class="row x"><em>Blade tip speed</em><em id="mt"></em></div>
+    <div class="row x"><em>Wind here</em><em id="wt"></em></div>
+  </div>
+  <div id="panel" class="pane" hidden>
+    <div class="lab" style="margin-top:0">Gravity and air</div>
+    <div class="seg"><button id="mars" aria-pressed="true">Mars</button><button id="earth" aria-pressed="false">Earth</button></div>
+    <p id="note"></p>
+    <label for="rho">Air density <output id="rhoo"></output></label><input type="range" id="rho" step="any">
+    <label for="rpm">Rotor speed <output id="rpmo"></output></label><input type="range" id="rpm" min="300" max="2900" step="1">
+    <label for="wind">Wind at 10 m <output id="windo"></output></label><input type="range" id="wind" min="0" max="20" step="0.5">
+    <div class="lab">Flying mode</div>
+    <div class="seg"><button id="auto" aria-pressed="true">Assisted</button><button id="man" aria-pressed="false">Manual</button></div>
+    <p id="mnote"></p>
+    <label for="site">Launch site</label><select id="site"></select>
+    <div class="acts"><button id="cut">Cut motors</button><button id="reset">Restart</button><button id="snd" aria-pressed="false">Sound off</button><button id="log">Copy flight data</button><button id="src" style="grid-column:1/-1">Sources</button></div>
+  </div>
+  <div id="tag" style="display:none" aria-hidden="true"><i id="tagb"></i><span><b id="tagd"></b><br><em id="tagv"></em></span></div>
+  <div id="help"><span class="k"><b>W A S D</b> move</span><span class="k"><b>↑ ↓</b> <i id="hu">climb, descend</i></span><span class="k"><b>← →</b> turn</span><span class="k"><b>M</b> <i id="hm">manual</i></span><span class="k"><b>X</b> cut motors</span><span class="k"><b>C</b> change view</span><span class="k"><b>N</b> sound</span><span class="k"><b>R</b> restart</span><span class="k"><b>H</b> hide this</span><span class="t"><b>Left stick</b> <i id="hl">climb, turn</i></span><span class="t"><b>Right stick</b> move</span></div>
+  <div class="stick" id="sl"><span>climb, turn</span><i></i></div>
+  <div class="stick" id="sr"><span>move</span><i></i></div>
+</div>
+<div id="msg" class="pane" role="status" hidden></div>
+<section id="start">
+  <h1>Fly a helicopter on Mars</h1>
+  <p>This is Jezero Crater, built from the satellite survey made to land Perseverance there. The air is about 1/75 as dense as Earth’s, so the drone starts and stops slowly. Plan your braking early.</p>
+  <button id="go" disabled>Loading terrain</button>
+  <ul id="keys"><li id="kbd"><b>W A S D</b> move &nbsp; <b>↑ ↓</b> climb and descend &nbsp; <b>← →</b> turn &nbsp; <b>M</b> manual or assisted &nbsp; <b>X</b> cut motors &nbsp; <b>C</b> camera &nbsp; <b>R</b> restart</li><li>Drag to look around</li></ul>
+</section>
+<dialog id="dlg" aria-labelledby="dh">
+  <h2 id="dh">What is measured and what is estimated</h2>
+  <h3>Measured or published</h3>
+  <ul>
+    <li>Ground shape and photo: <a href="https://astrogeology.usgs.gov/search/map/mars_2020_terrain_relative_navigation_hirise_dtm_mosaic">USGS Mars 2020 HiRISE mosaics</a>, public domain. Heights are sampled every 2 m over 3 km, and every 48 m beyond.</li>
+    <li>Gravity 3.71 m/s², rotor diameter 1.21 m, 35.75 Wh usable battery with 10.73 Wh held in reserve, 480 W continuous load, legs good for 2.5 m/s: <a href="https://rotorcraft.arc.nasa.gov/Publications/files/Balaram_AIAA2018_0023.pdf">Mars Helicopter design paper (2018)</a>.</li>
+    <li>Mass 1.8 kg, about 350 W typical motor power, 10 m/s top speed: <a href="https://en.wikipedia.org/wiki/Ingenuity_(helicopter)">Ingenuity on Wikipedia</a>.</li>
+    <li>Air density about 0.016 kg/m³ and typical winds: <a href="https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html">NASA Mars fact sheet</a>.</li>
+    <li>Rotor speed 2,537 rpm and at least 30% spare lift at 0.0145 kg/m³: <a href="https://science.nasa.gov/blog/flying-on-mars-is-getting-harder-and-harder">NASA flight team</a>. The maximum lift here is set from that figure.</li>
+  </ul>
+  <h3>Who flies it</h3>
+  <ul><li>A radio signal takes roughly 3 to 22 minutes to cross between Earth and Mars, so nobody could steer the real Ingenuity with sticks. It flew planned routes on its own autopilot. Assisted mode is closest to that. Manual mode shows what a pilot standing nearby would feel.</li></ul>
+  <h3>Calculated</h3>
+  <ul>
+    <li>Lift grows with air density and the square of rotor speed. Power comes from momentum theory plus blade drag, matched to 350 W in a Mars hover.</li>
+    <li>A check: at 0.012 kg/m³ this model has 7.6% spare lift. NASA expected about 8%.</li>
+    <li>Crash dents use a formula from <a href="https://arxiv.org/abs/cond-mat/0301549">laboratory drops into loose grains</a>, scaled by gravity and impact speed. Soil density and grip are estimates, so treat dent sizes as rough. How pieces break and scatter is an approximation.</li>
+    <li>Speed of sound on Mars, 235 m/s, from CO₂ at −50 °C.</li>
+  </ul>
+  <h3>Estimated</h3>
+  <ul>
+    <li>Body drag, gust strength, tilt limit of 25°, climb limit of 3 m/s, motor efficiency and tip-over speed.</li>
+    <li>Hover time is about 4.5 minutes because night heating and motor overheating are left out. Ingenuity’s longest flights were under 3 minutes.</li>
+    <li>Earth power is probably too high, since the blade drag is matched to Mars.</li>
+    <li>Sound is synthesized. Blade pitch follows the rotor speed, about 85 Hz here, but it is louder and brighter than Mars’s thin air would carry. The beeps are the controller’s height warning.</li>
+    <li>Rocks and fine soil texture are decoration, and you can fly through rocks. Colours are tinted onto a black-and-white photo. Haze is thicker than on a typical day. Earth mode changes only gravity and air.</li>
+  </ul>
+  <p><button id="dx">Close</button></p>
+</dialog>
+<script src="sim.js"></script>
+<script src="app.js"></script>
+</body></html>

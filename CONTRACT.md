@@ -1,0 +1,70 @@
+# Planet game: shared contract (scratch file for the builders, not shipped)
+
+GOAL. A finished browser game: real worlds (Mars, Moon, Earth desert, Titan), three vehicles (drone, quad bike = ATV,
+desert buggy), races against NPC rivals, challenges, medals, unlocks, saved progress. Realism is the selling point: real
+numbers, sources listed, estimates labelled as estimates. The player is not a gamer: explain controls plainly.
+
+Working dir: this folder. It is a git repo with ONE shared checkout. Edit only files you own; commit only your own paths
+(`git add <your files> && git commit -m ... -- <your files>`). Never `git stash/reset/checkout/clean`. No pushes, no publishing, no deploys.
+`reference/` holds the working Mars drone sim (app.js, index.html). Reuse its code and look; do not edit it.
+A command hook rejects any shell command containing Google API hostnames. Fonts come from jsDelivr
+(@fontsource/barlow@5.0.8/{400,500,600,700}.css), never Google. Library: three@0.180.0 from jsDelivr only.
+Never install into or write outside this folder except your own subfolder of ../scratch-<yourname>/.
+
+## Conventions
+- Plain classic scripts, no bundler, no ES module files. Each file is `{ ... globalThis.G ??= {}; G.x = ... }`.
+  THREE is loaded by main.js with dynamic import() and set as `G.THREE` before any function needing it is called; do not touch it at load time.
+- SI units. x east, y up, z south. yaw 0 faces north (-z), positive yaw turns left. forward = (-sin yaw, 0, -cos yaw), right = (cos yaw, 0, -sin yaw).
+- Near map is a square centred on 0,0: 1536 x 1536 samples, 2 m apart, HALF = 1536 m. Drivable area |x|,|z| < 1480.
+- Physics runs at a fixed 1/120 s step. Pure physics/logic files must run in Node without THREE or DOM (tests need it).
+- Randomness in logic takes a seeded rng: `G.rng(seed)` -> function in [0,1) (defined in js/util.js, already present).
+- Page is a sandboxed iframe: no alert/confirm, no pointer lock at load, localStorage only in try/catch, no external fetches.
+
+## js/worlds.js, js/terrain.js, data/<world>/*   (owner: worlds)
+G.WORLDS[id], id in mars|moon|earth|titan: { id, name, place, blurb, g, rho (kg/m3), a (speed of sound; 0 on moon), tempC, wind,
+  ground: { mu, roll, soft } defaults, drone: bool, measured: bool, sources: [{label,url}], estimates: [string], palette: {ink, accent}, sun:{az,el} }
+G.worldData(id, readPng) -> Promise<{ ground(x,z) metres, normal(x,z)->[x,y,z], surface(x,z)->{mu, roll, soft}, rocks(x,z,r)->[{x,z,r,h}], HALF, y0 }>
+  Pure (usable in Node: tests pass their own readPng(path)->{width,height,data RGBA}). surface: mu = peak tyre friction,
+  roll = rolling resistance coefficient, soft = 0 rock .. 1 deep sand. rocks: deterministic SOLID obstacles (radius >= 0.25 m) near a point.
+G.makeWorld(id, { renderer, onProgress(0..1) }) -> Promise<World>, World = everything from worldData plus
+  { id, cfg, scene (THREE.Scene with terrain, sky, lights, environment map; others add objects to it),
+    update(camera, focus{x,y,z}, dt), dig(x,z,widthM,depthM), clearDents(), dispose() }
+  y = 0 is near the world's typical floor level. Must hold 60 fps on an M4 with 6 vehicles; < 700k triangles. World data <= 5 MB each.
+
+## js/ground.js (physics), js/models.js, js/fx.js   (owner: vehicles)
+G.VEHICLES[kind], kind in drone|quad|buggy: { name, blurb, mass, specs:[[label,value]], sources, estimates }
+G.makeVehicle(kind, { data (a worldData), env {g,rho,a,wind,rpm?}, seed }) -> Vehicle:
+  { kind, x,y,z, vx,vy,vz, q:[x,y,z,w], yaw, pitch, roll, speed, slip 0..1, airborne bool, airTime, state:'ready'|'moving'|'crashed',
+    why, hit, energy 0..1, rpm (0..1 motor), wheels:[{x,y,z local, spin, steer, travel, contact, load, slip}], radius (collision),
+    reset(x,z,yaw), step(dt, input), recover() (set upright in place) }
+  Ground input: { gas 0..1, brake 0..1 (reverses when stopped), steer -1 left..1 right, handbrake bool, lean -1 back..1 forward }.
+  Drone input: { fwd,right,up,turn -1..1, manual bool } and wraps js/sim.js (you may edit sim.js, keep its tests' results).
+G.collide(vehicles) resolves vehicle-vehicle contact; step() handles rocks via data.rocks.
+G.makeModel(kind, { color, rider: bool }) -> { root (THREE.Group), update(vehicle, dt), smash(vehicle, scene), reset(), dispose() }
+G.makeFx(scene, world) -> { update(vehicles, dt, camera), burst(x,y,z,vehicle), clear() } dust, tyre tracks. No air on the Moon: dust flies in clean arcs, never billows.
+Motors are electric (no oxygen to burn on Mars, Moon, Titan). Same vehicle everywhere; only world numbers change.
+
+## js/events.js, js/race.js   (owner: race)
+G.EVENTS: [{ id, world, kind:'race'|'trial'|'jump'|'land'|'deliver'|'dronerace', vehicle, name, brief (one plain sentence), laps, rivals, points:[[x,z]...] or generator params,
+  medals:{gold,silver,bronze}, unit:'s'|'m', needs: medal points to unlock }]  at least 4 per world, at least 17 in total, plus free roam per world.
+G.makeEvent(def, { data, env, seed, playerColor }) -> Event (pure):
+  { def, player (Vehicle), rivals:[{name,color,vehicle,progress,lap,place,finished,time}], gates:[{x,y,z,yaw,width,kind}], state:'countdown'|'running'|'done',
+    clock, countdown, next (index of player's next gate), lap, place, wrongWay, message, line:[[x,z]] racing line, result:{medal,value,place,time,table}|null,
+    step(dt, playerInput) (steps every vehicle, AI, collisions, timing), restart(), autopilot() -> input for the player's vehicle (same AI; used by tests and demo) }
+  NPCs use the same Vehicle physics and only produce inputs: no teleporting, no rubber-band speed. Skill varies by driver.
+G.Career: { load(), save(), record(eventId, result) -> {newBest, unlocked:[...]}, best(eventId), points(), unlocked(eventId), reset() }  localStorage key planetgame.v1, try/catch.
+
+## index.html, css/game.css, js/ui.js, js/audio.js   (owner: ui)
+G.makeUI(root) -> { show(screen, props), hud(state), toast(text), on(name, fn) }. Screens: title, worlds (planet select), events (per world), brief, loading(progress),
+  pause, results, settings, sources, garage. Emits: pickWorld, pickEvent, start, restart, next, quit, resume, pause, setting. HUD: speed km/h, lap, place n/n, clock, next gate arrow and distance,
+  minimap (from event.line, gates, vehicles), energy, height for drone, countdown, key hints bar. Touch: steering + gas/brake pads, or two sticks for drone.
+G.readInput(kind) -> input object for that vehicle from keyboard, touch, gamepad if allowed. G.makeAudio() -> { start(), set({vehicles, player, camera, world, event}), hit(strength), beep(kind), mute(bool) }
+  Moon: no air, so only sound carried through the vehicle (muffled motor, suspension).
+
+## js/main.js, js/pad.js, js/cameras.js   (owner: lead)
+Loads scripts, game loop, cameras, handheld drone controller, wiring, reload-safe state.
+
+## Done means
+Your tests pass in Node or headless Chrome, you LOOKED at screenshots of your visual work and fixed what looks wrong, no console errors,
+and you report: what works, test output, what is estimated, known gaps. Report gaps honestly; the lead re-tests everything.
+Copy rules for all player-facing text: plain short sentences, sentence case, no hype, no praise words, no emoji.
