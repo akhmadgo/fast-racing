@@ -68,3 +68,25 @@ Loads scripts, game loop, cameras, handheld drone controller, wiring, reload-saf
 Your tests pass in Node or headless Chrome, you LOOKED at screenshots of your visual work and fixed what looks wrong, no console errors,
 and you report: what works, test output, what is estimated, known gaps. Report gaps honestly; the lead re-tests everything.
 Copy rules for all player-facing text: plain short sentences, sentence case, no hype, no praise words, no emoji.
+
+# Phase 2: exploration and story (added later; phase 1 APIs above do not change)
+Phase 1 (racing) ships first. Phase 2 files must be additive: with them removed, racing still works.
+ORIGINALITY. The game will be shared publicly. No real company or product names, logos or look-alike designs (no Starship, Optimus, Tesla, SpaceX), no text,
+characters, places or named laws from novels. Ideas are fine: robots bound by ordered rules, whose rules conflict; mega-engineering; long voyages. Write everything new.
+HONESTY. Mark each thing as measured, plausible engineering, or fiction. Invented surfaces and faster-than-light travel are labelled fiction in the sources screen.
+
+## js/walker.js (owner: walker)
+G.makeWalker({ data, env, seed }) -> { kind:'walker', x,y,z,vx,vy,vz, yaw, pitch (look), grounded, gait 0..1 phase, speed, state, why, air 0..1 (suit supply), carrying,
+  reset(x,z,yaw), step(dt, { fwd,right -1..1, run, jump, look:[dyaw,dpitch] }), hit }  pure, 1/120 s. Collides with data.rocks (circles). Gravity-true jumps and strides.
+G.makeAstronaut({ color }) -> { root, update(walker, dt), setHelmetView(bool), dispose() }   G.makeVehicle/G.makeModel are untouched; mount/dismount: G.canMount(walker, vehicle), G.dismountSpot(vehicle, data).
+## js/sites.js, js/robots.js (owner: places)
+G.SITES[world] = [{ id, name, x, z, r, kind:'farm'|'habitat'|'lander'|'relay'|'wreck'|..., blurb, facts:[{text,label:'measured'|'plausible'|'fiction',url?}] }]  on flat ground at least 80 m from any G.EVENTS course.
+G.sitesData(world, data) -> { solids(x,z,r)->[{x,z,r,h}], floor(x,z)->y|null (walkable floors), inside(x,z)->siteId|null (pressurised), spots:[{id,siteId,x,z,r,label,action}] }  pure.
+  main.js merges solids into data.rocks and floor into data.ground.
+G.makeSites(world, data, THREE scene) -> { update(dt, focus, camera), dispose() } visuals.   G.makeRobot(spec) logic + model: { id, name, x,z,yaw, task, step(dt, ctx), say(), root }
+## js/missions.js, js/story.js (owner: story)
+G.MISSIONS [{ id, chapter, world, title, brief, needs:[ids], steps:[{ id, text (what to do, one plain sentence), type:'goto'|'talk'|'use'|'carry'|'drive'|'fly'|'choice'|'survive'|'travel', ... }], reward }]
+G.makeMission(def, ctx) -> { step(dt, ctx), objective:{text,x,z,y,distance}, dialog:null|{speaker,lines,choices}, choose(i), interact(), state:'active'|'done'|'failed', why, save(), load() }  pure; ctx = { walker, vehicle, mode, robots, spots, clock, world }.
+## js/travel.js (owner: travel)
+G.travelFacts(from, to) -> pure numbers with units and sources (distance, transfer time, ship time, Earth time).   G.makeTravel(renderer, { from, to, mode:'transfer'|'jump', calm }) -> { scene, camera, update(dt) , done, skip(), captions:[{t,text}], dispose() }
+World id 'proxima' (Proxima Centauri b, generated surface, measured:false) is added to G.WORLDS by the worlds builder.
