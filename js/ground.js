@@ -67,7 +67,8 @@ G.VEHICLES = {
 };
 
 // f(slip): rises to 1 at slip sp; a little is lost when sliding on hard ground, almost nothing in loose sand
-const peak = soft => 0.13 + 0.17 * soft;
+// The wider rear tyres reach their peak at a smaller slip than the front ones, as on the real vehicles; the peak itself is the same.
+const SPF = [1.12, 0.88], peak = (soft, rear) => (0.13 + 0.17 * soft) * (rear === undefined ? 1 : SPF[rear]);
 const shape = (s, sp, soft) => s < sp ? s / sp * (2 - s / sp) : 1 - 0.22 * (1 - 0.8 * soft) * (s - sp) / (1 - sp);
 const RELAX = 0.3;                                       // relaxation length, m, estimate (about one tyre radius)
 
@@ -141,7 +142,7 @@ class Ground {
     return E; }
 
   step(dt, input) {
-    const n = max(1, Math.ceil(dt / SUB - 1e-6)); this.aid(dt, input || {}); this.look(this.cx, this.cz); this.impact = 0;
+    const n = max(1, Math.ceil(dt / SUB - 1e-6)); this.aid(dt, input || {}); this.look(this.cx, this.cz); this.impact = 0; this.into = 0;
     for (const w of this.wheels) { const s = this.data.surface ? this.data.surface(w.gx || this.x, w.gz || this.z) : null; if (s) { w.mu = s.mu; w.roll = s.roll; w.soft = s.soft; } }
     for (let i = 0; i < n; i++) this.sub(dt / n);
     this.after(dt);
@@ -152,16 +153,23 @@ class Ground {
     const V = this.V, m = this.M, e = this.env, off = this.state === 'crashed';
     const ff = -(this.vx * m[6] + this.vy * m[7] + this.vz * m[8]), side = this.vx * m[0] + this.vy * m[1] + this.vz * m[2]; this.vf = ff;
     let gas = off ? 0 : clamp(+u.gas || 0, 0, 1), brk = off ? 0 : clamp(+u.brake || 0, 0, 1); const st = off ? 0 : clamp(+u.steer || 0, -1, 1); this.hand = !off && !!u.handbrake;
-    if (this.gear > 0 && brk > 0.05 && gas < 0.05 && ff < 0.4 && !this.airborne) this.gear = -1; else if (this.gear < 0 && (gas > 0.05 && ff > -0.4 || (brk < 0.05 && gas < 0.05))) this.gear = 1;
+    this.still = this.gear > 0 && brk > 0.05 && gas < 0.05 && ff < 0.4 && !this.airborne ? (this.still || 0) + dt : 0;   // brake held at a stop for a moment: reverse
+    if (this.still > 0.25) this.gear = -1; else if (this.gear < 0 && (gas > 0.05 && ff > -0.4 || (brk < 0.05 && gas < 0.05))) this.gear = 1;
     if (this.gear < 0) [gas, brk] = [brk, gas];
     this.gas += (gas - this.gas) * min(1, dt / (gas > this.gas ? 0.12 : 0.04)); this.brake += (brk - this.brake) * min(1, dt / 0.05);
     let mu = 0, soft = 0; for (const w of this.wheels) { mu += w.mu / 4; soft += w.soft / 4; }
-    // Steering range: enough for the tightest turn the ground can hold, plus the slip angle where grip peaks.
-    const v2 = max(ff * ff, 0.01), lim = min(V.steer, atan(V.base * mu * e.g / v2) + 0.9 * atan(peak(soft)));
-    // Counter-steer: when the tail slides, add part of the slide angle, as a trained driver does.
-    const beta = ff > 2 && !this.airborne ? atan2(side, ff) : 0, extra = abs(beta) > 0.05 ? (beta - sign(beta) * 0.05) * 0.75 : 0;
-    const want = clamp(st * lim + extra, -V.steer, V.steer), rate = V.rate * (abs(want) < abs(this.steer) ? 1.6 : 1) * dt * (0.45 + 0.55 / (1 + abs(ff) / 12));
+    // Steering range: narrows with speed to the tightest turn the ground can hold. Then a spin guard: the front tyres may
+    // slip no further than their peak, and less and less, down to opposite lock, as the rear tyres slide. Off with the handbrake.
+    const v2 = max(ff * ff, 0.01), lim = min(V.steer, atan(V.base * 0.92 * mu * e.g / v2) + 0.3 * peak(soft)), yr = this.ox * m[3] + this.oy * m[4] + this.oz * m[5];
+    const beta = ff > 1 && !this.airborne ? atan2(side, ff) : 0; let want = st * lim;
+    if (ff > 0.6 && !this.airborne && !this.hand) {
+      const pf = atan2(side + yr * V.zf, ff), ar = -atan2(side + yr * V.zr, ff), F = peak(soft, 0), Q = peak(soft, 1), slack = max(0, 1.6 - ff) * 0.5;
+      const A = F * clamp(0.85 - 1.6 * max(0, abs(ar) / Q - 0.75), -1.2, 0.85) + slack, B = F * 0.85 + slack; want = clamp(want, pf - (ar < 0 ? A : B), pf + (ar < 0 ? B : A));
+      this.gas = min(this.gas, clamp(1 - (abs(beta) - 0.2) * 3, 0.1, 1));
+    }
+    want = clamp(want, -V.steer, V.steer); const rate = V.rate * (abs(want) < abs(this.steer) ? 1.6 : 1) * dt * (0.45 + 0.55 / (1 + abs(ff) / 12));
     this.steer += clamp(want - this.steer, -rate, rate);                         // > 0 is right
+    this.turnIn = ff > 1.5 ? abs(st) : 0;                                           // while turning, the motors leave grip for the corner
     this.hold = !off && this.gas < 0.02 && abs(ff) < 0.35 && abs(side) < 0.35 && !this.airborne;   // hill hold
     this.lean = off ? 0 : clamp(+u.lean || 0, -1, 1);
     // Rider weight goes toward the push of the ground: into turns and uphill on side slopes.
@@ -182,11 +190,14 @@ class Ground {
       const g1 = this.floor(hx + e1, hz, hy), g2 = this.floor(hx - e1, hz, hy), g3 = this.floor(hx, hz + e1, hy), g4 = this.floor(hx, hz - e1, hy);
       let nx = (g2 - g1) / (2 * e1), nz = (g4 - g3) / (2 * e1); const L = 1 / sqrt(1 + nx * nx + nz * nz), ny = L; nx *= L; nz *= L;
       const h = (g1 + g2 + g3 + g4) / 4, un = ux * nx + uy * ny + uz * nz; w.nx = nx; w.ny = ny; w.nz = nz; w.un = un;
-      let x = un > 0.25 ? (R - ((this.cx + wx - hx) * nx + (this.cy + wy - h) * ny + (this.cz + wz - hz) * nz)) / un : -1;
+      let x = un > 0.5 ? (R - ((this.cx + wx - hx) * nx + (this.cy + wy - h) * ny + (this.cz + wz - hz) * nz)) / un : -1;
       w.over = x - V.travel[a]; w.rate = 0;
       if (x > 0) { x = min(x, V.travel[a]); w.contact = true; }
       else { w.contact = false; x = max(0, w.comp - 2.5 * dt); w.ux = w.uy = 0; }
       w.comp = x; w.rx = wx + ux * x - nx * R; w.ry = wy + uy * x - ny * R; w.rz = wz + uz * x - nz * R;
+      if (un <= 0.5) {                                      // on its side or upside down: the tyre is a rigid disc
+        const ax = m[0] * nx + m[1] * ny + m[2] * nz, sd = sqrt(max(0, 1 - ax * ax)), re = R * sd + V.wid[a] / 2 * abs(ax); w.over = re - (hy - h) * ny;
+        if (w.over > 0) { w.rx = wx + ux * x - nx * re; w.ry = wy + uy * x - ny * re; w.rz = wz + uz * x - nz * re; hard.push(w); } }
       w.gx = this.cx + w.rx; w.gy = this.cy + w.ry; w.gz = this.cz + w.rz;
     }
     for (let i = 0; i < 4; i++) {
@@ -194,16 +205,17 @@ class Ground {
       // motor: constant torque, then constant power, then the speed limit
       const om = abs(w.omega), F0 = V.F0 * (a ? 1 - V.split : V.split) / 2, share = a ? 1 - V.split : V.split, vw = om * R, top = this.gear > 0 ? V.vmax : 5;
       if (this.gas > 0) { Tm = min(F0, V.P * share / 2 / max(vw, 0.5)) * R * this.gas * this.limp * clamp((top - vw * (w.omega * this.gear > 0 ? 1 : 0)) / (0.06 * top), 0, 1);
-        const s = w.ux * this.gear / RELAX, sp = peak(w.soft); if (!this.hand && w.contact) Tm *= clamp(1 - (s - 1.15 * sp) * 5, 0.04, 1); else if (!w.contact) Tm *= 0.35; Tm *= this.gear; }
+        const s = w.ux * this.gear > 0 ? hypot(w.ux, w.uy * 0.8) / RELAX : 0, sp = peak(w.soft, a); if (!this.hand && w.contact) Tm = min(Tm, (1.25 * w.mu + w.roll) * w.load * R + 0.02 * F0 * R * this.gas) * clamp(1 - (s - 0.8 * sp * (1 - 0.45 * this.turnIn)) * 9, 0, 1); else if (!w.contact) Tm *= 0.35; Tm *= this.gear; }
       Tb = this.brake * V.brake * V.m * 9.81 / 2 * (a ? 1 - V.bf : V.bf) * R;
-      if (Tb && !this.hand && w.contact) Tb *= clamp(1 - (hypot(w.ux, w.uy) / RELAX - 1.15 * peak(w.soft)) * 6, 0.04, 1);
+      if (Tb && !this.hand && abs(this.vf) > 0.5) {       // brake-lock control, also while the wheel is off the ground
+        const ls = w.contact ? -w.ux * sign(w.omega || this.vf) / RELAX : 1 - w.omega * R / this.vf; Tb = min(Tb, w.contact ? 1.25 * w.mu * w.load * R : Tb) * clamp(1 - (ls - peak(w.soft, a)) * 6, 0, 1); }
       if (this.hand && a) { Tb = V.brake * V.m * 9.81 / 2 * R; Tm = 0; } if (this.hold || this.state === 'crashed') Tb += V.m * 9.81 * 0.3 * R;
       const st = a ? 0 : this.steer ? atan(V.base / (V.base / Math.tan(this.steer) - LX[i] * V.tw[0] / 2)) : 0; w.steer = -st;   // Ackermann
       let Tr = Tb;
       if (w.contact) {
         const { nx, ny, nz, rx, ry, rz } = w, vx = this.vx + this.oy * rz - this.oz * ry, vy = this.vy + this.oz * rx - this.ox * rz, vz = this.vz + this.ox * ry - this.oy * rx;
         const k = V.k[a], c = V.c[a], o = W[i ^ 1], rate = -(vx * nx + vy * ny + vz * nz) / w.un, bs = max(0, w.comp - 0.75 * V.travel[a]);
-        let Fs = k * w.comp + 7 * k * bs + V.arb * k * (w.comp - (o.contact ? o.comp : 0)) + c * (rate > 0 ? 0.32 : 0.5) * rate + (bs > 0 ? c * 0.9 * rate : 0);
+        let Fs0 = this.airborne && (this.into = max(this.into, rate * w.un)), Fs = k * w.comp + 7 * k * bs + V.arb * k * (w.comp - (o.contact ? o.comp : 0)) + c * (rate > 0 ? 0.32 : 0.5) * rate + (bs > 0 ? c * 0.9 * rate : 0);
         N = clamp(Fs, 0, V.m * 9.81 * 12) / max(w.un, 0.5); touch++;
         if (w.over > 0) hard.push(w);
         // tyre axes on the ground plane
@@ -213,7 +225,7 @@ class Ground {
         const vl = vx * fxw + vy * fyw + vz * fzw, vs = vx * lx + vy * ly + vz * lz, sl = w.omega * R - vl, Vr = max(abs(vl), abs(w.omega * R));
         const q = 1 / (1 + Vr * dt / RELAX), ox = w.ux, oy = w.uy; w.ux = (ox + sl * dt) * q; w.uy = (oy - vs * dt) * q;
         let s = hypot(w.ux, w.uy) / RELAX; if (s > 1) { w.ux /= s; w.uy /= s; s = 1; }
-        const sp = peak(w.soft), lim = w.mu * N, f = s > 1e-9 ? lim * shape(s, sp, w.soft) / (s * RELAX) : lim * 2 / (sp * RELAX);
+        const sp = peak(w.soft, a), lim = w.mu * N, f = s > 1e-9 ? lim * shape(s, sp, w.soft) / (s * RELAX) : lim * 2 / (sp * RELAX);
         const slow = max(0, 1 - Vr / 1.5) * 0.9 * sqrt(lim * 2 / (sp * RELAX) * V.m / 4);                 // carcass damping, matters only near rest
         fx = f * w.ux + slow * (w.ux - ox) / dt * 0.25; let fy = f * w.uy + slow * (w.uy - oy) / dt; const F = hypot(fx, fy); if (F > lim) { fx *= lim / F; fy *= lim / F; }
         // rolling resistance, and digging in when a tyre slips in soft ground
@@ -260,7 +272,7 @@ class Ground {
     const V = this.V, m = this.M, P = this.P ||= []; let n = 0; this.scrape = 0;
     const put = (rx, ry, rz, nx, ny, nz, pen, mu, kind) => { const p = P[n] ||= {}; n++; const vx = this.vx + this.oy * rz - this.oz * ry, vy = this.vy + this.oz * rx - this.ox * rz, vz = this.vz + this.ox * ry - this.oy * rx;
       Object.assign(p, { rx, ry, rz, nx, ny, nz, mu, kind, jn: 0, tx: 0, ty: 0, tz: 0, K: this.give(rx, ry, rz, nx, ny, nz), v0: -(vx * nx + vy * ny + vz * nz), bias: min(0.4, max(0, pen - 0.01) * 8) }); };
-    for (const w of hard) put(w.rx, w.ry, w.rz, w.nx, w.ny, w.nz, w.over, 0, 0);
+    for (const w of hard) put(w.rx, w.ry, w.rz, w.nx, w.ny, w.nz, w.over, w.un <= 0.5 ? 0.5 : 0, 0);
     const low = this.cy - this.data.ground(this.cx, this.cz);
     if (low < 2.6 || m[4] < 0.5 || this.contacts < 4 || true) for (let i = 0; i < V.body.length; i++) { const [a, b, c] = V.body[i], y = b - V.cg, rx = m[0] * a + m[3] * y + m[6] * c, ry = m[1] * a + m[4] * y + m[7] * c, rz = m[2] * a + m[5] * y + m[8] * c, X = this.cx + rx, Y = this.cy + ry, Z = this.cz + rz;
       if (ry > 0.4 && Y > this.cy && low > 0.4 && m[4] > 0.7) continue;
@@ -290,8 +302,7 @@ class Ground {
   after(dt) {
     const V = this.V, was = this.airborne; if (this.state === 'crashed') { this.gas = 0; }
     if (this.contacts === 0 && !this.scrape) { this.airTime += dt; if (this.airTime > 0.06) this.airborne = true; }
-    else { if (was) { this.lastAir = this.airTime; this.landings++; this.touch = this.fall || 0; } this.airTime = 0; this.airborne = false; }
-    this.fall = max(0, -this.vy);
+    else { if (was) { this.lastAir = this.airTime; this.landings++; this.touch = this.into; this.bang(this.into, V.hard, `Landed at ${this.into.toFixed(1)} m/s. The suspension takes up to ${V.hard}.`); } this.airTime = 0; this.airborne = false; }
     this.energy = max(0, this.energy - (this.power / 0.85 + 60) * dt / V.batt); this.dist += hypot(this.vx, this.vz) * dt;
     let om = 0, s = 0; for (const w of this.wheels) { om = max(om, abs(w.omega) * w.r); s = max(s, w.slip * min(1, w.vs / 0.8)); } this.rpm = clamp(om / V.vmax, 0, 1); this.slip += (s - this.slip) * min(1, dt / 0.06);
     this.basis(); this.pose();
@@ -330,7 +341,7 @@ class Drone {
   step(dt, u = {}) {
     const c = this.craft, n = v => clamp(+v || 0, -1, 1), was = c.state; this.impact = 0; this.look(c.x, c.z); this.shove();
     c.step(dt, { fwd: n(u.fwd), right: n(u.right), up: n(u.up), turn: n(u.turn), manual: !!u.manual });
-    if (c.state === 'flying') { for (const o of this.near) { const d = hypot(c.x - o.x, c.z - o.z); if (d < o.r + 0.45 && c.y < o.y - 0.02 && c.y + 0.45 > o.y - 3) { c.touch = hypot(c.vx, c.vz); c.crash('Flew into a rock.'); break; } }
+    if (c.state === 'flying') { for (const o of this.near) { const d = hypot(c.x - o.x, c.z - o.z); if (d < o.r + 0.45 && c.y < o.y - 0.02) { c.touch = hypot(c.vx, c.vz); c.crash('Flew into a rock.'); break; } }
       const H = (this.data.HALF || 1e9) - 6; if (c.state === 'flying' && (abs(c.x) > H || abs(c.z) > H)) c.crash('Left the mapped area.'); }
     if (was === 'flying' && c.state !== 'flying') { this.landings++; this.lastAir = this.airTime; this.touch = c.touch; this.impact = c.state === 'crashed' ? c.hit.v : c.touch; this.impacts++; }
     this.airTime = c.state === 'flying' ? this.airTime + dt : 0; this.pull();
