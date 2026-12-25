@@ -2,7 +2,7 @@
 { globalThis.G ??= {};
 G.makeCourseView = (scene, data, ev) => {
   const T = G.THREE, root = new T.Group(), junk = [], own = o => (junk.push(o), o); scene.add(root);
-  const post = own(new T.MeshStandardMaterial({ color: 0xe9e6df, roughness: .55 })), dim = own(new T.MeshStandardMaterial({ color: 0x9aa3aa, roughness: .7 })), hot = own(new T.MeshBasicMaterial({ color: 0xff7a2e, toneMapped: false })), glow = own(new T.MeshBasicMaterial({ color: 0xff7a2e, transparent: true, opacity: .28, side: T.DoubleSide, depthWrite: false, toneMapped: false, fog: false }));
+  const cssv = (document.documentElement.dataset.world = ev.def.world, getComputedStyle(document.documentElement).getPropertyValue('--hot').trim()), HOT = new T.Color(cssv || '#ff7a2e'); const post = own(new T.MeshStandardMaterial({ color: 0xe9e6df, roughness: .55 })), dim = own(new T.MeshStandardMaterial({ color: 0x9aa3aa, roughness: .7 })), hot = own(new T.MeshBasicMaterial({ color: HOT, toneMapped: false, fog: false })), glow = own(new T.MeshBasicMaterial({ color: HOT, transparent: true, opacity: .28, side: T.DoubleSide, depthWrite: false, toneMapped: false, fog: false }));
   const pole = own(new T.CylinderGeometry(.07, .09, 1, 10)), bar = own(new T.BoxGeometry(1, .5, .06)), foot = own(new T.CylinderGeometry(.35, .42, .12, 16)), drone = ev.def.vehicle === 'drone', add = (g, m, p, x, y, z) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; p.add(o); return o; };
   const gates = ev.gates.map((g, i) => {
     const o = new T.Group(), parts = [], pad = ['pad', 'land', 'drop', 'pickup', 'finish'].includes(g.kind) && drone && ['land', 'deliver'].includes(ev.def.kind); o.position.set(g.x, 0, g.z); root.add(o);
