@@ -3,7 +3,7 @@
 module.exports = function human(ev, u, { delay = 0.25, look = 0.9, dead = 0.06, care = 0.62, seed = 1 } = {}) {
   const v = u.vehicle, c = ev.course, ax = { gas: 0, brake: 0, steer: 0 }, q = [], rng = G.rng(seed); let key = { gas: 0, brake: 0, steer: 0 }, t = 0, next = 0;
   const go = (n, to, up, down, dt) => { const w = ax[n], r = (Math.abs(to) > Math.abs(w) && to * w >= 0 ? up : down) * dt; ax[n] = Math.abs(to - w) <= r ? to : w + Math.sign(to - w) * r; return ax[n]; };
-  return dt => { t += dt;
+  const drive = dt => { t += dt;
     if (t >= next) { next = t + 0.08 + 0.06 * rng();           // decides 7 to 12 times a second
       const s = Math.max(v.speed, 4), j = c.ix(u.i + Math.max(2, Math.round(s * look / c.ds))); let lane = 0, slow = false;
       for (const o of ev.units) if (o !== u) { const w = o.vehicle, dx = w.x - v.x, dz = w.z - v.z, f = -(dx * v.M[6] + dz * v.M[8]), r = dx * v.M[0] + dz * v.M[2]; if (f > 0 && f < 12 + s * 1.2 && Math.abs(r) < 2.6) { lane = o.lat > 0 ? -3.4 : 3.4; if (f < 7 + Math.max(0, s - w.speed) * 1.1 && Math.abs(r) < 2) slow = true; } }      // goes round a car in front, or lifts
@@ -14,4 +14,5 @@ module.exports = function human(ev, u, { delay = 0.25, look = 0.9, dead = 0.06, 
       q.push([t + delay, { gas: brake ? 0 : 1, brake, steer }]); }
     while (q.length && q[0][0] <= t) key = q.shift()[1];
     return { gas: go('gas', key.gas, 5, 9, dt), brake: go('brake', key.brake, 6, 12, dt), steer: go('steer', key.steer, 3.2, 6, dt), handbrake: false, lean: 0 }; };
+  Object.defineProperty(drive, 'key', { get: () => key }); return drive;      // key: what is held down now, for real key presses
 };

@@ -275,16 +275,17 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
   const pick = (i, sp) => {                                 // a lane beside the racing line: free of other cars, close to the line
     const near = []; for (const u of ev.units) { if (u === unit) continue; const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 130 * 130) continue;
       let ahead = u.s - unit.s; if (c.closed) ahead -= Math.round(ahead / c.L) * c.L; if (ahead > -9) near.push({ ahead, me: !!u.player && !u.auto, lat: u.lat, off: u.lat - c.off[u.i], along: u.along, len: 2.6 + (w.radius || 1), wide: 1.05 + (w.kind === 'formula' ? 1.05 : 0.9), go: w.state !== 'crashed' && u.along > 8 }); }
-    let best = 1e18, bo = 0, cap = 1e9, turn = 0; for (let b = 0; b <= 1.4 * sp / c.ds; b += 2) turn = max(turn, abs(c.k[c.ix(i + b)])); const extra = 0.35 + 0.45 * min(1, turn * 120);      // more room in a bend
+    let best = 1e18, bo = 0, cap = 1e9, turn = 0; for (let b = 0; b <= 1.4 * sp / c.ds; b += 2) turn = max(turn, abs(c.k[c.ix(i + b)])); const bendy = min(1, turn * 120), extra = 0.35 + 0.45 * bendy, soft = 14 - 7 * bendy;      // more room in a bend
     for (let e = -8; e <= 8; e++) { const o = e * 0.9; if (abs(c.off[i] + o) > room && e) continue; let cost = 0.10 * abs(o) ** 1.4 + 0.22 * abs(o - off), slow = 1e9;
-      for (const u of near) { const close = sp - u.along, space = u.ahead - u.len, wide = u.wide + extra + (u.me ? 0.3 : 0); let gap = 9;      // both cars hold their place beside the line as it swings across the road
-        for (let t = 0; t < 4; t++) { const j = c.ix(i + Math.round((max(0, u.ahead) * (t ? 0 : 1) + t * 0.4 * sp) / c.ds)); gap = min(gap, abs(clamp(c.off[j] + u.off, -room, room) - clamp(c.off[j] + o, -room, room)) - wide); if (u.me) gap = min(gap, abs(u.lat - clamp(c.off[j] + o, -room, room)) - wide); }      // a person may stay where they are instead
+      for (const u of near) { const close = sp - u.along, space = u.ahead - u.len, wide = u.wide + extra + (u.me ? 0.9 : 0); let gap = 9;      // both cars hold their place beside the line as it swings across the road
+        const meet = u.ahead > 3 ? min(4, max(0, space) / max(close, 2)) : 0, by = min(2.5, 11 / max(close, 3));               // when I reach it, and how long the pass takes
+        for (let t = 0; t < 5; t++) { const j = c.ix(i + Math.round((t ? sp * (meet + by * (t - 1) / 3) : max(0, u.ahead)) / c.ds)); gap = min(gap, abs(clamp(c.off[j] + u.off, -room, room) - clamp(c.off[j] + o, -room, room)) - wide); if (u.me) gap = min(gap, abs(u.lat - clamp(c.off[j] + o, -room, room)) - wide); }      // a person may stay where they are instead
         const now = abs(u.lat - unit.lat) - u.wide;
-        if (u.ahead > 3) { const T = space / max(close, 0.1); if (gap < 0 && (T < 3.2 || space < 8)) cost += (4 - 2.5 * gap) * (T < 1.6 || space < 5 ? 2 : 1);
-          if (min(gap, now) < 0) slow = min(slow, sqrt(max(0, u.along) ** 2 + 2 * 14 * max(0, space - 2)) - (space < 2 ? 2 : 0)); }
+        if (u.ahead > 3) { const T = space / max(close, 0.1); if (gap < 0 && (T < 4 || space < 8)) cost += (4 - 2.5 * gap) * (T < 1.6 || space < 5 ? 2 : 1);
+          if (min(gap, now) < 0) slow = min(slow, sqrt(max(0, u.along) ** 2 + 2 * soft * max(0, space - 2)) - (space < 2 ? 2 : 0)); }
         else if (gap < 0) { cost += 9 - 4 * gap; if (u.ahead > 0.5 && gap < -0.2) slow = min(slow, u.along - 3); } }                         // beside me: leave it room, and the one behind gives way
       if (cost < best) { best = cost; bo = o; cap = slow; } }
-    d.cap = cap; d.near = near; return bo;
+    d.cap = cap; d.tight = near.some(u => abs(u.ahead) < 7 && abs(u.lat - unit.lat) < u.wide + (u.me ? 0.9 : 0.35)); d.near = near; return bo;
   };
   d.drive = (dt, stop) => {
     acc += dt; if (acc < 1 / 60 - 1e-9) return inp; const h = acc; acc = 0;
@@ -300,7 +301,7 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
     if (back > 0) { back -= h; if (far > 3 + backs) back = min(back, 0); inp.gas = 0; inp.brake = 1; inp.steer = side * 0.8; if (back <= 0) off = clamp(-side * 2, -3, 3); return inp; }
     const miss = unit.missed;
     if (stop) { cool += h; pick(i, sp); const e = (c.off[i] > 0 ? 1 : -1) * (c.hw - 2) - c.off[i]; off += clamp(e - off, -2 * h, 2 * h); }           // after the flag: slow down at the side of the road, then park
-    else { cool = 0; off += clamp(pick(i, sp) - off, -3.4 * h, 3.4 * h); }
+    else { cool = 0; const to = pick(i, sp), go = (d.tight ? 5.5 : 3.4) * h; off += clamp(to - off, -go, go); }
     // how much grip there is now against the plan's: worn or cold tyres, dirty air, a broken wing
     const ref = FORMULA.grip(max(fwd, 5), env, c.mu[i]); q += (clamp((v.most || ref) / ref, 0.45, 1.01) - q) * min(1, h / 0.35);
     // my own path: the racing line moved sideways, bent back smoothly before the edge of the road
