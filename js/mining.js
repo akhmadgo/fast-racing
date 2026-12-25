@@ -26,7 +26,7 @@ const DIG = { mass: 66, cap: 80, rate: 174, Wh: 4, width: .7, cut: .05, battWh: 
 const KWH_MARS = kw => kw * 480 * 24 / 16000;             // planning study: 16 t of water in 480 days
 
 const W = {
-  moon: { x: 499, z: -140, siteName: 'Oxygen mine', resource: 'Moon soil', product: 'oxygen', byproduct: 'iron-silicon metal', method: 'Melt the soil and run a current through it',
+  moon: { x: 440, z: -230, siteName: 'Oxygen mine', resource: 'Moon soil', product: 'oxygen', byproduct: 'iron-silicon metal', method: 'Melt the soil and run a current through it',
     supply: 1000, plantRate: 190, repose: 33, loose: 1500,
     sites: { a: { name: 'Main pit', what: 'packed soil', rho: 1500, rhoDeep: 1920, c: 520, cDeep: 3000, phi: 42, out: [.1, .1046], kWh: 4.95, label: 'plausible' },
              b: { name: 'Fresh ground', what: 'loose soil that gets packed deeper down', rho: 1500, rhoDeep: 1920, c: 520, cDeep: 3000, phi: 42, out: [.1, .1046], kWh: 4.95, label: 'plausible' } },
