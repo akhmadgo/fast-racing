@@ -34,6 +34,10 @@ test('hill', () => { for (const k of KINDS) for (const w of WS) for (const [mu, 
   ok(`${k} ${w} stops uphill at ${(a * 57.3).toFixed(0)} degrees, mu ${mu}`, far < 0.25 && v.speed < 0.01, `rolls back ${far.toFixed(2)} m, then ${(v.speed * 1000).toFixed(1)} mm/s`); }
   for (const k of KINDS) { const a = Math.atan(0.6) * 1.15, v = make(k, 'mars', slope(a)); run(v, 4); ok(`${k} slides on a slope 15% past the limit`, v.speed > 1, `${v.speed.toFixed(1)} m/s after 4 s`); } });
 
+// slide sideways to a stop, then give gas: the motors must turn the wheels at once, although the slide left the tyres bent
+test('restart', () => { for (const k of KINDS) for (const w of WS) for (const [mu, roll, soft] of SOILS) { const v = make(k, w, { mu, roll, soft }); run(v, 1); v.vx = 5; let t = 0; for (; t < 30 && (t < 0.2 || v.speed > 0.3); t += D) v.step(D, { gas: 0 }); const z = v.cz; let dead = 0; for (let i = 0; i < 3 / D; i++) { v.step(D, { gas: 0.4 }); if (v.power < 1 && v.speed < 0.8) dead += D; }
+  ok(`${k} ${w} gas after a sideways stop, mu ${mu}`, dead < 0.4 && z - v.cz > 0.5 * W[w].g * 0.05 * 9, `no motor power for ${dead.toFixed(2)} s, ${(z - v.cz).toFixed(1)} m in 3 s`); } });
+
 // steepest slope on which full power still gains speed: net pull = grip minus soil drag (rolling drag above 0.03), tan(a) = mu - (roll - 0.03)
 test('climb', () => { for (const k of KINDS) for (const w of ['mars', 'moon', 'earth']) for (const [mu, roll, soft] of SOILS) { let lo = 0.02, hi = 1; for (let n = 0; n < 9; n++) { const a = (lo + hi) / 2, v = make(k, w, { ...slope(a), mu, roll, soft }); run(v, 0.5); uphill(v, a, 6); run(v, 1, { gas: 1 }); const s = v.vf; run(v, 2, { gas: 1 }); v.vf > s ? lo = a : hi = a; }
   near(`${k} ${w} steepest climb, mu ${mu}, rolling drag ${roll}`, lo * 57.3, Math.atan(mu - roll + 0.03) * 57.3, 1, 'degrees'); } });

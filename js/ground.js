@@ -230,7 +230,8 @@ class Ground {
       // motor: constant torque, then constant power, then the speed limit
       const om = abs(w.omega), F0 = V.F0 * (a ? 1 - V.split : V.split) / 2, share = a ? 1 - V.split : V.split, vw = om * R, top = this.gear > 0 ? V.vmax : 5;
       if (this.gas > 0) { Tm = min(F0, V.P * share / 2 / max(vw, 0.5)) * R * this.gas * this.limp * clamp((top - vw * (w.omega * this.gear > 0 ? 1 : 0)) / (0.06 * top), 0, 1);
-        const s = w.ux * this.gear > 0 ? hypot(w.ux, w.uy * 0.8) / RELAX : 0, sp = peak(w.soft, a); if (!this.hand && w.contact) Tm = min(Tm, (1.25 * w.mu + w.roll) * w.load * R + 0.02 * F0 * R * this.gas) * clamp(1 - (s - 0.8 * sp * (1 - 0.45 * this.turnIn)) * 9, 0, 1); else if (!w.contact) Tm *= 0.35; Tm *= this.gear; }
+        // Sideways slip counts only as the wheel rolls: a stop after a slide leaves the tyre bent, and that must not hold the motor back.
+        const s = w.ux * this.gear > 0 ? hypot(w.ux, w.uy * 0.8 * min(1, vw / 2)) / RELAX : 0, sp = peak(w.soft, a); if (!this.hand && w.contact) Tm = min(Tm, (1.25 * w.mu + w.roll) * w.load * R + 0.02 * F0 * R * this.gas) * clamp(1 - (s - 0.8 * sp * (1 - 0.45 * this.turnIn)) * 9, 0, 1); else if (!w.contact) Tm *= 0.35; Tm *= this.gear; }
       Tb = this.brake * V.brake * V.m * 9.81 / 2 * (a ? 1 - V.bf : V.bf) * R;
       if (Tb && !this.hand && abs(this.vf) > 0.5) {       // brake-lock control, also while the wheel is off the ground
         const ls = w.contact ? -w.ux * sign(w.omega || this.vf) / RELAX : 1 - w.omega * R / this.vf; Tb = min(Tb, w.contact ? 1.25 * w.mu * w.load * R : Tb) * clamp(1 - (ls - peak(w.soft, a)) * 6, 0, 1); }
@@ -251,8 +252,10 @@ class Ground {
         // Rolling brings fresh rubber into the patch and wipes the deflection out. A locked wheel brings none: it stays elastic up to
         // 70% of the peak and slides from there on (elasto-plastic friction, Dupont 2002), so a parked vehicle does not creep.
         const sp = peak(w.soft, a), s0 = hypot(w.ux, w.uy) / RELAX, held = w.omega === 0;
-        const q = 1 / (1 + max(min(Vr, 2 * abs(w.omega * R)), Vr * clamp((s0 / sp - 0.7) / 0.3, 0, 1)) * dt / RELAX), ox = w.ux, oy = w.uy; w.ux = (ox + sl * dt) * q; w.uy = (oy - vs * dt) * q;
+        const q = 1 / (1 + max(min(Vr, 2 * abs(w.omega * R)), Vr * clamp((s0 / sp - 0.7) / 0.3, 0, 1)) * dt / RELAX); let ox = w.ux, oy = w.uy; w.ux = (ox + sl * dt) * q; w.uy = (oy - vs * dt) * q;
         let s = hypot(w.ux, w.uy) / RELAX; if (s > 1) { w.ux /= s; w.uy /= s; s = 1; }
+        // Values above the peak stand for sliding, not for bent rubber. When a locked wheel stops sliding, only the elastic part springs back.
+        if (held && s > sp && w.ux * (w.ux - ox) + w.uy * (w.uy - oy) < 0) { const k = sp / s; w.ux *= k; w.uy *= k; ox = w.ux; oy = w.uy; s = sp; }
         const lim = w.mu * N, f = s > 1e-9 ? lim * shape(s, sp, w.soft) / (s * RELAX) : lim * 2 / (sp * RELAX);
         const slow = (held ? 1.8 : max(0, 1 - Vr / 1.5) * 0.9) * sqrt(lim * 2 / (sp * RELAX) * V.m / 4);                 // carcass damping, matters only near rest
         fx = f * w.ux + slow * (w.ux - ox) / dt * (held ? 1 : 0.25); let fy = f * w.uy + slow * (w.uy - oy) / dt; const F = hypot(fx, fy); if (F > lim) { fx *= lim / F; fy *= lim / F; }
