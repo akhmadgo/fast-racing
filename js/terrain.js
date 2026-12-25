@@ -19,6 +19,9 @@ const LOOK = {
     sky: [[.36, .205, .125], [.045, .056, .085], [.65, .31, .12], 90, [.33, .15, .06], 4], lo: -.03, hi: .55, floor: 0x54402f,
     soil: '', contrast: 1, aAmp: .35, bAmp: .55, aB: .05, bB: .14, grit: 1.1, rock: [.105, .088, .080], gravel: 4, small: { size: 1.1, sand: .8, cap: 1500 } }
 };
+const DUST = { mars: [.40, .195, .085], earth: [.50, .37, .22], titan: [.27, .125, .030], proxima: [.25, .125, .066] };
+// The same film curve the renderer uses, so three's own fog on vehicles and buildings lands on the colour of the hazy horizon.
+const film = (c, exp) => { const [r, g, b] = c.map(v => v * exp / .6), f = v => (v * (v + .0245786) - .000090537) / (v * (.983729 * v + .432951) + .238081), a = f(.59719 * r + .35458 * g + .04823 * b), d = f(.076 * r + .90834 * g + .01566 * b), e = f(.0284 * r + .13383 * g + .83777 * b); return [1.60475 * a - .53108 * d - .07367 * e, -.10208 * a + 1.10813 * d - .00605 * e, -.00327 * a - .07276 * d + 1.07602 * e].map(v => Math.min(1, Math.max(0, v))); };
 const glv = v => `vec3(${v.map(n => n.toFixed(5)).join()})`, tick = () => new Promise(r => setTimeout(r));
 
 // Normals (r = x, g = z), softness and how much sun reaches each point, from a height grid. Shadows are swept away from the sun one row at a time.
@@ -85,15 +88,26 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
   const scene = new T.Scene(), az = W.sun.az * Math.PI / 180, el = W.sun.el * Math.PI / 180, SUN = new T.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)), REACH = 27;
   const sun = new T.DirectionalLight(L.sun[0], L.sun[1]), hemi = new T.HemisphereLight(...L.hemi); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.intensity = L.shadow;
   Object.assign(sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: 1, far: 1300 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -.00006; sun.shadow.normalBias = .03; scene.add(sun, sun.target, hemi);
-  const s = L.sky, SKY = s ? `vec3 skyCol(vec3 n){float c=max(dot(n,${glv(SUN.toArray())}),0.);return mix(${glv(s[0])},${glv(s[1])},smoothstep(${L.lo.toFixed(3)},${L.hi.toFixed(3)},n.y))+${glv(s[2])}*pow(c,${s[3].toFixed(1)})+${glv(s[4])}*pow(c,${s[5].toFixed(1)});}` : 'vec3 skyCol(vec3 n){return vec3(0.);}';
-  const FARD = NF * SF / 2, hz = (L.haze || 1) * 2 / (FARD - 1480), HAZE = s ? `{vec3 v=wp-cameraPosition;float q=length(v)*${hz.toFixed(8)};v.y=max(v.y,0.);gl_FragColor.rgb=mix(skyCol(normalize(v)),gl_FragColor.rgb,exp(-q*q));}` : '';
-  const sky = new T.Mesh(own(new T.SphereGeometry(1000, 48, 24)), own(new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, depthTest: false, fog: false, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec3 d;${SKY}void main(){vec3 n=normalize(d);float c=dot(n,${glv(SUN.toArray())});vec3 k=skyCol(n)+${glv(L.discC)}*smoothstep(${L.disc.toFixed(7)},${(1 - (1 - L.disc) * .72).toFixed(7)},c)${s ? '' : '+vec3(1.,.97,.92)*(.8*pow(max(c,0.),30000.)+.03*pow(max(c,0.),500.))'};gl_FragColor=vec4(k,1.);
+  const WX = { value: new T.Vector4(0, 1, 0, 1) };     // x dust 0..1, y haze density factor, z flare 0..1, w how much of the sun's disc gets through
+  const s = L.sky, SKY = s ? `uniform vec4 wx;vec3 skyCol(vec3 n){float c=max(dot(n,${glv(SUN.toArray())}),0.);vec3 k=mix(${glv(s[0])},${glv(s[1])},smoothstep(${L.lo.toFixed(3)},${L.hi.toFixed(3)},n.y))+(1.-.75*wx.x)*(1.+1.1*wx.z)*(${glv(s[2])}*pow(c,${s[3].toFixed(1)})+${glv(s[4])}*pow(c,${s[5].toFixed(1)}));k=mix(k,${glv(DUST[id] || [0, 0, 0])}*(1.-.30*smoothstep(0.,.9,n.y)+.35*pow(c,3.)),wx.x*.94);return k*(1.+.45*wx.z);}` : 'vec3 skyCol(vec3 n){return vec3(0.);}';
+  const FARD = NF * SF / 2, hz = (L.haze || 1) * 2 / (FARD - 1480), HAZE = s ? `{vec3 v=wp-cameraPosition;float q=length(v)*${hz.toFixed(8)}*wx.y;v.y=max(v.y,0.);gl_FragColor.rgb=mix(skyCol(normalize(v)),gl_FragColor.rgb,exp(-q*q));}` : '';
+  const sky = new T.Mesh(own(new T.SphereGeometry(1000, 48, 24)), own(new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { wx: WX }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `varying vec3 d;${SKY}void main(){vec3 n=normalize(d);float c=dot(n,${glv(SUN.toArray())});vec3 k=skyCol(n)+${s ? 'wx.w*' : ''}${glv(L.discC)}*smoothstep(${L.disc.toFixed(7)},${(1 - (1 - L.disc) * .72).toFixed(7)},c)${s ? '' : '+vec3(1.,.97,.92)*(.8*pow(max(c,0.),30000.)+.03*pow(max(c,0.),500.))'};gl_FragColor=vec4(k,1.);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>
     }` }))); sky.renderOrder = -10; sky.frustumCulled = false;
   { const pm = new T.PMREMGenerator(R), es = new T.Scene(), fl = new T.Mesh(new T.CircleGeometry(900, 32).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: L.floor })); fl.position.y = -20; es.add(sky, fl); const rt = own(pm.fromScene(es, 0, 1, 20000)); scene.environment = rt.texture; scene.environmentIntensity = L.env; fl.geometry.dispose(); fl.material.dispose(); pm.dispose(); }
-  const dome = new T.Group(); dome.add(sky); scene.add(dome);
+  const dome = new T.Group(); dome.add(sky); scene.add(dome); if (s) scene.fog = new T.FogExp2(0, hz);
+  // ---------- weather: only light and air change here, never the physics ----------
+  const want = { dust: 0, storm: 0, flare: 0 }, now = { dust: 0, storm: 0, flare: 0 }, calm = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches, sun0 = sun.color.clone(), hemi0 = hemi.color.clone(), cA = new T.Color();
+  function applyWeather() { const d = Math.min(1, now.dust * .55 + now.storm), f = now.flare, mix = (a, b, t) => a + (b - a) * t;
+    WX.value.set(d, 1 + now.dust * 2.5 + now.storm * 9, f, (1 - d) ** 3 * (1 + 1.2 * f));
+    sun.intensity = L.sun[1] * (1 - .80 * d) * (1 + .9 * f); sun.color.copy(sun0).lerp(cA.setRGB(1, .52, .24), d * .7).lerp(cA.setRGB(1, .93, .90), f * .6); sun.shadow.intensity = L.shadow * (1 - .80 * d);
+    hemi.intensity = L.hemi[2] * (1 - .05 * d) * (1 + .35 * f); if (DUST[id]) hemi.color.copy(hemi0).lerp(cA.setRGB(...DUST[id].map(v => v / DUST[id][0] * .8)), d * .6); scene.environmentIntensity = L.env * (1 - .4 * d) * (1 + .3 * f);
+    if (s) { const h = [0, 1, 2].map(i => mix(s[0][i], DUST[id][i], d * .94) * (1 + .45 * f)); scene.fog.color.setRGB(...film(h, L.exp)); scene.fog.density = hz * WX.value.y; } }
+  function setWeather(w = {}) { for (const k in want) if (w[k] !== undefined) want[k] = k === 'flare' ? (id === 'proxima' ? Math.min(1, Math.max(0, +w[k] || 0)) : 0) : s ? Math.min(1, Math.max(0, +w[k] || 0)) : 0; }
+  function stepWeather(dt) { let moved = false; for (const k in want) { const e = want[k] - now[k]; if (!e) continue; moved = true; now[k] = Math.abs(e) < .002 ? want[k] : now[k] + e * (1 - Math.exp(-dt / (k === 'flare' ? calm ? 9 : 3.5 : calm ? 5 : 2.5))); } if (moved) applyWeather(); }   // eased, so nothing can flash
+  applyWeather();
   if (!s) {                                                      // airless sky: stars, and Earth where it hangs over this site
     const r = G.rng(1972), n = 2600, p = [], c = []; for (let i = 0; i < n; i++) { let y, a, b; do { y = r() * 2 - 1; a = r() * 6.283; b = Math.abs(y * .48 + Math.sqrt(1 - y * y) * Math.cos(a) * .88); } while (r() > .35 + .65 * Math.exp(-b * 5)); const q = Math.sqrt(1 - y * y), m = .05 + .75 * Math.pow(r(), 7), t = r(); p.push(q * Math.cos(a) * 990, y * 990, q * Math.sin(a) * 990); c.push(m * (.85 + .3 * t), m * .95, m * (1.2 - .35 * t)); }
     const g = own(new T.BufferGeometry()); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); const st = new T.Points(g, own(new T.PointsMaterial({ size: 1.7 * Math.min(2, R.getPixelRatio()), sizeAttenuation: false, vertexColors: true, depthTest: false, depthWrite: false }))); st.renderOrder = -9; st.frustumCulled = false; dome.add(st);
@@ -118,8 +132,8 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
   // Moon: Lommel-Seeliger reflection with a bright spot opposite the sun, as real lunar dust has
   const MOONK = airless ? `float m0=max(dot(normal,directionalLights[0].direction),0.),mv=max(dot(normal,normalize(vViewPosition)),0.),cg=dot(normalize(vViewPosition),directionalLights[0].direction),moonK=1.05/(m0+mv+.12)*(.62+.38*cg*cg*step(0.,cg)+.55*exp(-acos(clamp(cg,-1.,1.))*9.));` : '';
   const HOLE = 'if(wp.x>hole.x&&wp.z>hole.y&&wp.x<hole.z&&wp.z<hole.w)discard;';
-  function mat(kind) { const m = own(new T.MeshLambertMaterial({ side: T.FrontSide })), near = kind !== 'far';
-    m.onBeforeCompile = c => { Object.assign(c.uniforms, { tN: { value: near ? tN : tNF }, tG: { value: near ? tG : tF }, tD: { value: tD }, tA: { value: tA }, tB: { value: tB }, tO: { value: tO }, dent: dentU, hole: holeU });
+  function mat(kind) { const m = own(new T.MeshLambertMaterial({ side: T.FrontSide, fog: false })), near = kind !== 'far';
+    m.onBeforeCompile = c => { Object.assign(c.uniforms, { wx: WX, tN: { value: near ? tN : tNF }, tG: { value: near ? tG : tF }, tD: { value: tD }, tA: { value: tA }, tB: { value: tB }, tO: { value: tO }, dent: dentU, hole: holeU });
       c.vertexShader = c.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wp,dn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nwp=(modelMatrix*vec4(position,1.)).xyz;dn=normal;');
       const col = near ? `${kind === 'near' ? `for(int i=0;i<${ND};i++)if(distance(wp.xz,dent[i].xy)<dent[i].z)discard;` : ''}${kind === 'own' ? '' : HOLE}vec2 uv=wp.xz/${(N * S).toFixed(1)}+.5;float dist=distance(wp,cameraPosition);vec3 base=texture2D(tG,uv).rgb;vec4 nt=texture2D(tN,uv);lit=nt.a;hol=texture2D(tO,uv).r;
          vec3 wn;wn.xz=nt.rg*2.-1.;wn.y=sqrt(max(0.,1.-dot(wn.xz,wn.xz)));${kind === 'own' ? 'wn=normalize(dn);' : ''}float steep=smoothstep(.93,.86,wn.y),f1=exp(-dist*.003),f2=exp(-dist*.011),f3=exp(-dist*.06);
@@ -159,8 +173,8 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
   const lod = (x, z) => { for (const c of chunks) { const d = Math.hypot(c.cx - x, c.cz - z); let l = 0; while (l < c.at.length && d > c.at[l]) l++; if (l !== c.l) { c.l = l; c.m.geometry.setIndex(c.lods[l]); } } };
 
   // ---------- rocks and shrubs ----------
-  const rockMat = own(new T.MeshLambertMaterial({ color: 0xffffff, flatShading: !L.round }));
-  rockMat.onBeforeCompile = c => { c.uniforms.tD = { value: tD }; c.uniforms.tN = { value: tN }; c.vertexShader = c.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wp;varying float up;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\nwp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#else\nwp=(modelMatrix*vec4(position,1.)).xyz;\n#endif\nup=position.y;');
+  const rockMat = own(new T.MeshLambertMaterial({ color: 0xffffff, flatShading: !L.round, fog: false }));
+  rockMat.onBeforeCompile = c => { c.uniforms.wx = WX; c.uniforms.tD = { value: tD }; c.uniforms.tN = { value: tN }; c.vertexShader = c.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wp;varying float up;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\nwp=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;\n#else\nwp=(modelMatrix*vec4(position,1.)).xyz;\n#endif\nup=position.y;');
     c.fragmentShader = c.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 wp;varying float up;uniform sampler2D tD,tN;${SKY}`).replace('#include <color_fragment>', '#include <color_fragment>\nfloat gr=texture2D(tD,vec2(wp.x+wp.y*.7,wp.z-wp.y*.6)*.55).b+texture2D(tD,vec2(wp.x-wp.y,wp.z+wp.y*.4)*2.3).b-1.;diffuseColor.rgb*=(1.+gr*.8)*mix(1.25,1.,smoothstep(-.1,.45,up));')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\nfloat lt=texture2D(tN,wp.xz/${(N * S).toFixed(1)}+.5).a;${MOONK}reflectedLight.directDiffuse*=${L.shade ? `mix(${L.shade.toFixed(2)},1.,lt)` : 'lt'}${airless ? '*moonK' : ''};`).replace('#include <tonemapping_fragment>', HAZE + '\n#include <tonemapping_fragment>'); };
   rockMat.customProgramCacheKey = () => id + 'rock';
@@ -204,14 +218,15 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
   const groundMaterial = () => mat('own');
 
   const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), SUN).normalize(), upv = new T.Vector3().crossVectors(SUN, right), f3 = new T.Vector3(), tx = 2 * REACH / 2048, FARC = Math.ceil(FARD * 1.5), cp = new T.Vector3();
-  function update(camera, focus) {
+  function update(camera, focus, dt = 1 / 60) {
+    stepWeather(Math.min(.1, dt || 0));
     if (camera.far < FARC) { camera.far = FARC; camera.updateProjectionMatrix(); }
     camera.getWorldPosition(cp); dome.position.copy(cp); lod(cp.x, cp.z); const F = focus || cp; placeBig(cp.x, cp.z); placeTiny(F.x, F.z); placeGravel(cp.x * .5 + F.x * .5, cp.z * .5 + F.z * .5);
     f3.set(F.x, F.y, F.z); const a = Math.round(f3.dot(right) / tx) * tx, b = Math.round(f3.dot(upv) / tx) * tx, d = f3.dot(SUN); f3.copy(right).multiplyScalar(a).addScaledVector(upv, b).addScaledVector(SUN, d);   // whole texels, so shadows do not crawl
     sun.target.position.copy(f3); sun.position.copy(f3).addScaledVector(SUN, 1000);
   }
-  function dispose() { clearDents(); junk.forEach(o => o.dispose && o.dispose()); sun.dispose(); hemi.dispose(); iG.close(); iF.close(); scene.clear(); }
+  function dispose() { setWeather({ dust: 0, storm: 0, flare: 0 }); Object.assign(now, want); applyWeather(); clearDents(); junk.forEach(o => o.dispose && o.dispose()); sun.dispose(); hemi.dispose(); iG.close(); iF.close(); scene.clear(); }
   onProgress(1);
-  return { ...data, id, cfg: W, scene, update, dig, clearDents, setHole, groundMaterial, dispose, sun, hemi, sunDir: SUN, far: FARC };
+  return { ...data, id, cfg: W, scene, update, setWeather, dig, clearDents, setHole, groundMaterial, dispose, sun, hemi, sunDir: SUN, far: FARC };
 };
 }
