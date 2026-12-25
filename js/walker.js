@@ -90,13 +90,14 @@ class Walker {
     const D = this.data, F = this.f, g = F.g; this.hit = null; this.foot = null; this.look();
     const L = u.look || [0, 0], dyaw = clamp(num(L[0]), -1, 1);
     if (this.state !== 'down') { this.yaw = atan2(sin(this.yaw + dyaw), cos(this.yaw + dyaw)); this.pitch = clamp(this.pitch + num(L[1]), -1.35, 1.35); } this.turn += (dyaw / dt - this.turn) * min(1, dt * 12);
-    const act = this.state !== 'down' && this.stun <= 0; let f = act ? clamp(num(u.fwd), -1, 1) : 0, s = act ? clamp(num(u.right), -1, 1) : 0; const il = hypot(f, s); if (il > 1) { f /= il; s /= il; } this.fwd = f; this.side = s; this.stun = max(0, this.stun - dt);
+    const act = this.state !== 'down' && this.stun <= 0; let f = act ? clamp(num(u.fwd), -1, 1) : 0, s = act ? clamp(num(u.right), -1, 1) : 0; const il = hypot(f, s); if (il > 1) { f /= il; s /= il; } this.fwd = f; this.side = s; const tf = il > 0.05 ? (f >= -0.01 ? atan2(-s, f) : atan2(s, -f)) : 0; this.face = num(this.face) + (tf - num(this.face)) * min(1, dt * 9);   // the body turns the way it walks; walking back it still faces ahead
+    this.stun = max(0, this.stun - dt);
     const n = D.normal ? D.normal(this.x, this.z) : [0, 1, 0], ny = max(0.05, n[1]), sf = D.surface ? D.surface(this.x, this.z) : { mu: 0.7, roll: 0.05, soft: 0.3 };
     const sy = sin(this.yaw), cy = cos(this.yaw), wasG = this.grounded, px = this.x, pz = this.z, py = this.y;
     let ax = 0, ay = -g, az = 0; this.slip = 0;
     if (wasG) {
       // speed wanted, by gait, direction, slope and softness of the ground
-      let wx = -sy * f + cy * s, wz = -cy * f - sy * s; const w = hypot(wx, wz), back = f < 0 ? 0.6 : 1 - 0.3 * abs(s) * (1 - max(0, f)), grade = w > 0.01 ? -(n[0] * wx + n[2] * wz) / w / ny : 0;
+      let wx = -sy * f + cy * s, wz = -cy * f - sy * s; const w = hypot(wx, wz), back = f < -0.01 ? 0.6 : 1, grade = w > 0.01 ? -(n[0] * wx + n[2] * wz) / w / ny : 0;
       const top = (u.run && f > -0.1 ? F.run : F.walk) * back * (this.carrying ? 0.85 : 1) * (1 - 0.25 * clamp(sf.soft, 0, 1)) / (1 + (grade > 0 ? 3 * grade : -1.2 * grade)) * (0.55 + 0.45 * this.health);
       this.grade = grade; let cx = (wx * top - this.vx) * 9, cz = (wz * top - this.vz) * 9; if (u.vel && act) { cx = (num(u.vel[0]) - this.vx) * 9; cz = (num(u.vel[1]) - this.vz) * 9; }   // u.vel: a wanted velocity [x, z] instead of keys, used by stepCrowd
       const cl = hypot(cx, cz), cm = 0.5 * g; if (cl > cm) { cx *= cm / cl; cz *= cm / cl; }   // legs push the body sideways by at most half its weight
@@ -158,8 +159,8 @@ class Walker {
     const turning = v < 0.2 && abs(this.turn) > 0.6, go = this.grounded && (v > 0.08 || turning) && this.state !== 'down' && this.slip < 0.5; this.cadence = go ? (turning ? 1.4 : 1 / T) : 0;
     const dir = (-sin(this.yaw) * this.vx - cos(this.yaw) * this.vz) < -0.05 ? -1 : 1, a = this.gait, was = fl(a * 2); let b = a + dir * this.cadence * dt / 2; b -= fl(b);
     if (go && fl(b * 2) !== was) { const side = dir > 0 ? (fl(b * 2) === 0 ? -1 : 1) : (was === 0 ? -1 : 1), c = 0.11 * side, ahead = turning ? 0 : min(0.45, v * tc / 2) * dir; this.steps++;
-      const sy = sin(this.yaw), cy = cos(this.yaw), ux = v > 0.08 ? this.vx / v * dir : -sy, uz = v > 0.08 ? this.vz / v * dir : -cy;
-      this.foot = { x: this.x + ux * ahead + cy * c, z: this.z + uz * ahead - sy * c, yaw: this.yaw, side, both: false, force: run ? F.g * F.flight / 2 + 0.4 : 0.4 }; }
+      const yaw = this.yaw + num(this.face), sy = sin(yaw), cy = cos(yaw), ux = v > 0.08 ? this.vx / v * dir : -sy, uz = v > 0.08 ? this.vz / v * dir : -cy;
+      this.foot = { x: this.x + ux * ahead + cy * c, z: this.z + uz * ahead - sy * c, yaw, side, both: false, force: run ? F.g * F.flight / 2 + 0.4 : 0.4 }; }
     this.gait = b;
     // between running steps the body flies: its height follows from the flight time, h = g t (tf - t) / 2
     let lift = 0; if (go && tc < T) { const q = (b * 2 % 1) * T, t = q - tc; if (t > 0) lift = F.g * t * (T - tc - t) / 2; } this.lift = lift;
@@ -489,8 +490,9 @@ function makePose(T, { b, body, root, eye, J = SUITED }) {
   const s = { bend: .02, lean: .05, roll: 0, twist: 0, air: 0, carry: 0, view: 0, kneel: 0, down: 0, slide: 0, t: 0, fy: [0, 0], run: 0, first: true, hy: 0, hp: 0, talk: 0, nod: 0, tk: [0, 0], tv: [V(), V()], hand: 1 };
   const fn = (w, dt, opt = {}) => {
     const F = w.f, st = w.state, g = F.g; s.t += dt; const E = k => s.first ? 1 : 1 - exp(-dt * k), to = (n, v, k = 9) => { s[n] += (v - s[n]) * E(k); }, inHelmet = !!opt.helmet;
-    root.position.set(w.x, w.y, w.z); root.rotation.y = w.yaw;
-    const v = w.speed, sy = sin(w.yaw), cy = cos(w.yaw), lf = v > .05 ? (-sy * w.vx - cy * w.vz) / v : 1, lr = v > .05 ? (cy * w.vx - sy * w.vz) / v : 0, moving = w.cadence > 0, isRun = st === 'run' || st === 'lope', low = clamp(1 - g / 5, 0, 1), air = !w.grounded, dir = lf < -.05 ? -1 : 1;
+    const wy = w.yaw + (inHelmet ? 0 : w.face || 0);
+    root.position.set(w.x, w.y, w.z); root.rotation.y = wy;
+    const v = w.speed, sy = sin(wy), cy = cos(wy), lf = v > .05 ? (-sy * w.vx - cy * w.vz) / v : 1, lr = v > .05 ? (cy * w.vx - sy * w.vz) / v : 0, moving = w.cadence > 0, isRun = st === 'run' || st === 'lope', low = clamp(1 - g / 5, 0, 1), air = !w.grounded, dir = lf < -.05 ? -1 : 1;
     const aF = -sy * w.ax - cy * w.az, land = w.landT < .7 && w.landV > .4 ? min(.24, .07 + w.landV * .045) * (w.landT < .1 ? w.landT / .1 : exp(-(w.landT - .1) * 6)) : 0;
     to('run', isRun ? 1 : 0, 8); to('air', air ? 1 : 0, air ? 9 : 22); to('carry', w.carrying ? 1 : 0, 6); to('kneel', st === 'stumble' ? 1 : 0, 7); to('down', st === 'down' ? 1 : 0, 3.2); to('slide', st === 'slide' ? 1 : 0, 8); to('view', inHelmet ? 1 : 0, 30);
     to('bend', (opt.plain ? .003 : .012) + .03 * s.run + (w.crouch > 0 ? .05 + .2 * min(1, w.crouch / .28) : 0) + .1 * s.slide, w.crouch > 0 ? 16 : 10);
@@ -513,7 +515,7 @@ function makePose(T, { b, body, root, eye, J = SUITED }) {
     qH.setFromEuler(e.set(-s.lean * .45 - .3 * s.kneel, s.twist * .75 - cyc * .07 * dir, s.roll * .5)); b.hips.quaternion.copy(qH); qC.setFromEuler(e.set(-s.lean * .7 - land * .7 - .5 * s.kneel - s.air * .06 + (inHelmet || opt.plain ? 0 : clamp(w.pitch, -.5, .5) * .12) + breath * 2, -s.twist * .75 + cyc * .15 * dir + (opt.turn || 0), s.roll * .5)); b.chest.quaternion.copy(qC);
 
     // attention: head first, then the shoulders; talking and nodding
-    const act = opt.person && st !== 'down' && !w.carrying ? w.gesture : null, look = opt.person && w.lookAt; let ly = 0, lp = 0, dirL = null; if (look) { const dx = look.x - w.x, dz = look.z - w.z, dh = hypot(dx, dz); ly = atan2(sin(atan2(-dx, -dz) - w.yaw), cos(atan2(-dx, -dz) - w.yaw)); lp = clamp(atan2((look.y ?? w.y + 1.6) - w.y - 1.6, max(.3, dh)), -.5, .45); if (abs(ly) > 2.3) ly = lp = 0; else dirL = v1.set(-sin(ly) * cos(lp), sin(lp), -cos(ly) * cos(lp)); }
+    const act = opt.person && st !== 'down' && !w.carrying ? w.gesture : null, look = opt.person && w.lookAt; let ly = 0, lp = 0, dirL = null; if (look) { const dx = look.x - w.x, dz = look.z - w.z, dh = hypot(dx, dz); ly = atan2(sin(atan2(-dx, -dz) - wy), cos(atan2(-dx, -dz) - wy)); lp = clamp(atan2((look.y ?? w.y + 1.6) - w.y - 1.6, max(.3, dh)), -.5, .45); if (abs(ly) > 2.3) ly = lp = 0; else dirL = v1.set(-sin(ly) * cos(lp), sin(lp), -cos(ly) * cos(lp)); }
     if (opt.person) { const soft = opt.suit ? .3 : 1, ph = opt.person.phase, wander = look ? 0 : (sin(s.t * .37 + ph) + sin(s.t * .23 + ph * 2)) * .18 * idle; to('hy', clamp(ly, -1.15, 1.15) + wander, 5); to('hp', lp, 5); to('talk', act === 'talk' ? 1 : 0, 6); to('nod', act === 'nod' ? 1 : 0, 8); const tw = s.hy * .3; q1.setFromEuler(e.set(0, tw, 0)); qC.multiply(q1); b.chest.quaternion.copy(qC);
       e.order = 'YXZ'; const nod = (abs(sin(s.t * 4.2)) - .4) * -.24 * s.nod; b.head.quaternion.setFromEuler(e.set((s.hp + nod + sin(s.t * 3.1 + ph) * .05 * s.talk) * soft + s.lean * .8, (s.hy * .7 + sin(s.t * 1.3 + ph) * .1 * s.talk) * soft, sin(s.t * .9 + ph) * .04 * (idle + s.talk) * soft)); if (opt.suit) b.chest.rotateX(nod * .35 + sin(s.t * 3.1) * .02 * s.talk);
       b.mouth.scale.set(1 - .15 * s.talk, .35 + s.talk * max(0, sin(s.t * 13 + ph) * .9 + sin(s.t * 7.7) * 1.1 + .5) * 1.5, 1); }

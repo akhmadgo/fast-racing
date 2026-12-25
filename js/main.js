@@ -37,9 +37,9 @@ function endStory(ex, wait) {
 function exPhysics(dt) {
   const ex = run.ex, inp = G.readInput(ex.kind); t.input = inp; if (inp && ui.playing) { if (ex.kind === 'walker' && drag2) { inp.look = [(inp.look?.[0] || 0) - drag2[0] * .004, (inp.look?.[1] || 0) - drag2[1] * .003]; drag2 = null; } if (lookLeft && ex.kind === 'walker') { inp.look = [(inp.look?.[0] || 0) + lookLeft[0], (inp.look?.[1] || 0) + lookLeft[1]]; } lookLeft = null; }
   acc += Math.min(dt, .1) * t.speed; let n = 0; const was = ex.active.impact || 0, look = inp?.look; if (look) inp.look = [0, 0];
-  while (acc >= STEP - 1e-9 && n < 12 * t.speed) { acc -= STEP; n++; for (const c of run.cast) keep(c); const u = t.drive ? t.drive(ex) : inp; if (look && n === 1 && !t.drive) u.look = look; ex.step(STEP, u); if (look && !t.drive) u.look = [0, 0]; if (inp?.recover) inp.recover = false; }
+  while (acc >= STEP - 1e-9 && n < 12 * t.speed) { acc -= STEP; n++; for (const c of run.cast) keep(c); const u = t.drive ? t.drive(ex) : cams.steer(ex.active, inp); if (look && n === 1 && !t.drive) u.look = look; ex.step(STEP, u); if (look && !t.drive) u.look = [0, 0]; if (inp?.recover) inp.recover = false; }
   if (look && !n) lookLeft = look;                              // no step this frame: turn on the next one
-  for (const c of run.cast) { const v = c.v; if (v === ex.walker) continue; if (v.state === 'crashed' && !c.down) { c.down = true; c.model.smash(v, world.scene); ex.fx.burst(v.x, v.y, v.z, v); if (v === ex.car) { audio.hit(1); cams.bump(.2); } } else if (v.state !== 'crashed') c.down = false; }
+  for (const c of run.cast) { const v = c.v; if (v === ex.walker) continue; if (v.state === 'crashed' && !c.down) { c.down = true; if (ex.fault(v)?.level !== 'tipped') c.model.smash(v, world.scene); ex.fx.burst(v.x, v.y, v.z, v); if (v === ex.car) { audio.hit(1); cams.bump(.2); } } else if (v.state !== 'crashed') c.down = false; }
   const hit = ex.active.impact || 0; if (hit > was + 1.5) { audio.hit(Math.min(1, hit / 8)); cams.bump(Math.min(.15, hit * .015)); }
   if (ex.changed) { ex.changed = false; screen('play', { def: run.def, vehicle: ex.kind }); pad.layout(ui.bottom); }
   if (ex.panel) { const p = ex.panel; ex.panel = null; screen(p.name, p.props); }
@@ -82,7 +82,7 @@ const view = () => cams.state.view, eyes = () => run.me.v.kind !== 'drone' && vi
 function physics(dt) {
   const r = run, ev = r.ev, kind = r.me.v.kind; let inp = G.readInput(kind); if (ev.state === 'done') inp = null; t.input = inp;
   acc += Math.min(dt, .1) * t.speed;                             // time is never rounded; drawing blends the last two steps instead
-  let n = 0, was = r.me.v.impact || 0; while (acc >= STEP - 1e-9 && n < 12 * t.speed) { acc -= STEP; n++; for (const c of r.cast) keep(c); ev.step(STEP, t.auto ? ev.autopilot(t.auto) : inp); if (inp?.recover) inp = { ...inp, recover: false }; }
+  let n = 0, was = r.me.v.impact || 0; while (acc >= STEP - 1e-9 && n < 12 * t.speed) { acc -= STEP; n++; for (const c of r.cast) keep(c); ev.step(STEP, t.auto ? ev.autopilot(t.auto) : cams.steer(r.me.v, inp)); if (inp?.recover) inp = { ...inp, recover: false }; }
   for (const c of r.cast) { const v = c.v;
     if (v.state === 'crashed' && !c.down) { c.down = true; c.model.smash(v, world.scene); r.fx.burst(v.x, v.y, v.z, v); if (v.kind === 'drone' && v.hit?.wide) world.dig(v.x, v.z, v.hit.wide, v.hit.depth); if (c === r.me) { audio.hit(1); cams.bump(.2); } }
     else if (v.state !== 'crashed') c.down = false; }

@@ -1,0 +1,22 @@
+// Crashes while exploring: tipped, damaged and wrecked vehicles, and starting a mission step again. node tests/crash.test.cjs
+globalThis.localStorage = undefined; const path = require('path'), root = path.join(__dirname, '..'); process.chdir(root); for (const f of ['util', 'sim', 'worlds', 'ground', 'walker', 'ships', 'factory', 'mining', 'sites', 'robots', 'missions', 'story', 'events', 'race', 'explore']) require(root + '/js/' + f + '.js');
+const G = globalThis.G, rp = require('./readpng.cjs'), read = typeof rp === 'function' ? rp : rp.readPng || Object.values(rp)[0], hyp = Math.hypot; let bad = 0; const ok = (n, c, d = '') => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', n, d); };
+const cams = { state: {}, reset() {}, eyes: () => false }, go = (e, s, u = {}) => { for (let i = 0; i < s * 120; i++) e.step(1 / 120, u); };
+const get = (e, v) => { const p = G.dismountSpot(v, e.world); e.walker.reset(p.x, p.z, 0); go(e, .3); e.use(); };
+const crash = (v, speed, why = 'Hit the ground.') => { if (v.kind === 'drone') { v.craft.y += .5; v.craft.vx = 0; v.craft.vy = -speed; v.craft.vz = 0; v.craft.touch = speed; v.craft.crash(why); v.pull(); } else v.crash(why, speed); };
+(async () => {
+  const data = async id => { let d; try { d = await G.worldData(id, p => read(p)); } catch { d = await G.worldData(id, p => read(root + '/' + p)); } return { ...d, id, cfg: G.WORLDS[id] }; }, w = await data('mars');
+  for (const kind of ['quad', 'buggy', 'drone']) for (const [level, speed, why] of [['tipped', 1, 'Rolled over.'], ['damaged', kind === 'drone' ? 5 : 14, 'Hit the ground.'], ['wrecked', kind === 'drone' ? 9 : 30, 'Hit the ground.']]) {
+    const e = G.makeExplore({ world: w, def: { id: 'x', kind: 'explore', world: 'mars' }, cams, visuals: false }), v = e.cars.find(c => c.kind === kind), n = `${kind} ${level}`; get(e, v); if (e.car !== v) { ok(n + ' gets on', false); continue; } crash(v, speed, why);
+    ok(n + ' is graded', e.fault(v)?.level === level, e.fault(v)?.level); ok(n + ' says so', /repair|upright/.test(e.hud().crash), e.hud().crash);
+    e.step(1 / 120, { recover: true }); ok(n + ' R key', (v.state !== 'crashed') === (level === 'tipped' && kind !== 'drone')); if (v.state !== 'crashed') { e.dispose(); continue; }
+    go(e, 6); ok(n + ' puts you on foot', e.mode === 'walk'); const p = G.dismountSpot(v, w) || { x: v.x + 2.5, z: v.z }; e.walker.reset(p.x + 30, p.z, 0); go(e, .1); ok(n + ' marker leads to it', /Walk to/.test(e.hud().objective?.text), e.hud().objective?.text); e.use(); go(e, 1); ok(n + ' cannot be fixed from far away', v.state === 'crashed');
+    e.walker.reset(p.x, p.z, 0); go(e, .1); const pr = e.hud().prompt; ok(n + ' prompt', { tipped: /upright/, damaged: /Repair/, wrecked: /new/ }[level].test(pr), pr); e.use(); go(e, 1); if (level !== 'tipped') { ok(n + ' takes time', v.state === 'crashed', e.hud().objective.text); e.use(); go(e, level === 'wrecked' ? 12 : 8); }
+    ok(n + ' works again', v.state !== 'crashed' && !e.fault(v)); e.use(); ok(n + ' can be used', e.car === v); e.dispose(); }
+  // walking away stops the work
+  { const e = G.makeExplore({ world: w, def: { id: 'x', kind: 'explore', world: 'mars' }, cams, visuals: false }), v = e.cars[0]; get(e, v); crash(v, 14); go(e, 6); e.use(); go(e, 2); e.walker.reset(v.x + 20, v.z, 0); go(e, 10); ok('walking away stops the repair', v.state === 'crashed'); e.dispose(); }
+  // in a mission a wreck ends the attempt, and trying again brings a new vehicle next to you
+  const seen = {}; for (const m of G.MISSIONS) for (const c of m.vehicles || []) { const key = m.world + c.kind; if (seen[key]) continue; seen[key] = 1; const W = m.world === 'mars' ? w : await data(m.world), e = G.makeExplore({ world: W, def: { id: m.id, kind: 'story', world: m.world }, cams, visuals: false }), v = e.cars.find(q => q.kind === c.kind);
+    for (let i = 0; i < 40 && e.mission.dialog; i++) { e.choose(0); go(e, .1); } get(e, v); if (e.car !== v) { console.log('skip', m.id, c.kind, 'not free to get on'); e.dispose(); continue; } crash(v, 30); go(e, 6); ok(`${m.id} ${c.kind} wreck ends the attempt`, e.mission.state === 'failed', e.mission.why); const step = e.mission.i; e.stop(); e.retry(); go(e, 1);
+    ok(`${m.id} ${c.kind} try again`, e.mission.state === 'active' && e.mission.i === step && v.state !== 'crashed' && hyp(v.x - e.walker.x, v.z - e.walker.z) < 32, `${hyp(v.x - e.walker.x, v.z - e.walker.z).toFixed(0)} m away`); e.dispose(); }
+  console.log(bad ? bad + ' failed' : 'all passed'); process.exit(bad ? 1 : 0); })();

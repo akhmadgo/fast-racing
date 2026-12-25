@@ -1,6 +1,6 @@
 // Cameras. Ground vehicles: chase, driver's eyes, wide. Drone: standing pilot, follow, onboard, from above.
 { globalThis.G ??= {};
-G.VIEWS = { walker: ['Behind you', 'Through your eyes'], ground: ['Chase view', "Driver's view", 'Wide view'], drone: ['Pilot view', 'Follow view', 'Drone camera', 'Top view'] };
+G.VIEWS = { walker: ['Behind you', 'Through your eyes'], ground: ['Chase view', "Driver's view", 'Wide view'], drone: ['Follow view', 'Pilot view', 'Drone camera', 'Top view'] };
 G.makeCameras = cam => {
   const T = G.THREE, p = new T.Vector3(), t = new T.Vector3(), tmp = new T.Vector3(), qa = new T.Quaternion(), e = new T.Euler(0, 0, 0, 'YXZ'), UP = new T.Vector3(0, 1, 0);
   const s = { view: 0, orbit: 0, lift: 0, zoom: 1, snap: true, yaw: 0, gy: 0, gp: 0, shake: 0, home: null, near: 8 };
@@ -25,7 +25,7 @@ G.makeCameras = cam => {
   }
   function fly(dt, v, d, calm, held) {
     const c = t.set(v.x, v.y + .3, v.z), crashed = v.state === 'crashed'; let fov = 58;
-    if (s.view === 0) {                                        // the pilot stands still and turns their head
+    if (s.view === 1) {                                        // the pilot stands still and turns their head
       s.home ||= { x: v.x + Math.sin(v.yaw) * 9, z: v.z + Math.cos(v.yaw) * 9 }; cam.position.set(s.home.x, d.ground(s.home.x, s.home.z) + 1.7, s.home.z);
       const X = c.x - cam.position.x, Y = c.y - cam.position.y, Z = c.z - cam.position.z, D = Math.hypot(X, Y, Z), ty = Math.atan2(-X, -Z), tp = Math.atan2(Y, Math.hypot(X, Z)), up = Math.max(0, tp) * 180 / Math.PI;
       s.close = (s.close ?? 8) + ((crashed ? 3 : 8) - (s.close ?? 8)) * (crashed ? ease(dt, 2.2) : 1);
@@ -33,7 +33,7 @@ G.makeCameras = cam => {
       const vf = fov * Math.PI / 180, sm = innerWidth < 600, spot = (sm ? .1 : .27) + .46 * Math.min(1, Math.max(0, tp) / .7), aim = tp - Math.atan((spot - (held ? sm ? .04 : .38 : 0)) * Math.tan(vf / 2));
       if (s.snap) { s.gy = ty; s.gp = aim; } else { const q = wrap(ty - s.gy), l = vf * Math.min(.42, cam.aspect * .3); s.gy += (Math.abs(q) > l ? (q - Math.sign(q) * l) * (1 - Math.exp(-dt * 10)) : 0) + q * dt * .12; s.gp += wrap(aim - s.gp) * (1 - Math.exp(-dt * 9)); }
       cam.quaternion.setFromEuler(e.set(s.gp + s.lift * .3, s.gy + s.orbit, 0));
-    } else if (s.view === 1) {
+    } else if (s.view === 0) {
       const a = v.yaw + s.orbit, l = .24 + s.lift, r = 5.2 * s.zoom; tmp.set(Math.sin(a) * Math.cos(l), Math.sin(l), Math.cos(a) * Math.cos(l)).multiplyScalar(r); p.lerp(tmp, ease(dt, 5)); if (s.snap) p.copy(tmp);
       cam.position.copy(c).add(p); aboveGround(cam.position, d, .3); cam.up.copy(UP); cam.lookAt(tmp.copy(c).setY(c.y + r * .1));
     } else if (s.view === 2) { cam.position.set(v.x - Math.sin(v.yaw) * .14, v.y + .2, v.z - Math.cos(v.yaw) * .14); cam.quaternion.setFromEuler(e.set(-v.pitch + .12 + s.lift, v.yaw + s.orbit, -v.roll)); fov = 72;
@@ -54,6 +54,8 @@ G.makeCameras = cam => {
     next(kind) { s.view = (s.view + 1) % this.names(kind).length; s.orbit = s.lift = 0; s.snap = true; return this.names(kind)[s.view]; },
     reset(view = 0) { Object.assign(s, { view, orbit: 0, lift: 0, zoom: 1, snap: true, home: null, close: 8, shake: 0 }); },
     look(dx, dy) { s.orbit -= dx * .006; s.lift = Math.max(-.2, Math.min(1.1, s.lift + dy * .004)); },
+    // Assisted flying in pilot view: W is away from you and A is your left, whichever way the drone points.
+    steer(v, u) { if (!u || v.kind !== 'drone' || s.view !== 1 || u.manual || s.gy === undefined) return u; const a = s.gy + s.orbit - v.yaw, c = Math.cos(a), n = Math.sin(a); return { ...u, fwd: u.fwd * c + u.right * n, right: u.right * c - u.fwd * n }; },
     bump(k) { s.shake = Math.min(.25, s.shake + k); },
     update(dt, v, d, { calm = false, held = false, eye = null } = {}) {
       if (s.snap) s.yaw = v.yaw; const o = v.kind === 'walker' ? s.watch ? watch(dt, v, d) : walk(dt, v, d, eye) : v.kind === 'drone' ? fly(dt, v, d, calm, held) : drive(dt, v, d, calm, eye);

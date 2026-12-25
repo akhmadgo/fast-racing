@@ -4,6 +4,10 @@
 const hyp = Math.hypot, TAU = Math.PI * 2, IDLE = { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 }, HOVER = { fwd: 0, right: 0, up: 0, turn: 0, manual: false }, KEY = 'planetgame.places.v1';
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } }, store = o => { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* storage blocked: the visit is not kept */ } };
 const NAME = { quad: 'quad bike', buggy: 'buggy', drone: 'drone' };
+// How bad a crash is, from the speed of the hit. Limits are estimates.
+G.crashLevel = v => { const h = v.hit || {}, why = v.why || ''; if (/^Left the mapped/.test(why)) return 'tipped';
+  if (v.kind === 'drone') return h.v < 3 ? 'tipped' : h.v < 7 ? 'damaged' : 'wrecked';
+  if (/^Rolled over/.test(why)) return 'tipped'; return (h.into || 0) > 1.5 * v.V.hard ? 'wrecked' : 'damaged'; };
 G.makeExplore = ({ world, def, cams, audio, visuals = true }) => {
   const id = world.id, W = world.cfg || G.WORLDS[id], env = { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, scene = world.scene, undo = [], trash = [], saved = load(), story = def.kind === 'story' ? G.MISSIONS.find(m => m.id === def.id) : null;
   // ---------- the ground with buildings and pits in it ----------
@@ -47,18 +51,36 @@ G.makeExplore = ({ world, def, cams, audio, visuals = true }) => {
   const near = () => { let b = null; for (const v of cars) { if (v === car) continue; const d = hyp(v.x - walker.x, v.z - walker.z); if (d < 4.2 && (!b || d < b.d)) b = { v, d }; } return b?.v || null; };
   const spotNear = () => { let b = null; for (const s of spots) { const d = hyp(s.x - walker.x, s.z - walker.z); if (d < (s.r || 1.5) + .8 && (!b || d < b.d)) b = { s, d }; } if (b) return b.s; if (mine) for (const s of mine.spots || []) if (hyp(s.x - walker.x, s.z - walker.z) < (s.r || 2) + 1) return { ...s, mine: true }; return null; };
   function mount(v) {
+    const f = fault(v); if (f && NEED[f.level]) { if (!f.on) { f.on = true; f.left = NEED[f.level]; } return; }
     if (v.state === 'crashed' || (v.q && 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2) < .4)) { v.recover(); return say('You set the ' + NAME[v.kind] + ' upright.'); }
     const no = G.mountBlock(walker, v); if (no) return say(no); car = v; mode = v.kind === 'drone' ? 'fly' : 'drive'; cams.reset(0); if (mode === 'fly') cams.state.home = { x: walker.x, z: walker.z }; api.changed = true;
   }
   function leave() {
+    if (fault(car)) return onFoot(car);
     if (mode === 'fly') { if (car.airborne) return say('Land the drone first. Hold the down arrow.'); }
     else { if (car.speed > .8) return say('Stop first. Hold S.'); const p = G.dismountSpot(car, world); if (!p) return say('No room to get off here. Move a little.'); walker.reset(p.x, p.z, car.yaw); }
     car = null; mode = 'walk'; cams.reset(0); api.changed = true;
   }
-  const prompt = () => { if (over || mission?.dialog) return null; if (mode !== 'walk') return mission?.objective?.hint?.match(/get off|land the drone and put/i) || (car.speed < .8 && !car.airborne) ? mode === 'fly' ? 'Put the controller away' : 'Get off' : null;
+  // ---------- crashes: tipped over (set it upright), damaged (repair it by hand) or wrecked (it cannot be fixed) ----------
+  const faults = new Map(), fault = v => { if (v.state !== 'crashed') { faults.delete(v); return null; } let f = faults.get(v); if (!f) faults.set(v, f = { level: G.crashLevel(v), t: 0, left: 0, on: false }); return f; };
+  const broken = () => { let b = null; for (const v of cars) if (v !== car && fault(v)) { const d = hyp(v.x - walker.x, v.z - walker.z); if (!b || d < b.d) b = { v, d, f: faults.get(v) }; } return b; };
+  const NEED = { tipped: 0, damaged: 8, wrecked: 12 }, JOB = { tipped: 'Set the # upright', damaged: 'Repair the #', wrecked: 'Call for a new #' }, job = (f, v) => JOB[f.level].replace('#', NAME[v.kind]);
+  const onFoot = v => { if (car !== v) return; if (v.kind !== 'drone') { const p = G.dismountSpot(v, world), q = p ? [p.x, p.z] : stand(v.x + 3, v.z); walker.reset(q[0], q[1], v.yaw); } car = null; mode = 'walk'; cams.reset(0); api.changed = true; };
+  function fixed(v) { faults.delete(v); const hurt = v.damage; v.recover(); if (v.damage !== undefined) v.damage = Math.min(hurt, .4); }
+  function mend(dt) {
+    for (const v of cars) { const f = fault(v); if (!f) continue; f.t += dt;
+      if (v === car && f.t > 2 && (v.kind === 'drone' || f.level !== 'tipped') && (v.speed < .5 || f.t > 5)) { onFoot(v); if (mission && f.level === 'wrecked' && mission.state === 'active') { mission.state = 'failed'; mission.why = `${v.why} The ${NAME[v.kind]} is beyond repair. Try again with a new one.`; } }
+      if (!f.on) continue; if (mode !== 'walk' || walker.state === 'down' || hyp(v.x - walker.x, v.z - walker.z) > 4.6) { f.on = false; say('You walked away. The work stopped.'); continue; }
+      if ((f.left -= dt) <= 0) { fixed(v); say(f.level === 'wrecked' ? `A new ${NAME[v.kind]} is here.` : `The ${NAME[v.kind]} works again.`); } }
+  }
+  const crashText = () => { const f = car && fault(car); if (!f) return ''; const n = NAME[car.kind], w = car.why || 'Crashed.'; return f.level === 'wrecked' ? `${w} The ${n} is beyond repair.` : f.level === 'damaged' ? `${w} The ${n} is damaged, but you can repair it.` : car.kind === 'drone' ? `${w} Walk to it and set it upright.` : `${w} Press R to set it upright.`; };
+  // while something is broken the marker leads to it, unless the mission has moved on to work on foot
+  const brokenGoal = () => { const b = mode === 'walk' && broken(); if (!b || (mission && !['drive', 'fly'].includes(mission.def.steps[mission.i]?.type) && b.d > 30)) return null; const { v, f } = b; return { x: v.x, y: v.y, z: v.z, distance: b.d, text: f.on ? `${f.level === 'wrecked' ? 'A new ' + NAME[v.kind] + ' is on its way' : 'Repairing the ' + NAME[v.kind]}. Stay close. ${Math.ceil(f.left)} s` : `${b.d > 4.2 ? 'Walk to the ' + NAME[v.kind] + '. ' : ''}${{ tipped: 'It fell over.', damaged: 'It is damaged and can be repaired.', wrecked: 'It is beyond repair.' }[f.level]}` }; };
+
+  const prompt = () => { if (over || mission?.dialog) return null; if (mode === 'walk') { const b = broken(); if (b && b.d < 4.2) return b.f.on ? null : job(b.f, b.v); } if (mode !== 'walk') return mission?.objective?.hint?.match(/get off|land the drone and put/i) || (car.speed < .8 && !car.airborne) ? mode === 'fly' ? 'Put the controller away' : 'Get off' : null;
     const m = mission?.objective?.prompt; if (m) return m; const v = near(); if (v) return v.kind === 'drone' ? 'Fly the drone' : 'Get on the ' + NAME[v.kind]; const s = spotNear(); return s && (!mission || s.mine || s.siteId === mine?.siteId || s.siteId === 'moon-works') ? s.action || s.label : null; };
   function use() {
-    if (over) return; if (mission?.dialog) { if (!mission.dialog.choices) mission.interact(); return; } if (mode !== 'walk') return leave();
+    if (over) return; if (mission?.dialog) { if (!mission.dialog.choices) mission.interact(); return; } if (mode !== 'walk') return leave(); { const b = broken(); if (b && b.d < 4.2) return mount(b.v); }
     if (mission?.objective?.prompt) return void mission.interact(); const v = near(); if (v) return mount(v); const s = spotNear(); if (!s) return;
     if (s.mine || s.siteId === mine?.siteId) return api.panel = { name: 'mine', props: { mine } }; if (factory && s.siteId === 'moon-works') return api.panel = { name: 'factory', props: { factory, station: s.id.split('.').pop() } };
     if (mission) return say('Nothing to do here now. Follow the marker.'); const c = (G.SITES[id] || []).find(q => q.id === s.siteId); if (c) { showCard(c); } }
@@ -69,8 +91,8 @@ G.makeExplore = ({ world, def, cams, audio, visuals = true }) => {
     time += dt; if (over) input = null; if (mission?.dialog) input = null;
     if (mode === 'walk') { walker.vehicles = cars; walker.carrying = mission?.carrying || null; walker.step(dt, input || {}); if (cams.state.watch && input && (input.fwd || input.right || input.look?.[0] || input.look?.[1])) unwatch = true; }
     else { if (mode === 'drive') { walker.x = car.x; walker.z = car.z; walker.y = car.y; walker.yaw = car.yaw; walker.vx = walker.vy = walker.vz = 0; } else walker.step(dt, {}); walker.refill?.(dt); }
-    for (const v of cars) { if (v === car && input?.recover) v.recover(); v.step(dt, v === car ? input || (v.kind === 'drone' ? HOVER : IDLE) : v.kind === 'drone' ? HOVER : IDLE); if (Math.abs(v.x) > 1480) { v.x = Math.sign(v.x) * 1480; v.vx = 0; } if (Math.abs(v.z) > 1480) { v.z = Math.sign(v.z) * 1480; v.vz = 0; } }
-    if (cars.length > 1) G.collide(cars, dt); mine?.step(dt, { player: { x: active().x, z: active().z, mode }, clock: time }); factory?.step(dt); crew?.step(dt, { player: active(), others: cars, facts: facts() });
+    for (const v of cars) { if (v === car && input?.recover) { const f = fault(v); if (!f || (f.level === 'tipped' && v.kind !== 'drone')) v.recover(); } v.step(dt, v === car ? input || (v.kind === 'drone' ? HOVER : IDLE) : v.kind === 'drone' ? HOVER : IDLE); if (Math.abs(v.x) > 1480) { v.x = Math.sign(v.x) * 1480; v.vx = 0; } if (Math.abs(v.z) > 1480) { v.z = Math.sign(v.z) * 1480; v.vz = 0; } }
+    mend(dt); if (cars.length > 1) G.collide(cars, dt); mine?.step(dt, { player: { x: active().x, z: active().z, mode }, clock: time }); factory?.step(dt); crew?.step(dt, { player: active(), others: cars, facts: facts() });
     if (mission) { if (!mission.dialog || mission.tour) mission.step(dt, ctx()); }
     slow += dt; if (slow > .5) { slow = 0; places(); }
     if (cardT > 0 && (cardT -= dt) <= 0) { card = null; fact = null; }
@@ -105,13 +127,13 @@ G.makeExplore = ({ world, def, cams, audio, visuals = true }) => {
   }
   const airFrac = () => walker.f?.breathable ? null : walker.air;
   function hud() {
-    const o = mission?.objective, T = mission?.tour; return { explore: true, mode, kind: mode === 'walk' ? 'walker' : car.kind, player: active(), objective: o && o.x != null ? { ...o, prompt: undefined } : o ? { ...o, distance: null } : null, prompt: prompt(), dialog: mission?.dialog || null, radio: mission?.radio || null, line: T?.line || null,
+    const o = brokenGoal() || mission?.objective, T = mission?.tour; return { explore: true, crash: crashText(), mode, kind: mode === 'walk' ? 'walker' : car.kind, player: active(), objective: o && o.x != null ? { ...o, prompt: undefined } : o ? { ...o, distance: null } : null, prompt: prompt(), dialog: mission?.dialog || null, radio: mission?.radio || null, line: T?.line || null,
       toast: note && (!mission?.toast || note.n) ? note : null, news: mission?.toast || null, gauges: mission?.gauges || [], fact: T?.fact || fact, card, notes: mission?.notes || [], air: airFrac() == null ? null : { left: walker.airLeft, frac: airFrac() }, health: walker.health ?? 1, down: walker.state === 'down',
       vehicles: cars.filter(v => v !== car).map(v => ({ x: v.x, z: v.z, kind: v.kind })), sites: (G.SITES?.[id] || []).map(s => ({ x: s.x, z: s.z, name: s.name })), canSkip: !!T?.canSkip };
   }
   const api = { def, world, cast, cars, walker, bots, sites, mine, factory, fx, changed: false, panel: null, get mission() { return mission; }, get mode() { return mode; }, get car() { return car; }, get active() { return active(); }, get kind() { return mode === 'walk' ? 'walker' : car.kind; }, get model() { return cast.find(c => c.v === active())?.model; }, get paused() { return !!(mission?.dialog && !mission.tour); },
-    step, frame, hud, use, choose(i) { if (!mission?.dialog) return; if (mission.dialog.choices) mission.choose(i); else mission.interact(); }, skipWalk() { const p = mission?.tour?.canSkip && mission.tour.skipWalk(); if (p) { if (mode === 'walk') walker.reset(p.x, p.z, p.yaw); cams.state.snap = true; } },
-    unwatch() { unwatch = true; }, stop(b = true) { over = b; }, retry() { over = false; walker.recover(); if (mission?.state === 'failed') { const c = mission.checkpoint; mission.retry(); if (c && mode === 'walk') { const q = stand(...c); walker.reset(q[0], q[1], walker.yaw); } } }, reached() { mission?.arrive(); keep(); }, say, keep,
+    step, frame, hud, use, fault, choose(i) { if (!mission?.dialog) return; if (mission.dialog.choices) mission.choose(i); else mission.interact(); }, skipWalk() { const p = mission?.tour?.canSkip && mission.tour.skipWalk(); if (p) { if (mode === 'walk') walker.reset(p.x, p.z, p.yaw); cams.state.snap = true; } },
+    unwatch() { unwatch = true; }, stop(b = true) { over = b; }, retry() { over = false; walker.recover(); if (mission?.state === 'failed') { const c = mission.checkpoint; mission.retry(); if (c && mode === 'walk') { const q = stand(...c); walker.reset(q[0], q[1], walker.yaw); } for (const v of cars) if (fault(v)) { faults.delete(v); let q = null; for (let r = 4; r < 30 && !q; r += 2) for (let k = 0; k < 12 && !q; k++) { const x = walker.x + Math.sin(k * TAU / 12) * r, z = walker.z + Math.cos(k * TAU / 12) * r; if (free(x, z, 2) && !world.inside?.(x, z) && !cars.some(o => o !== v && hyp(o.x - x, o.z - z) < 4)) q = [x, z]; } if (q) v.reset(q[0], q[1], walker.yaw); else v.recover(); } } }, reached() { mission?.arrive(); keep(); }, say, keep,
     dispose() { keep(); undo.reverse().forEach(f => f?.()); Object.assign(world, base); if (base.rawGround === undefined) delete world.rawGround; for (const c of cast) { c.model?.dispose(); c.model?.root.removeFromParent(); } for (const p of people.values()) p.o.dispose(); for (const o of actors.values()) { o.box.geometry.dispose(); o.box.material.dispose(); o.m.dispose(); } liftoff?.view.dispose(); cams.state.watch = null; cams.state.lens = 0; crew?.dispose(); fx?.dispose(); mineView?.dispose(); factoryView?.dispose(); sites?.dispose(); world.setWeather?.({ dust: 0, storm: false, flare: 0 }); trash.forEach(f => f()); } };
   if (!story && def.site) { const q = (G.SITES?.[id] || []).find(o => o.id === def.site); if (q) {   // start beside the chosen place, vehicles close by
     const R = (q.r || 20) + 8, clear = (x, z, r) => !world.rocks(x, z, r).length && !world.inside?.(x, z) && Math.abs(world.ground(x + 1.5, z) - world.ground(x - 1.5, z)) < 1 && Math.abs(world.ground(x, z + 1.5) - world.ground(x, z - 1.5)) < 1; let put = 0; const todo = [walker, ...cars];
