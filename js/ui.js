@@ -227,7 +227,7 @@ G.makeUI = root => {
     },
     keys(p) { const d = byId(p.def || props.def) || {}; return { cls: 'over brief', over: true, h: `${topbar('Back')}<div class="body" style="grid-template-columns:minmax(0,1fr)"><div>${keysFor(hud?.kind || d.vehicle)}</div></div>` }; },
     results(p) {
-      const d = p.def = byId(p.def), r = p.result || {}, m = r.medal, b = best(d), un = (p.unlocked || r.unlocked || []).map(byId).filter(Boolean), nx = p.next = byId(p.next) || after(d);
+      const d = p.def = byId(p.def), r = p.result || {}, m = r.medal, b = best(d), un = (p.unlocked || r.unlocked || []).map(byId).filter(Boolean), nx = p.next = [byId(p.next), after(d)].find(q => q && q.id !== d.id) || null;
       const up = d.medals && d.medals.gold > d.medals.bronze, ladder = ['bronze', 'silver', 'gold'], goal = d.medals && ladder[ladder.indexOf(m) + 1], gap = goal && r.value != null ? Math.abs(r.value - d.medals[goal]) : null, had = r.value != null;
       const plc = d.unit === 'place'; const head = m ? `${m[0].toUpperCase() + m.slice(1)} medal` : had ? 'No medal this time' : 'Not finished', why = p.why || r.why;
       const t = Array.isArray(r.table) ? r.table : [], me = q => q.player || q.you || q.isPlayer || /^you$/i.test(q.name);

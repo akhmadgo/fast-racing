@@ -79,6 +79,7 @@ G.makeAudio = () => {
     wrong: () => { tone(330, 0, .18, .26, 'triangle'); tone(262, .17, .28, .26, 'triangle'); }, warn: () => tone(950, 0, .09, .2),
     bronze: () => [392, 523, 659].forEach((f, i) => tone(f, i * .13, .5, .22)), silver: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, i * .12, .55, .2)),
     gold: () => { [523, 659, 784, 1046, 1319].forEach((f, i) => tone(f, i * .11, .65, .18)); [1046, 1319, 1568].forEach(f => tone(f, .6, 1.2, .1)); },
+    medal: () => TUNES.silver(),
     finish: () => [523, 659].forEach((f, i) => tone(f, i * .15, .4, .22)), fail: () => [392, 330].forEach((f, i) => tone(f, i * .2, .45, .2, 'triangle')),
     click: () => tone(620, 0, .06, .12), unlock: () => [880, 1175].forEach((f, i) => tone(f, i * .1, .3, .16))
   };
