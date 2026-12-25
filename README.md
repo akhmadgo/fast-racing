@@ -2,7 +2,9 @@
 
 A 3D game that runs in the browser. Drive, fly and walk on Mars, the Moon, an Earth desert, Titan and Proxima b, each with its own gravity and air.
 
-![Title screen: a buggy on Mars](docs/title.jpg)
+**[Play now in your browser](https://akhmadgo.github.io/planet-racers/)**. Nothing to install. Best in Chrome on a computer.
+
+[![Title screen: a buggy on Mars](docs/title.jpg)](https://akhmadgo.github.io/planet-racers/)
 
 - **Race:** 21 events with a quad bike, a desert buggy and a drone, against computer rivals that use the same physics as you.
 - **Story:** 13 missions on five worlds, about a small crew and the robots that work with them.
