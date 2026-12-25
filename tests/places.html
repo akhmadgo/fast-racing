@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><base href="/"><style>body{margin:0;background:#222}canvas{display:block}</style><link href="https://cdn.jsdelivr.net/npm/@fontsource/barlow@5.0.8/600.css" rel="stylesheet"><canvas id="c"></canvas>
+<script src="/js/util.js"></script><script src="/js/worlds.js"></script><script src="/js/terrain.js"></script><script src="/js/ships.js"></script><script src="/js/sites.js"></script><script src="/js/robots.js"></script><script src="/js/walker.js"></script>
+<script>
+// Site viewer used by places.shot.cjs, on the real worlds.
+import('/three/build/three.module.js').then(async T => { G.THREE = T; const q = new URLSearchParams(location.search), w = q.get('w') || 'mars';
+  const R = new T.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true }); R.setSize(1280, 720); const cam = new T.PerspectiveCamera(60, 16 / 9, .1, 20000);
+  let W; if (w === 'proxima' && !G.WORLDS.proxima) { const s = new T.Scene(); s.background = new T.Color(0x5a2a20); const l = new T.DirectionalLight(0xff9a66, 2.4); l.position.set(300, 260, 200); l.castShadow = true; s.add(l, new T.HemisphereLight(0xb06a50, 0x40241c, 1.2)); const g = new T.Mesh(new T.PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2), new T.MeshLambertMaterial({ color: 0x6e4a3c })); s.add(g); R.toneMapping = T.ACESFilmicToneMapping; W = { scene: s, ground: () => 0, rocks: () => [], update() {} }; }
+  else W = await G.makeWorld(w, { renderer: R });
+  const data = { ...W }, sites = window.sites = G.makeSites(w, data, W.scene), sd = sites.data; window.W = W; window.R = R; window.cam = cam; let robots = null; if (G.makeRobots) robots = window.robots = G.makeRobots(w, data, W.scene);
+  // o: site, from [x, z] local, h eye height over floor, at [x, y, z] local, fov, t seconds of robot time
+  window.view = o => { const s = G.SITES[w].find(e => e.id === o.site), a = G.siteToWorld(s, o.from[0], o.from[1]), b = G.siteToWorld(s, o.at[0], o.at[2]), y = sd.ground(...a) + o.h, f = o.focus ? G.siteToWorld(s, ...o.focus) : o.h > 6 ? b : a, focus = { x: f[0], y: sd.ground(...f), z: f[1] };
+    cam.fov = o.fov || 60; cam.updateProjectionMatrix(); cam.position.set(a[0], y, a[1]); cam.lookAt(b[0], sd.ground(...b) + o.at[1], b[1]); const t0 = performance.now(); let worst = 0; for (let i = 0; i < 300; i++) { const t = performance.now(); sites.update(.016, focus, cam, robots?.list || []); worst = Math.max(worst, performance.now() - t); } const dt = performance.now() - t0; if (robots) { for (let i = 0; i < (o.t || 0) * 60; i++) robots.step(1 / 60, {}); robots.update(.016, focus); }
+    W.update(cam, focus, .016); R.info.reset(); R.render(W.scene, cam); return JSON.stringify({ ...sites.stats, all: R.info.render.triangles, calls: R.info.render.calls, ms: +dt.toFixed(0), worst: +worst.toFixed(0) }); };
+  window.ready = 1; });
+</script>
