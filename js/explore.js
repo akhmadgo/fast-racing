@@ -1,0 +1,107 @@
+// Exploring a world on foot, by quad, buggy or drone, with its places, mine, robots and (if one is running) a story mission.
+// main.js owns the loop. makeExplore changes the world's ground and rocks and puts them back in dispose().
+{ globalThis.G ??= {};
+const hyp = Math.hypot, TAU = Math.PI * 2, IDLE = { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 }, HOVER = { fwd: 0, right: 0, up: 0, turn: 0, manual: false }, KEY = 'planetgame.places.v1';
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } }, store = o => { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* storage blocked: the visit is not kept */ } };
+const NAME = { quad: 'quad bike', buggy: 'buggy', drone: 'drone' };
+G.makeExplore = ({ world, def, cams, audio, visuals = true }) => {
+  const id = world.id, W = world.cfg || G.WORLDS[id], env = { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, scene = world.scene, undo = [], trash = [], saved = load(), story = def.kind === 'story' ? G.MISSIONS.find(m => m.id === def.id) : null;
+  // ---------- the ground with buildings and pits in it ----------
+  const base = { ground: world.ground, normal: world.normal, rocks: world.rocks, inside: world.inside, surface: world.surface, rawGround: world.rawGround }; world.rawGround = world.ground;
+  const sd = G.sitesData ? G.sitesData(id, world) : null;
+  if (sd) {
+    world.ground = sd.ground; world.inside = sd.inside; world.rocks = (x, z, r) => base.rocks(x, z, r).filter(o => !sd.clear(o.x, o.z, o.r)).concat(sd.solids(x, z, r));
+    world.surface = (x, z) => sd.floor(x, z) == null ? base.surface(x, z) : { ...base.surface(x, z), mu: Math.max(.7, base.surface(x, z).mu), roll: .03, soft: .08 };
+    world.normal = (x, z) => { if (sd.floor(x, z) == null) return base.normal(x, z); const e = .4, a = world.ground(x - e, z) - world.ground(x + e, z), b = world.ground(x, z - e) - world.ground(x, z + e), l = hyp(a, 2 * e, b); return [a / l, 2 * e / l, b / l]; };
+  }
+  let mine = null; if (G.MINES?.[id] && G.makeMine) { mine = G.makeMine(id, { data: world, env, seed: 3, save: saved['mine-' + id] || null }); undo.push(G.mineApply(world, mine)); }
+  const factory = id === 'moon' && G.makeFactory ? G.makeFactory({ seed: 5, save: saved.factory || null }) : null;
+  const sites = visuals && G.makeSites ? G.makeSites(id, world, scene) : null, mineView = visuals && mine && G.makeMineView ? G.makeMineView(mine, world, scene) : null, factoryView = visuals && factory && G.makeFactoryView ? G.makeFactoryView(factory, scene, world) : null;
+  G.Story?.place?.(id, world, sd);
+
+  // ---------- the player and the vehicles ----------
+  const spots = sd?.spots || [], first = story?.start || (spots.find(s => /radio/.test(s.id)) || spots[0])?.id, at = first && G.storyTarget ? G.storyTarget(first, { world: id, spots }) : { x: 0, z: 0, r: 2 };
+  const free = (x, z, r) => !world.rocks(x, z, r).length && Math.abs(world.ground(x + .6, z) - world.ground(x - .6, z)) < .6 && Math.abs(world.ground(x, z + .6) - world.ground(x, z - .6)) < .6;
+  const stand = (x, z) => { for (let r = 0; r < 12; r += .6) for (let k = 0; k < 16; k++) { const a = k * TAU / 16, X = x + Math.sin(a) * r, Z = z + Math.cos(a) * r; if (free(X, Z, .5) && (world.inside?.(X, Z) ?? null) === (world.inside?.(x, z) ?? null)) return [X, Z]; } return [x, z]; };
+  const parked = { world: id, vehicles: story ? story.vehicles || [] : [{ kind: 'quad', spot: first }, { kind: 'buggy', spot: first }, ...(W.drone === false || !(W.rho > 1e-4) ? [] : [{ kind: 'drone', spot: first }])] };
+  const cars = (sd ? G.storyParking(parked, world, sd) : parked.vehicles.map((v, i) => ({ kind: v.kind, x: 6 + i * 6, z: 0, yaw: 0 }))).map((p, i) => { const v = G.makeVehicle(p.kind, { data: world, env, seed: 11 + i }); v.reset(p.x, p.z, p.yaw); return v; });
+  const s0 = stand(at.x, at.z), out = cars[0] || { x: at.x, z: at.z - 5 }, walker = G.makeWalker({ data: world, env, seed: 5 }); walker.reset(s0[0], s0[1], story ? Math.atan2(-(at.x - s0[0]) || 0, -(at.z - s0[1]) || -1) : Math.atan2(-(out.x - s0[0]), -(out.z - s0[1])));
+  const cast = [], me = visuals ? G.makeAstronaut({ color: 0xe6542c, world: id }) : null; if (me) scene.add(me.root);
+  const cp = { u: { name: 'You' }, v: walker, model: me, down: false }; cast.push(cp);
+  for (const v of cars) { const model = visuals ? G.makeModel(v.kind, { color: v.kind === 'buggy' ? '#2f7fb8' : '#e6542c', rider: true, world: id }) : null; if (model) scene.add(model.root); cast.push({ u: { name: NAME[v.kind] }, v, model, down: false }); }
+  const fx = visuals ? G.makeFx(scene, world) : null;
+  let car = null, mode = 'walk', time = 0, note = null, noteN = 0, card = null, cardT = 0, siteId = null, slow = 0, hint = '', hintT = 0, over = false, fact = null;
+  const say = (text, s = 3) => { note = { text, n: ++noteN }; void s; }, active = () => car || walker;
+
+  // ---------- robots that belong to the mission ----------
+  const bots = (story?.robots || []).map(r => { const p = G.storyTarget(r.spot, { world: id, spots }), q = stand(p.x + 1.2, p.z + .8), o = { id: r.id, x: q[0], z: q[1], y: world.ground(...q), yaw: 0, model: null, speed: 0 }; if (visuals && G.makeRobot) { try { o.robot = G.makeRobot({ id: r.id, world: id, x: o.x, z: o.z, data: world }); if (o.robot?.root) scene.add(o.robot.root); } catch (e) { console.warn('robot', r.id, e); } } return o; });
+  const ctx = () => ({ walker, vehicle: car, mode, robots: bots, spots, sites: sd, clock: time, world: id, data: world });
+  let mission = null; if (story) { const old = G.Story?.resume?.(ctx()); mission = old && old.def.id === story.id && old.state === 'active' ? old : G.makeMission(story, ctx()); if (mission === old && mission.checkpoint) { const q = stand(...mission.checkpoint); walker.reset(q[0], q[1], walker.yaw); } }
+  const people = new Map();
+
+  // ---------- getting on and off, and the action key ----------
+  const near = () => { let b = null; for (const v of cars) { if (v === car) continue; const d = hyp(v.x - walker.x, v.z - walker.z); if (d < 4.2 && (!b || d < b.d)) b = { v, d }; } return b?.v || null; };
+  const spotNear = () => { let b = null; for (const s of spots) { const d = hyp(s.x - walker.x, s.z - walker.z); if (d < (s.r || 1.5) + .8 && (!b || d < b.d)) b = { s, d }; } if (b) return b.s; if (mine) for (const s of mine.spots || []) if (hyp(s.x - walker.x, s.z - walker.z) < (s.r || 2) + 1) return { ...s, mine: true }; return null; };
+  function mount(v) {
+    if (v.state === 'crashed' || (v.q && 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2) < .4)) { v.recover(); return say('You set the ' + NAME[v.kind] + ' upright.'); }
+    const no = G.mountBlock(walker, v); if (no) return say(no); car = v; mode = v.kind === 'drone' ? 'fly' : 'drive'; cams.reset(0); if (mode === 'fly') cams.state.home = { x: walker.x, z: walker.z }; api.changed = true;
+  }
+  function leave() {
+    if (mode === 'fly') { if (car.airborne) return say('Land the drone first. Hold the down arrow.'); }
+    else { if (car.speed > .8) return say('Stop first. Hold S.'); const p = G.dismountSpot(car, world); if (!p) return say('No room to get off here. Move a little.'); walker.reset(p.x, p.z, car.yaw); }
+    car = null; mode = 'walk'; cams.reset(0); api.changed = true;
+  }
+  const prompt = () => { if (over || mission?.dialog) return null; if (mode !== 'walk') return mission?.objective?.hint?.match(/get off|land the drone and put/i) || (car.speed < .8 && !car.airborne) ? mode === 'fly' ? 'Put the controller away' : 'Get off' : null;
+    const m = mission?.objective?.prompt; if (m) return m; const v = near(); if (v) return v.kind === 'drone' ? 'Fly the drone' : 'Get on the ' + NAME[v.kind]; const s = spotNear(); return s ? s.action || s.label : null; };
+  function use() {
+    if (over) return; if (mission?.dialog) { if (!mission.dialog.choices) mission.interact(); return; } if (mode !== 'walk') return leave();
+    if (mission?.objective?.prompt) return void mission.interact(); const v = near(); if (v) return mount(v); const s = spotNear(); if (!s) return;
+    if (s.mine || s.siteId === mine?.siteId) return api.panel = { name: 'mine', props: { mine } }; if (factory && s.siteId === 'moon-works') return api.panel = { name: 'factory', props: { factory, station: s.id.split('.').pop() } };
+    if (mission) return say('Nothing to do here now. Follow the marker.'); const c = (G.SITES[id] || []).find(q => q.id === s.siteId); if (c) { showCard(c); } }
+  const showCard = c => { card = { title: c.name, blurb: c.blurb, facts: (c.facts || []).slice(0, 4) }; cardT = 14; };
+
+  // ---------- one physics step ----------
+  function step(dt, input) {
+    time += dt; if (over) input = null; if (mission?.dialog) input = null;
+    if (mode === 'walk') { walker.vehicles = cars; walker.carrying = mission?.carrying || null; walker.step(dt, input || {}); }
+    else { if (mode === 'drive') { walker.x = car.x; walker.z = car.z; walker.y = car.y; walker.yaw = car.yaw; walker.vx = walker.vy = walker.vz = 0; } else walker.step(dt, {}); walker.refill?.(dt); }
+    for (const v of cars) { if (v === car && input?.recover) v.recover(); v.step(dt, v === car ? input || (v.kind === 'drone' ? HOVER : IDLE) : v.kind === 'drone' ? HOVER : IDLE); if (Math.abs(v.x) > 1480) { v.x = Math.sign(v.x) * 1480; v.vx = 0; } if (Math.abs(v.z) > 1480) { v.z = Math.sign(v.z) * 1480; v.vz = 0; } }
+    if (cars.length > 1) G.collide(cars, dt); mine?.step(dt, { player: { x: active().x, z: active().z, mode }, clock: time }); factory?.step(dt); for (const b of bots) if (b.robot?.step) { b.robot.step(dt, { data: world, player: walker, clock: time, crew: [walker] }); b.x = b.robot.x ?? b.x; b.z = b.robot.z ?? b.z; }
+    if (mission) { if (!mission.dialog || mission.tour) mission.step(dt, ctx()); }
+    slow += dt; if (slow > .5) { slow = 0; places(); }
+    if (cardT > 0 && (cardT -= dt) <= 0) { card = null; fact = null; }
+  }
+  let keepT = 0;
+  function places() {
+    const p = active(); let s = null; for (const q of G.SITES?.[id] || []) if (hyp(q.x - p.x, q.z - p.z) < (q.r || 20) + 12) s = q;
+    if (s && s.id !== siteId && !mission?.dialog) { showCard(s); } siteId = s ? s.id : hyp(1, 0) && siteId && (() => { const q = G.SITES[id].find(o => o.id === siteId); return q && hyp(q.x - p.x, q.z - p.z) < (q.r || 20) + 40 ? siteId : null; })();
+    if (mode === 'walk' && G.Story?.collect) { const f = G.Story.collect(id, walker.x, walker.z); if (f) { audio?.beep('unlock'); card = { title: f.title || f.name || 'You found something', blurb: f.text || f.blurb || '', facts: f.fact ? [f.fact.text ? f.fact : { text: f.fact, label: f.label || 'measured', url: f.url }] : [] }; cardT = 16; } }
+    if ((keepT += .5) >= 5) { keepT = 0; keep(); }
+  }
+  function keep() { if (mission?.state === 'active' && !mission.tour) try { G.Story.keep(mission); } catch (e) { console.warn(e); } if (mine?.save) saved['mine-' + id] = mine.save(); if (factory?.save) saved.factory = factory.save(); store(saved); }
+
+  // ---------- pictures ----------
+  const FX = { lamp: 'titan-lamp.lamp', buried: 'moon-crate.buried', lampRaised: 'titan-lamp.raised', panels: 'mars-solar.panels', crop: 'mars-farm.crop', door: 'mars-farm.door', leak: 'mars-farm.leak', relay: 'proxima-relay.relay', power: 'mars-base.power' }, was = {};
+  function crowd(dt) {
+    const T = mission?.tour; if (!T) { for (const [k, p] of people) { p.o.dispose(); people.delete(k); } return; }
+    for (const p of T.people) { let o = people.get(p.id); if (!o) { const w = G.makeWalker({ data: world, env, seed: people.size + 3 }); w.reset(p.x, p.z, p.yaw); people.set(p.id, o = { w, o: G.makePerson({ seed: people.size * 13 + 5, suit: true, look: { accent: p.color } }) }); scene.add(o.o.root); }
+      const w = o.w, dx = p.x - w.x, dz = p.z - w.z; w.vx = dx / Math.max(dt, .004); w.vz = dz / Math.max(dt, .004); w.speed = p.speed ?? hyp(w.vx, w.vz); w.x = p.x; w.z = p.z; w.y = p.y; w.yaw = p.yaw; w.grounded = true; w.state = w.speed > .08 ? 'walk' : 'idle'; w.stride(dt); w.gesture = p.talking ? 'talk' : p.act === 'point' ? 'point' : p.act === 'nod' ? 'nod' : p.look ? 'look' : null; w.lookAt = p.look ? { x: p.look.x, y: p.y + 1.6, z: p.look.z } : null; o.o.update(w, dt); }
+  }
+  function frame(dt, cam) {
+    const p = active(), eyes = mode === 'walk' && cams.eyes(world, walker); for (const c of cast) { if (c.v === walker) { c.model.root.visible = mode === 'walk'; if (mode === 'walk') { c.model.setHelmetView(eyes); c.model.update(walker, dt); } } else { c.model.update(c.v, dt); for (const n of ['pilot', 'torso']) void n; c.model.showRider?.(c.v === car && mode === 'drive'); c.model.firstPerson?.(c.v === car && mode === 'drive' && cams.state.view === 1); } }
+    for (const b of bots) b.robot?.update?.(dt, { player: walker }); crowd(dt); fx.update(cars, dt, cam); sites?.update(dt, p, cam, [walker, ...(mission?.tour?.people || [])]); mineView?.update(dt, p, cam); factoryView?.update(dt, p, cam);
+    if (mission) for (const k in mission.fx) if (mission.fx[k] !== was[k]) { was[k] = mission.fx[k]; if (FX[k]) sites?.set(FX[k], was[k]); if (['dust', 'storm', 'flare'].includes(k)) world.setWeather?.({ [k]: was[k] }); }
+  }
+  const airFrac = () => walker.f?.breathable ? null : walker.air;
+  function hud() {
+    const o = mission?.objective, T = mission?.tour; return { explore: true, mode, kind: mode === 'walk' ? 'walker' : car.kind, player: active(), objective: o && o.x != null ? { ...o, prompt: undefined } : o ? { ...o, distance: null } : null, prompt: prompt(), dialog: mission?.dialog || null, radio: mission?.radio || null, line: T?.line || null,
+      toast: note && (!mission?.toast || note.n) ? note : null, news: mission?.toast || null, gauges: mission?.gauges || [], fact: T?.fact || fact, card, notes: mission?.notes || [], air: airFrac() == null ? null : { left: walker.airLeft, frac: airFrac() }, health: walker.health ?? 1, down: walker.state === 'down',
+      vehicles: cars.filter(v => v !== car).map(v => ({ x: v.x, z: v.z, kind: v.kind })), sites: (G.SITES?.[id] || []).map(s => ({ x: s.x, z: s.z, name: s.name })), canSkip: !!T?.canSkip };
+  }
+  const api = { def, world, cast, cars, walker, bots, sites, mine, factory, fx, changed: false, panel: null, get mission() { return mission; }, get mode() { return mode; }, get car() { return car; }, get active() { return active(); }, get kind() { return mode === 'walk' ? 'walker' : car.kind; }, get model() { return cast.find(c => c.v === active())?.model; }, get paused() { return !!(mission?.dialog && !mission.tour); },
+    step, frame, hud, use, choose(i) { if (!mission?.dialog) return; if (mission.dialog.choices) mission.choose(i); else mission.interact(); }, skipWalk() { const p = mission?.tour?.canSkip && mission.tour.skipWalk(); if (p) { if (mode === 'walk') walker.reset(p.x, p.z, p.yaw); cams.state.snap = true; } },
+    stop(b = true) { over = b; }, retry() { over = false; walker.recover(); if (mission?.state === 'failed') { const c = mission.checkpoint; mission.retry(); if (c && mode === 'walk') { const q = stand(...c); walker.reset(q[0], q[1], walker.yaw); } } }, reached() { mission?.arrive(); keep(); }, say, keep,
+    dispose() { keep(); undo.reverse().forEach(f => f?.()); Object.assign(world, base); if (base.rawGround === undefined) delete world.rawGround; for (const c of cast) { c.model?.dispose(); c.model?.root.removeFromParent(); } for (const p of people.values()) p.o.dispose(); for (const b of bots) b.robot?.dispose?.(); fx?.dispose(); mineView?.dispose(); factoryView?.dispose(); sites?.dispose(); world.setWeather?.({ dust: 0, storm: false, flare: 0 }); trash.forEach(f => f()); } };
+  return api;
+};
+}

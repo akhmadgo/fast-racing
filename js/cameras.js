@@ -1,6 +1,6 @@
 // Cameras. Ground vehicles: chase, driver's eyes, wide. Drone: standing pilot, follow, onboard, from above.
 { globalThis.G ??= {};
-G.VIEWS = { ground: ['Chase view', "Driver's view", 'Wide view'], drone: ['Pilot view', 'Follow view', 'Drone camera', 'Top view'] };
+G.VIEWS = { walker: ['Behind you', 'Through your eyes'], ground: ['Chase view', "Driver's view", 'Wide view'], drone: ['Pilot view', 'Follow view', 'Drone camera', 'Top view'] };
 G.makeCameras = cam => {
   const T = G.THREE, p = new T.Vector3(), t = new T.Vector3(), tmp = new T.Vector3(), qa = new T.Quaternion(), e = new T.Euler(0, 0, 0, 'YXZ'), UP = new T.Vector3(0, 1, 0);
   const s = { view: 0, orbit: 0, lift: 0, zoom: 1, snap: true, yaw: 0, gy: 0, gp: 0, shake: 0, home: null, near: 8 };
@@ -40,15 +40,21 @@ G.makeCameras = cam => {
     } else { cam.position.set(v.x, v.y + 26 * s.zoom, v.z + .01); cam.up.set(-Math.sin(v.yaw), 0, -Math.cos(v.yaw)); cam.lookAt(c); }
     s.near = cam.position.distanceTo(t.set(v.x, v.y, v.z)); return { fov, shift: held && s.view < 2 ? innerWidth < 600 ? .02 : .19 : 0 };
   }
-  return { state: s, names: k => G.VIEWS[k === 'drone' ? 'drone' : 'ground'],
+  function walk(dt, w, d, eye) {                                // on foot: behind the shoulder, or from inside the helmet
+    if (eye) { cam.position.copy(eye); cam.quaternion.setFromEuler(e.set(w.pitch || 0, w.yaw + s.orbit, 0)); s.near = .1; return { fov: 70, shift: 0 }; }
+    const a = w.yaw + s.orbit, l = Math.max(-.5, Math.min(1.2, .16 - (w.pitch || 0) * .9 + s.lift)), want = 3.5 * s.zoom; t.set(w.x + Math.cos(w.yaw) * .35, w.y + 1.62, w.z - Math.sin(w.yaw) * .35); let r = .5;
+    for (; r < want; r += .15) { const x = t.x + Math.sin(a) * Math.cos(l) * r, y = t.y + Math.sin(l) * r, z = t.z + Math.cos(a) * Math.cos(l) * r; if (y < d.ground(x, z) + .25 || d.rocks(x, z, .22).some(o => (o.h ?? o.r) + d.ground(o.x, o.z) > y)) break; }   // stop at walls and hills
+    r = Math.min(want, Math.max(.6, r - .1)); s.far = s.snap || r < s.far ? r : s.far + (r - s.far) * ease(dt, 4); cam.position.set(t.x + Math.sin(a) * Math.cos(l) * s.far, t.y + Math.sin(l) * s.far, t.z + Math.cos(a) * Math.cos(l) * s.far); cam.up.copy(UP); cam.lookAt(t); s.near = s.far; return { fov: 60, shift: 0 };
+  }
+  return { state: s, names: k => G.VIEWS[k === 'drone' ? 'drone' : k === 'walker' ? 'walker' : 'ground'], eyes: (d, w) => s.view === 1 || !!d.inside?.(w.x, w.z),
     next(kind) { s.view = (s.view + 1) % this.names(kind).length; s.orbit = s.lift = 0; s.snap = true; return this.names(kind)[s.view]; },
     reset(view = 0) { Object.assign(s, { view, orbit: 0, lift: 0, zoom: 1, snap: true, home: null, close: 8, shake: 0 }); },
     look(dx, dy) { s.orbit -= dx * .006; s.lift = Math.max(-.2, Math.min(1.1, s.lift + dy * .004)); },
     bump(k) { s.shake = Math.min(.25, s.shake + k); },
     update(dt, v, d, { calm = false, held = false, eye = null } = {}) {
-      if (s.snap) s.yaw = v.yaw; const o = v.kind === 'drone' ? fly(dt, v, d, calm, held) : drive(dt, v, d, calm, eye);
-      if (Math.abs(cam.fov - o.fov) > .01) cam.fov = s.snap || v.kind === 'drone' ? o.fov : cam.fov + (o.fov - cam.fov) * ease(dt, 4);
+      if (s.snap) s.yaw = v.yaw; const o = v.kind === 'walker' ? walk(dt, v, d, eye) : v.kind === 'drone' ? fly(dt, v, d, calm, held) : drive(dt, v, d, calm, eye);
+      if (Math.abs(cam.fov - o.fov) > .01) cam.fov = s.snap || v.kind === 'drone' || v.kind === 'walker' ? o.fov : cam.fov + (o.fov - cam.fov) * ease(dt, 4);
       if (o.shift) cam.setViewOffset(innerWidth, innerHeight, 0, innerHeight * o.shift, innerWidth, innerHeight); else cam.clearViewOffset();
-      cam.updateProjectionMatrix(); s.snap = false; } };
+      const nr = v.kind === 'walker' ? .05 : .12; if (cam.near !== nr) cam.near = nr; cam.updateProjectionMatrix(); s.snap = false; } };
 };
 }
