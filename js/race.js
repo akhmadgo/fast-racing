@@ -377,7 +377,7 @@ G.makeEvent = (def, opts = {}) => {
   const mkUnit = (o, q) => { const vehicle = G.makeVehicle(def.vehicle, { data, env, seed: seed * 31 + q * 7 + 1 }); return { ...o, vehicle, grid: q }; };
   const order = cast.slice(); order.splice(slot, 0, null);
   ev.units = order.map((o, q) => mkUnit(o || { name: 'You', color: opts.playerColor || '#ffffff', player: true }, q));
-  const me = ev.units.find(u => u.player); ev.player = me.vehicle; ev.rivals = ev.units.filter(u => !u.player);
+  const me = ev.units.find(u => u.player); ev.player = me.vehicle; if (def.vehicle === 'formula') me.vehicle.assist = opts.assist ?? 'full'; ev.rivals = ev.units.filter(u => !u.player);
   const all = ev.units.map(u => u.vehicle);
 
   function gridSpot(q) {
@@ -496,7 +496,7 @@ G.makeEvent = (def, opts = {}) => {
       if (hold) w = drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 };
       else if (u.player) w = over ? drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : c ? getAuto(0.6).drive(dt, true) : {} : input || {};
       else w = u.ai.drive(dt, u.finished);
-      if (u.player && c) G.roadHelp?.(c, u, env);
+      if (u.player && c) { G.roadHelp?.(c, u, env); if (def.vehicle === 'formula' && G.settings?.help) u.vehicle.assist = opts.assist ?? G.settings.help; }
       u.vehicle.step(dt, w);
       if (u.player) edge(u.vehicle);
     }

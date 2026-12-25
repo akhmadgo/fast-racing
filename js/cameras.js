@@ -1,6 +1,6 @@
 // Cameras. Ground vehicles: chase, driver's eyes, wide. Drone: standing pilot, follow, onboard, from above.
 { globalThis.G ??= {};
-G.VIEWS = { walker: ['Behind you', 'Through your eyes'], ground: ['Chase view', "Driver's view", 'Wide view'], drone: ['Follow view', 'Pilot view', 'Drone camera', 'Top view'] };
+G.VIEWS = { walker: ['Behind you', 'Through your eyes'], ground: ['Chase view', "Driver's view", 'Wide view'], formula: ['Chase view', "Driver's view", 'Above the driver', 'Wide view'], drone: ['Follow view', 'Pilot view', 'Drone camera', 'Top view'] };
 G.makeCameras = cam => {
   const T = G.THREE, p = new T.Vector3(), t = new T.Vector3(), tmp = new T.Vector3(), qa = new T.Quaternion(), e = new T.Euler(0, 0, 0, 'YXZ'), UP = new T.Vector3(0, 1, 0);
   const s = { view: 0, orbit: 0, lift: 0, zoom: 1, snap: true, yaw: 0, gy: 0, gp: 0, shake: 0, home: null, near: 8 };
@@ -20,6 +20,22 @@ G.makeCameras = cam => {
       const lag = p.distanceTo(t.set(v.x, v.y + .8, v.z)), mx = dist * 1.55; if (lag > mx) p.sub(t).multiplyScalar(mx / lag).add(t); aboveGround(p, d, .6); cam.position.copy(p);
       if (s.shake > .002 && !calm) { cam.position.x += (Math.random() - .5) * s.shake; cam.position.y += (Math.random() - .5) * s.shake; }
       cam.up.copy(UP); t.set(v.x - Math.sin(a) * 2.6, v.y + 1.05, v.z - Math.cos(a) * 2.6); cam.lookAt(t);
+    }
+    s.shake *= Math.exp(-dt * 6); s.near = p.distanceTo(t.set(v.x, v.y, v.z)); return { fov, shift: 0 };
+  }
+  // Single-seater. At 90 m/s the usual chase view would trail far behind, so here distance and height are fixed to the car and only the heading eases.
+  // The heading looks a little into the bend, the picture widens with speed, and the view never rolls with the car.
+  function single(dt, v, d, calm, eye) {
+    const hv = Math.hypot(v.vx, v.vz), k = Math.min(1, hv / 90), back = v.vf < -2, travel = hv > 4 && !back ? Math.atan2(-v.vx, -v.vz) : v.yaw, off = wrap(travel - v.yaw), sit = s.view === 1 || s.view === 2;
+    const want = v.yaw + (Math.abs(off) < 1.2 ? off * .6 : 0) + Math.max(-.12, Math.min(.12, (v.oy || 0) * .16)); s.yaw += wrap(want - s.yaw) * ease(dt, 7 + 5 * k); let fov;
+    s.push = (s.push || 0) + (Math.max(-1, Math.min(1, (v.gforce ? v.gforce[1] : 0) / 4)) - (s.push || 0)) * ease(dt, 5);      // + speeding up, - braking
+    if (sit) {
+      const roof = s.view === 2; tmp.set(...(roof ? [0, 1.28, .78] : eye || [0, .78, .2])); qa.set(...v.q); p.copy(tmp.applyQuaternion(qa)).add(t.set(v.x, v.y, v.z)); cam.position.copy(p); if (!calm) cam.position.y += (roof ? .004 : .003) * k * Math.sin(v.x * 1.7 + v.z * 2.1);
+      e.set((roof ? -.13 : -.05) + s.lift, s.orbit - Math.max(-.16, Math.min(.16, (v.steer || 0) * -.5)), 0); qa.multiply(new T.Quaternion().setFromEuler(e)); if (s.snap) cam.quaternion.copy(qa); else cam.quaternion.slerp(qa, ease(dt, 30)); fov = roof ? 64 + 10 * k : 68 + 8 * k;
+    } else {
+      const wide = s.view === 3, dist = (wide ? 11.5 : 6.4 + .5 * k + (calm ? 0 : .45 * s.push)) * s.zoom, a = s.yaw + s.orbit, up = (wide ? 4.4 : 2.15 - .15 * k) * s.zoom + s.lift * dist;
+      p.set(v.x + Math.sin(a) * dist, v.y + up, v.z + Math.cos(a) * dist); aboveGround(p, d, .5); cam.position.copy(p); if (s.shake > .002 && !calm) { cam.position.x += (Math.random() - .5) * s.shake; cam.position.y += (Math.random() - .5) * s.shake; }
+      cam.up.copy(UP); t.set(v.x - Math.sin(a) * 6, v.y + (wide ? .4 : .75), v.z - Math.cos(a) * 6); cam.lookAt(t); fov = 56 + 18 * k;
     }
     s.shake *= Math.exp(-dt * 6); s.near = p.distanceTo(t.set(v.x, v.y, v.z)); return { fov, shift: 0 };
   }
@@ -50,7 +66,7 @@ G.makeCameras = cam => {
     for (; r < want; r += .15) { const x = t.x + Math.sin(a) * Math.cos(l) * r, y = t.y + Math.sin(l) * r, z = t.z + Math.cos(a) * Math.cos(l) * r; if (y < d.ground(x, z) + .25 || (d.inside?.(x, z) ?? null) !== room || d.rocks(x, z, .22).some(o => (o.h ?? o.r) + d.ground(o.x, o.z) > y)) break; }   // stop at walls and hills
     r = Math.min(want, Math.max(.6, r - .1)); s.far = s.snap || !(s.far > 0) || r < s.far ? r : s.far + (r - s.far) * ease(dt, 4); cam.position.set(t.x + Math.sin(a) * Math.cos(l) * s.far, t.y + Math.sin(l) * s.far, t.z + Math.cos(a) * Math.cos(l) * s.far); cam.up.copy(UP); cam.lookAt(t); s.near = s.far; return { fov: 60, shift: 0 };
   }
-  return { state: s, names: k => G.VIEWS[k === 'drone' ? 'drone' : k === 'walker' ? 'walker' : 'ground'], eyes: (d, w) => s.view === 1 || !!d.inside?.(w.x, w.z),
+  return { state: s, names: k => G.VIEWS[k === 'drone' || k === 'walker' || k === 'formula' ? k : 'ground'], eyes: (d, w) => s.view === 1 || !!d.inside?.(w.x, w.z),
     next(kind) { s.view = (s.view + 1) % this.names(kind).length; s.orbit = s.lift = 0; s.snap = true; return this.names(kind)[s.view]; },
     reset(view = 0) { Object.assign(s, { view, orbit: 0, lift: 0, zoom: 1, snap: true, home: null, close: 8, shake: 0 }); },
     look(dx, dy) { s.orbit -= dx * .006; s.lift = Math.max(-.2, Math.min(1.1, s.lift + dy * .004)); },
@@ -58,7 +74,7 @@ G.makeCameras = cam => {
     steer(v, u) { if (!u || v.kind !== 'drone' || s.view !== 1 || u.manual || s.gy === undefined) return u; const a = s.gy + s.orbit - v.yaw, c = Math.cos(a), n = Math.sin(a); return { ...u, fwd: u.fwd * c + u.right * n, right: u.right * c - u.fwd * n }; },
     bump(k) { s.shake = Math.min(.25, s.shake + k); },
     update(dt, v, d, { calm = false, held = false, eye = null } = {}) {
-      if (s.snap) s.yaw = v.yaw; const o = v.kind === 'walker' ? s.watch ? watch(dt, v, d) : walk(dt, v, d, eye) : v.kind === 'drone' ? fly(dt, v, d, calm, held) : drive(dt, v, d, calm, eye);
+      if (s.snap) s.yaw = v.yaw; const o = v.kind === 'walker' ? s.watch ? watch(dt, v, d) : walk(dt, v, d, eye) : v.kind === 'drone' ? fly(dt, v, d, calm, held) : v.kind === 'formula' ? single(dt, v, d, calm, eye) : drive(dt, v, d, calm, eye);
       if (Math.abs(cam.fov - o.fov) > .01) cam.fov = s.snap || v.kind === 'drone' || v.kind === 'walker' ? o.fov : cam.fov + (o.fov - cam.fov) * ease(dt, 4);
       if (o.shift) cam.setViewOffset(innerWidth, innerHeight, 0, innerHeight * o.shift, innerWidth, innerHeight); else cam.clearViewOffset();
       const nr = v.kind === 'walker' ? .05 : .12; if (cam.near !== nr) cam.near = nr; cam.updateProjectionMatrix(); s.snap = false; } };

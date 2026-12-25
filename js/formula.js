@@ -268,7 +268,7 @@ G.formulaPlan = (c, env, b) => {
 // Only produces inputs, like every rival. ev, unit, style: see makeDriver in race.js. skill 0..1: how close to the limit, how steady, how often it errs.
 G.formulaDriver = (ev, unit, skill, style, seed) => {
   const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), form = 1 + (rng() - 0.5) * 0.02, wrap = a => atan2(sin(a), cos(a));
-  const plan = G.formulaPlan(c, env, { pace: clamp(0.3 + 0.7 * skill, 0, 1), brk: clamp((0.60 + 0.40 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) });
+  const plan = G.formulaPlan(c, env, { pace: clamp(0.2 + 0.8 * skill, 0, 1), brk: clamp((0.54 + 0.46 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) });
   const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0, boost: false, raw: true }, d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: inp };
   let acc = 0, off = 0, drift = 0, mood = 0, q = 1, was = v.state, down = 0, still = 0, back = 0, backs = 0, side = 1, ax = 0, az = 0, err = 0, cool = 0;
   const room = c.hw - 1.35;
