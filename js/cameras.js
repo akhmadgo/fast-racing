@@ -6,12 +6,12 @@ G.makeCameras = cam => {
   const s = { view: 0, orbit: 0, lift: 0, zoom: 1, snap: true, yaw: 0, gy: 0, gp: 0, shake: 0, home: null, near: 8 };
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), ease = (dt, k) => s.snap ? 1 : 1 - Math.exp(-dt * k);
   const aboveGround = (v, d, h) => { const g = d.ground(v.x, v.z) + h; if (v.y < g) v.y = g; };
-  function drive(dt, v, d, calm) {
+  function drive(dt, v, d, calm, eye) {
     const hv = Math.hypot(v.vx, v.vz), travel = hv > 3 ? Math.atan2(-v.vx, -v.vz) : v.yaw, off = wrap(travel - v.yaw);
     const want = v.yaw + (Math.abs(off) < 1.6 ? off * Math.min(.55, hv / 25) : 0); s.yaw += wrap(want - s.yaw) * ease(dt, v.airborne ? 2.2 : 5);
     let fov = 58 + Math.min(16, hv * .55);
     if (s.view === 1) {                                        // driver's eyes
-      const seat = v.kind === 'buggy' ? [0, .86, .12] : [0, 1.12, .2]; tmp.set(...seat); qa.set(...v.q); p.copy(tmp.applyQuaternion(qa)).add(t.set(v.x, v.y, v.z)); cam.position.copy(p);
+      const seat = eye || (v.kind === 'buggy' ? [0, 1.32, .1] : [0, 1.44, .28]); tmp.set(...seat); qa.set(...v.q); p.copy(tmp.applyQuaternion(qa)).add(t.set(v.x, v.y, v.z)); cam.position.copy(p);
       cam.quaternion.slerp(qa.multiply(new T.Quaternion().setFromEuler(e.set(s.lift - .06, s.orbit, 0))), ease(dt, calm ? 10 : 22)); fov = 74;
     } else {
       const wide = s.view === 2, dist = (wide ? 13 : 5.6) * s.zoom, a = s.yaw + s.orbit, up = (wide ? 4.6 : 2.15) * s.zoom + s.lift * dist;
@@ -45,8 +45,8 @@ G.makeCameras = cam => {
     reset(view = 0) { Object.assign(s, { view, orbit: 0, lift: 0, zoom: 1, snap: true, home: null, close: 8, shake: 0 }); },
     look(dx, dy) { s.orbit -= dx * .006; s.lift = Math.max(-.2, Math.min(1.1, s.lift + dy * .004)); },
     bump(k) { s.shake = Math.min(.25, s.shake + k); },
-    update(dt, v, d, { calm = false, held = false } = {}) {
-      if (s.snap) s.yaw = v.yaw; const o = v.kind === 'drone' ? fly(dt, v, d, calm, held) : drive(dt, v, d, calm);
+    update(dt, v, d, { calm = false, held = false, eye = null } = {}) {
+      if (s.snap) s.yaw = v.yaw; const o = v.kind === 'drone' ? fly(dt, v, d, calm, held) : drive(dt, v, d, calm, eye);
       if (Math.abs(cam.fov - o.fov) > .01) cam.fov = s.snap || v.kind === 'drone' ? o.fov : cam.fov + (o.fov - cam.fov) * ease(dt, 4);
       if (o.shift) cam.setViewOffset(innerWidth, innerHeight, 0, innerHeight * o.shift, innerWidth, innerHeight); else cam.clearViewOffset();
       cam.updateProjectionMatrix(); s.snap = false; } };
