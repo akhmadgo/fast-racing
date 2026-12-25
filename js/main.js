@@ -50,7 +50,7 @@ function exFrame(dt, warm) {
 let film = null, drag2 = null, lookLeft = null;
 async function trip(way, then) {
   const me = ++token, title = `${G.WORLDS[way.from]?.name || way.from} to ${G.WORLDS[way.to]?.name || way.to}`; film = { busy: true }; audio.pause(true); screen('travel', { title, caption: 'Boarding the ship', progress: 0 }); await new Promise(r => setTimeout(r, 40)); if (me !== token) { film = null; return; }
-  try { const f = G.makeTravel(R, { from: way.from, to: way.to, mode: way.mode || (way.to === 'proxima' || way.from === 'proxima' ? 'jump' : 'transfer'), ship: way.ship, days: way.days, calm: calm.matches }); film = { f, then, title, me, cap: '' }; size(); } catch (e) { fail(e); film = null; then(); }
+  try { const t1 = performance.now(), f = G.makeTravel(R, { from: way.from, to: way.to, mode: way.mode || (way.to === 'proxima' || way.from === 'proxima' ? 'jump' : 'transfer'), ship: way.ship, days: way.days, calm: calm.matches }); film = { f, then, title, me, cap: '' }; t.tripLoad = performance.now() - t1; size(); } catch (e) { fail(e); film = null; then(); }
 }
 function showFilm(dt) {
   const q = film, f = q.f; f.update(Math.min(dt, .05) * t.speed); f.camera.aspect = innerWidth / innerHeight; f.camera.updateProjectionMatrix(); R.info.reset(); R.render(f.scene, f.camera);
@@ -128,7 +128,7 @@ const mdef = id => { const m = G.MISSIONS.find(q => q.id === id); return { id, k
 ui.on('startStory', ({ id }) => explore(mdef(id))); ui.on('startExplore', ({ world: w }) => explore({ id: 'explore-' + w, kind: 'explore', world: w, name: 'Explore ' + (G.WORLDS[w]?.name || w), brief: 'Walk, drive and fly where you like.' }));
 ui.on('use', () => run?.ex?.use()); ui.on('choose', ({ i }) => run?.ex?.choose(i)); ui.on('skipWalk', () => run?.ex?.skipWalk()); ui.on('retry', () => { if (!run?.ex) return; run.shown = false; run.ex.retry(); screen('play', { def: run.def, vehicle: run.ex.kind }); });
 ui.on('skipTravel', () => film?.f?.skip()); ui.on('closePanel', () => { if (run?.ex) screen('play', { def: run.def, vehicle: run.ex.kind }); }); ui.on('trip', w => { const d = { id: 'explore-' + w.to, kind: 'explore', world: w.to, name: 'Explore ' + (G.WORLDS[w.to]?.name || w.to), brief: '' }; trip(w, () => explore(d)); });
-Object.assign(t, { explore: ex => explore(ex), mdef, trip: (w, f) => trip(w, f || (() => ui.show('title'))), get film() { return film; }, drive: null });
+Object.assign(t, { explore: ex => explore(ex), mdef, trip: (w, f) => trip(w, f || (() => ui.show('title'))), drive: null }); Object.defineProperty(t, 'film', { get: () => film });
 const wake = () => { audio.start(); audio.volume(S.volume); audio.mute(S.muted); if (ui.playing) audio.pause(false); }; addEventListener('pointerdown', wake); addEventListener('keydown', wake);
 document.addEventListener('visibilitychange', () => audio.pause(document.hidden || !ui.playing));
 let drag = null; const cv = $('view'); cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; try { cv.setPointerCapture(e.pointerId); } catch {} }); cv.addEventListener('pointermove', e => { if (drag && run?.ex?.mode === 'walk') { drag2 = [(drag2?.[0] || 0) + e.clientX - drag[0], (drag2?.[1] || 0) + e.clientY - drag[1]]; drag = [e.clientX, e.clientY]; } else if (drag && run) { cams.look(e.clientX - drag[0], e.clientY - drag[1]); drag = [e.clientX, e.clientY]; } }); cv.addEventListener('pointerup', () => drag = null); cv.addEventListener('pointercancel', () => drag = null);
