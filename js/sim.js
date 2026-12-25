@@ -25,8 +25,21 @@ const WORLDS = {
   earth: { g: 9.81, rho: 1.225,  a: 340.3, rpm: 520, wind: 3 }
 };
 
+// Any world: rotor speed is held by the first of three limits. 1. Blade tips stay at the share of the speed of sound they
+// reach on Mars. 2. The battery can hold it. 3. No more thrust than 3 times the weight, to save power (estimate).
+// Tilt is 25 degrees; in very thick air with little gravity that would be too slow, so up to 55 is allowed (estimate).
+function envFor(e) {
+  const o = { g: e.g, rho: e.rho || 0, a: e.a || 0, wind: e.wind || 0 };
+  if (!(o.rho > 1e-6)) return { ...o, rho: 0, rpm: RPM, tilt: V.maxTilt };
+  const W = V.m * o.g, tip = vt(RPM) / WORLDS.mars.a, per = V.CTmax * o.rho * V.A;
+  o.rpm = e.rpm || Math.min(tip * (o.a || 1e9), Math.sqrt(3 * W / per)) / V.R * 30 / Math.PI;
+  o.rpm = Math.min(o.rpm, rpmLimit(o.rho));
+  o.tilt = e.tilt || Math.min(55 * Math.PI / 180, Math.max(V.maxTilt, Math.atan(0.5 * o.rho * V.CdA * V.vMax ** 2 / W)));
+  return o;
+}
 const maxThrust = (rho, rpm) => V.CTmax * rho * V.A * vt(rpm) ** 2;
 function induced(T, rho, vh, vc) {            // Glauert momentum theory
+  if (!(rho > 0)) return 0;
   const h2 = Math.max(T, 0) / (2 * rho * V.A); let vi = Math.sqrt(h2);
   const c = Math.max(vc, -0.5 * vi);
   for (let i = 0; i < 12; i++) vi = 0.5 * vi + 0.5 * h2 / Math.max(Math.hypot(vh, c + vi), 1e-3);
@@ -38,11 +51,12 @@ function power(T, rho, rpm, vh = 0, vc = 0, ge = 1) {   // motor input, W
   return Math.max(shaft, 0) / V.eta;
 }
 // Fastest rotor speed the battery can hold with no lift: in thick air this is what limits you.
-const rpmLimit = rho => Math.cbrt(V.contW * V.eta / (V.kProf * rho * V.A)) / V.R * 30 / Math.PI;
+const rpmLimit = rho => !(rho > 0) ? Infinity : Math.cbrt(V.contW * V.eta / (V.kProf * rho * V.A)) / V.R * 30 / Math.PI;
 const groundEffect = z => 1 / (1 - Math.min((V.R / (4 * Math.max(z + 0.33, 0.33))) ** 2, 0.3));  // Cheeseman-Bennett
 
 class Craft {
-  constructor(ground) { this.ground = ground; this.env = { ...WORLDS.mars }; this.reset(0, 0, 0); }
+  constructor(ground, env = WORLDS.mars, rng = Math.random) { this.ground = ground; this.env = { ...env }; this.rng = rng; this.reset(0, 0, 0); }
+  canFly() { const e = this.env; return e.rho > 0 && maxThrust(e.rho, Math.min(e.rpm, rpmLimit(e.rho))) > V.m * e.g; }
   reset(x, z, yaw) {
     Object.assign(this, { x, z, y: this.ground(x, z), vx: 0, vy: 0, vz: 0, yaw, yawR: 0, pitch: 0, roll: 0, pR: 0, rR: 0,
       rpm: 0, T: 0, Tmax: 0, P: 0, E: V.battWh, t: 0, dx: 0, dz: 0, wx: 0, wz: 0, gx: 0, gz: 0,
@@ -54,7 +68,7 @@ class Craft {
   }
   // u: {fwd, right, up, turn} each -1..1, manual: bool
   step(dt, u) {
-    const e = this.env, W = V.m * e.g;
+    const e = this.env, W = V.m * e.g, tilt = e.tilt || V.maxTilt, rnd = this.rng;
     if (this.state === 'crashed') { this.rpm *= Math.exp(-dt * 3); this.P = 0; this.T = 0; return; }
     // Manual: up/down moves a throttle lever that stays where you leave it, like a real transmitter.
     if (u.manual && this.E > 0) { this.thr = Math.max(0, Math.min(1, this.thr + u.up * 0.35 * dt)); if (u.up > 0.05) this.cut = false; this.on = this.thr > 0.02 && !this.cut; }
@@ -62,7 +76,7 @@ class Craft {
     const target = this.on ? Math.min(e.rpm, rpmLimit(e.rho)) : 0;
     this.rpm += (target - this.rpm) * Math.min(1, dt / 0.9);
     // wind: steady part from the west plus a gust that wanders (Ornstein-Uhlenbeck, 2.5 s memory)
-    const s = e.wind * 0.25, q = Math.sqrt(2 * dt / 2.5), n = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2;
+    const s = e.wind * 0.25, q = Math.sqrt(2 * dt / 2.5), n = () => (rnd() + rnd() + rnd() - 1.5) * 2;
     this.gx += -this.gx * dt / 2.5 + s * q * n(); this.gz += -this.gz * dt / 2.5 + s * q * n();
     const agl = this.y - this.ground(this.x, this.z);
     const shear = Math.min(1, Math.log(1 + Math.max(agl, 0) / 0.01) / Math.log(1 + 10 / 0.01));
@@ -76,12 +90,12 @@ class Craft {
     const cosT = 1 / Math.sqrt(1 + Math.tan(this.pitch) ** 2 + Math.tan(this.roll) ** 2);
     const up = dead ? -0.35 : u.up;
     if (u.manual && !dead) {
-      tp = u.fwd * V.maxTilt; tr = u.right * V.maxTilt;
+      tp = u.fwd * tilt; tr = u.right * tilt;
       Tc = this.thr * this.Tmax;                                // nothing holds height for you
     } else {
       const L = V.vMax, cf = u.fwd * L, cr = u.right * L, k = Math.min(1, 1 / Math.max(1, Math.hypot(u.fwd, u.right)));
       const ex = (fx * cf + rx * cr) * k - this.vx, ez = (fz * cf + rz * cr) * k - this.vz;
-      const lim = e.g * Math.tan(V.maxTilt);
+      const lim = e.g * Math.tan(tilt);
       let ax = 0.9 * ex + this.dx, az = 0.9 * ez + this.dz;   // dx, dz: cancel measured drag
       const am = Math.hypot(ax, az);
       if (am > lim) { ax *= lim / am; az *= lim / am; }
@@ -148,5 +162,5 @@ class Craft {
       depth: 0.14 / mu * Math.sqrt(rb / rg) * D ** (2 / 3) * H ** (1 / 3), wide: 0.9 * (rb / (rg * mu * mu)) ** 0.25 * D ** 0.75 * H ** 0.25 };
     this.state = 'crashed'; this.why = why; this.on = false; this.vx = this.vy = this.vz = 0; this.y = Math.max(this.y, this.ground(this.x, this.z)); }
 }
-globalThis.Sim = { V, WORLDS, Craft, maxThrust, power, rpmLimit, vt };
+globalThis.Sim = { V, WORLDS, envFor, Craft, maxThrust, power, rpmLimit, vt };
 }
