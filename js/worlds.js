@@ -20,7 +20,7 @@ G.WORLDS = {
     blurb: 'The Apollo 17 landing site. No air, one sixth of Earth gravity, a valley floor full of craters between mountains about 2 km high.',
     g: 1.627, rho: 0, a: 0, tempC: 35, wind: 0, sun: { az: 98, el: 24 }, palette: { ink: '#15161a', accent: '#c9ced6' },
     ground: { mu: .6, roll: .09, soft: .55 }, hard: [.68, .05], deep: [.52, .15], rock: { cell: 32, p: .42, min: .25, max: 1.7, k: 1.7 },
-    data: { y0: -2640, base: -2800, step: .01, nf: 512, sf: 60, fbase: -3400, fstep: .08, R: 1737400 },
+    data: { y0: -2628, base: -2725.6, step: 0.004, nf: 512, sf: 60, fbase: -3050, fstep: .05, R: 1737400 },
     sources: [
       { label: 'Height nearby: LROC NAC elevation model, Apollo 17, 2 m (NASA, GSFC, Arizona State University)', url: 'https://data.lroc.im-ldi.com/lroc/view_rdr_product/NAC_DTM_APOLLO17_2M' },
       { label: 'Ground photo nearby: LROC NAC image mosaic, 1.2 m (NASA, GSFC, Arizona State University)', url: 'https://data.lroc.im-ldi.com/lroc/view_rdr_product/NAC_DTM_APOLLO17_MOSAIC_120CM' },

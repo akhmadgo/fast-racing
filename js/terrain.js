@@ -7,7 +7,7 @@ const LOOK = {
     soil: 'vec3 k=mix(vec3(.085,.040,.022),vec3(.62,.345,.185),pow(clamp(a,0.,1.),1.15));', gray: true, contrast: 1.05, aAmp: .55, bAmp: .5, aB: .05, bB: .12, grit: 1,
     rock: [.36, .20, .125], gravel: 4, small: { size: 1, sand: .55, cap: 1500 } },
   moon: { exp: 1.3, sun: [0xfff6ea, 5.2], hemi: [0x05060a, 0x3a3936, .55], env: .5, shade: 0, pen: .35, shadow: 1, ao: .2, disc: .999989, discC: [60, 58, 54],
-    sky: null, floor: 0x3a3835, soil: 'vec3 k=vec3(.300,.290,.272)*(.08+a*1.08);', gray: true, contrast: 1, aAmp: 1.1, bAmp: .6, aB: .10, bB: .06, grit: .5,
+    sky: null, floor: 0x3a3835, soil: 'vec3 k=vec3(.300,.290,.272)*(.08+a*1.08);', gray: true, contrast: 1, aAmp: .75, bAmp: .5, aB: .10, bB: .06, grit: .2,
     rock: [.21, .204, .193], gravel: 3, small: { size: .9, sand: 0, cap: 1300 } },
   earth: { exp: .92, sun: [0xffe9cc, 4.3], hemi: [0xb4c6de, 0xb99868, 1.5], env: .9, shade: 0, pen: .7, shadow: .95, ao: .45, disc: .99998, discC: [30, 28, 24],
     sky: [[.55, .73, .94], [.060, .19, .56], [.55, .48, .36], 60, [.30, .23, .13], 5], lo: -.02, hi: .62, floor: 0xb99763,
