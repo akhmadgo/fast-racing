@@ -107,9 +107,12 @@ class Craft {
       Tc = this.thr * this.Tmax;                                // nothing holds height for you
     } else {
       const L = V.vMax, cf = u.fwd * L, cr = u.right * L, k = Math.min(1, 1 / Math.max(1, Math.hypot(u.fwd, u.right)));
-      const ex = (fx * cf + rx * cr) * k - this.vx, ez = (fz * cf + rz * cr) * k - this.vz;
+      // sticks centred: brake, then hold the spot where it stopped
+      let hx = 0, hz = 0; if (Math.abs(u.fwd) + Math.abs(u.right) > 0.02 || !flying) this.spot = null; else if (!this.spot && Math.hypot(this.vx, this.vz) < 0.5) this.spot = [this.x, this.z];
+      if (this.spot) { hx = 0.7 * (this.spot[0] - this.x); hz = 0.7 * (this.spot[1] - this.z); const d = Math.hypot(hx, hz); if (d > 1) { hx /= d; hz /= d; } }
+      const ex = (fx * cf + rx * cr) * k + hx - this.vx, ez = (fz * cf + rz * cr) * k + hz - this.vz;
       const lim = e.g * Math.tan(tilt);
-      let ax = 0.9 * ex + this.dx, az = 0.9 * ez + this.dz;   // dx, dz: cancel measured drag
+      let ax = 1.8 * ex + this.dx, az = 1.8 * ez + this.dz;   // dx, dz: cancel measured drag
       const am = Math.hypot(ax, az);
       if (am > lim) { ax *= lim / am; az *= lim / am; }
       if (flying) { tp = Math.atan((ax * fx + az * fz) / e.g); tr = Math.atan((ax * rx + az * rz) / e.g); }
