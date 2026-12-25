@@ -1,0 +1,88 @@
+# Planet racers
+
+A 3D game that runs in the browser. Drive, fly and walk on Mars, the Moon, an Earth desert, Titan and Proxima b, each with its own gravity and air.
+
+![Title screen: a buggy on Mars](docs/title.jpg)
+
+- **Race:** 21 events with a quad bike, a desert buggy and a drone, against computer rivals that use the same physics as you.
+- **Story:** 13 missions on five worlds, about a small crew and the robots that work with them.
+- **Tour:** walk through a robot factory with a group, then watch a rocket launch.
+- **Explore:** walk, drive or fly anywhere. Visit a farm, bases, mines and ships.
+- **Travel:** fly between planets, or jump to another star.
+
+| | |
+|---|---|
+| ![Buggies racing on the Moon](docs/moon-race.jpg) <br> Racing at the Apollo 17 landing site | ![Buggies racing in a desert](docs/earth-race.jpg) <br> Dunes in California |
+| ![A drone race with the controller in hand](docs/drone-race.jpg) <br> Flying a drone in thin Mars air | ![A robot waving in a greenhouse](docs/farm.jpg) <br> The Mars farm |
+| ![A tour group in the factory](docs/factory.jpg) <br> The robot factory tour | ![A lander taking off from the Moon](docs/launch.jpg) <br> A launch from the Moon |
+| ![A buggy on Titan](docs/titan.jpg) <br> Titan | ![A ship in front of a wormhole](docs/jump.jpg) <br> The jump to Proxima (fiction) |
+
+## Play it on your computer
+
+You need [Node.js](https://nodejs.org) 20 or newer and a browser with WebGL 2. The first load needs the internet, because three.js and the font come from a CDN.
+
+```sh
+git clone https://github.com/akhmadgo/planet-racers.git
+cd planet-racers
+npm start
+```
+
+Open http://127.0.0.1:8080. There is no build step. Opening `index.html` as a file does not work, because browsers block the terrain files.
+
+It has been tested in Chrome on a Mac. Safari, Firefox and real phones are untested.
+
+## Controls
+
+| | Quad and buggy | Drone | On foot |
+|---|---|---|---|
+| `W` `S` | Go, brake and reverse | Forward, back | Walk |
+| `A` `D` | Steer | Left, right | Step sideways |
+| Arrow keys | | Up, down, turn | Look around (or drag the mouse) |
+| `Space` | Handbrake | | Jump |
+| `Shift` | | | Run |
+| `Q` `E` | Lean | | |
+| `R` | Back on wheels | Recover | |
+| `M` / `X` | | Manual or assisted / cut motors | |
+| `F` | Get off | Put the controller away | Use, talk, get on |
+
+`C` changes the camera, `N` is sound, `I` opens facts about the place, `H` hides the help bar and `Esc` pauses. There are touch buttons on phones.
+
+## What is real and what is not
+
+| World | Ground | Gravity | Air |
+|---|---|---|---|
+| Mars, Jezero crater | Measured | 3.716 m/s² | Worked out from measurements |
+| Moon, Apollo 17 site | Measured | 1.627 m/s² | None |
+| Earth, Imperial Sand Dunes | Measured | 9.795 m/s² | Worked out from measurements |
+| Titan | Generated | 1.354 m/s² | From the Huygens probe |
+| Proxima b | Invented | Estimated | Invented |
+
+The game marks facts as measured, plausible or fiction, and lists its sources under **Real numbers** on the title screen. [docs/REALISM.md](docs/REALISM.md) explains the physics, how it was checked and where it is weak.
+
+## Working on the code
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the parts fit together, and how to add a race, a mission or a world.
+- [docs/REALISM.md](docs/REALISM.md): physics, accuracy and known errors.
+- [CREDITS.md](CREDITS.md): terrain data and libraries.
+
+```sh
+npm install           # only needed for tests
+npm test              # game logic, no browser, about 2 minutes
+npm run verify        # physics against published numbers (needs the git checkout)
+npm run test:browser  # controls and all missions in Chrome
+npm run shots         # retake most of the pictures above
+```
+
+Every mission and race is open from the start. To earn them with medals instead, set `G.ALL_OPEN` to `false` in `js/main.js`.
+
+## Known problems
+
+- On Titan and the Moon, the gas can do nothing for up to about 2.4 seconds while a vehicle is still drifting slowly sideways.
+- Holding the brake while sliding sideways may put the vehicle in reverse. This was found by reading the code.
+- You can walk under ships, and drones can fly through roofs.
+- Race difficulty was set with computer drivers, not people.
+- The full tour takes about 34 minutes on foot. Use **Skip the walk** to shorten it.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). Terrain data and other material are listed in [CREDITS.md](CREDITS.md). The game was built with Claude Code.

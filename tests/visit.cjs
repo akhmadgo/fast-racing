@@ -1,5 +1,5 @@
 // Looks at the exploration mode in Chrome. node tests/visit.cjs <outdir> <world|mission id> ...
-const { chromium } = require('../../test/node_modules/playwright-core'), http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+const { chromium } = require('playwright-core'), http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
 const out = path.resolve(process.argv[2]), ids = process.argv.slice(3), mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', jpg: 'image/jpeg' }; fs.mkdirSync(out, { recursive: true });
 const s = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]), f = path.join(root, u === '/' ? '/index.html' : u); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': mime[f.split('.').pop()] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(0, '127.0.0.1', async () => {
   const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--mute-audio'] });

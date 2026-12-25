@@ -1,4 +1,4 @@
-// Stand-in data that follows CONTRACT.md. Only fills what is missing, so real modules win. window.FORCE_FIXTURE = true ignores them.
+// Stand-in data for the menu tests. Only fills what is missing, so real modules win. window.FORCE_FIXTURE = true ignores them.
 { globalThis.G ??= {}; const F = globalThis.FORCE_FIXTURE, put = (k, v) => { if (F || !G[k]) { G[k] = v; (globalThis.FAKED ||= []).push(k); } };
 const src = [{ label: 'NASA planetary fact sheet', url: 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/' }];
 const w = (id, name, place, g, rho, a, mu, drone) => ({ id, name, place, blurb: name + ' surface.', g, rho, a, tempC: 0, wind: 3, ground: { mu, roll: .06, soft: .45 }, drone, measured: id !== 'titan', sources: src, estimates: ['Tyre grip and soil softness', 'Fine rocks between survey points'], palette: { ink: '#fff', accent: '#8cf' }, sun: { az: 1, el: .5 } });

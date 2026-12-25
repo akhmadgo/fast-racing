@@ -1,5 +1,5 @@
 // Screenshots of the vehicle models: node tests/vehicles.shot.cjs <out dir> <kind> [world] [scene names...]   REAL=1 uses the real worlds
-const path = require('path'), fs = require('fs'), http = require('http'), root = path.join(__dirname, '..'), nm = path.join(root, '../test/node_modules'), { chromium } = require(path.join(nm, 'playwright-core'));
+const path = require('path'), fs = require('fs'), http = require('http'), root = path.join(__dirname, '..'), nm = path.join(root, 'node_modules'), { chromium } = require(path.join(nm, 'playwright-core'));
 const [, , out, kind = 'quad', world = 'mars', ...want] = process.argv, MT = { html: 'text/html', js: 'text/javascript', png: 'image/png', jpg: 'image/jpeg' }; fs.mkdirSync(out, { recursive: true });
 const s = http.createServer((q, r) => { const u = q.url.split('?')[0], f = u.startsWith('/three/') ? path.join(nm, u) : path.join(root, u); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': MT[f.split('.').pop()] || 'application/octet-stream' }); r.end(fs.readFileSync(f)); }).listen(0, '127.0.0.1', async () => {
   const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1280, height: 720 } });

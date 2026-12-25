@@ -379,7 +379,7 @@ G.makeUI = root => {
     if (name === 'loading' && playing) endPlay();
     if (['title', 'loading'].includes(name)) back = []; if (PANEL.has(name) && cur === 'hud') back = []; cur = name; props = p; talking = false; html.classList.toggle('filming', name === 'travel'); G.readInput.clear();
     const s = S[name](p); layer.querySelectorAll('.screen').forEach(e => e.remove()); scr = document.createElement('section'); scr.className = 'screen ' + s.cls; scr.dataset.screen = name; scr.innerHTML = s.h; layer.append(scr);
-    if (hud) hud.el.hidden = true; if (!(s.over || playing)) backdrop((wmap[name] || (() => html.dataset.world || 'mars'))(props)); Scenes.hold(playing);
+    if (hud) hud.el.hidden = true; if (!(s.over || playing)) backdrop((wmap[name] || (() => html.dataset.world || 'mars'))(props)); Scenes.hold(playing); if (name === 'travel') backdrop(null, false);
     s.after?.(); const f = keep && scr.querySelector('#' + CSS.escape(keep)) || scr.querySelector('[data-f]') || scr.querySelector('h1'); f?.focus({ preventScroll: true, ...(html.classList.contains('touch') ? { focusVisible: false } : {}) }); if (s.over) toastBox.replaceChildren();
   }
   const nav = (name, p = {}) => { if (cur && cur !== name) back.push([cur, props]); show(name, p); };

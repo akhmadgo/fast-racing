@@ -1,11 +1,11 @@
 // node tests/ui.test.cjs [shots-dir] [size]   Walks every screen in headless Chrome: keyboard at 1280x760 and 720x760, touch at 390x780.
 const path = require('path'), fs = require('fs'), http = require('http'), root = path.join(__dirname, '..');
-const { chromium } = require(path.join(root, '../test/node_modules/playwright-core'));
-const out = process.argv[2] || path.join(root, '../scratch-ui'), only = process.argv[3], FORCE = process.env.FIXTURE === '1'; fs.mkdirSync(out, { recursive: true });
+const { chromium } = require(path.join(root, 'node_modules/playwright-core'));
+const out = process.argv[2] || path.join(root, 'shots/ui'), only = process.argv[3], FORCE = process.env.FIXTURE === '1'; fs.mkdirSync(out, { recursive: true });
 const MIME = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', jpg: 'image/jpeg' };
 let pass = 0, fail = 0; const ok = (c, m, x = '') => { c ? pass++ : fail++; if (!c) console.log('FAIL', m, x); };
 const srv = http.createServer((q, r) => { let u = q.url.split('?')[0]; if (u === '/') { let h = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace('<script src="js/util.js">', `<script>window.FORCE_FIXTURE=${FORCE}</script><script src="js/util.js">`).replace(/<script src="js\/(pad|cameras|terrain|fx)\.js"><\/script>\n/g, '').replace('js/main.js"></script>', 'x"></script>').replace('<script src="x"></script>', '<script src="tests/ui.fixture.js"></script><script src="tests/ui.harness.js"></script>'); r.writeHead(200, { 'content-type': 'text/html' }); return r.end(h); }
-  const f = u.startsWith('/three/') ? path.join(root, '../test/node_modules', u) : path.join(root, u); if ((!f.startsWith(root) && !u.startsWith('/three/')) || u.includes('..') || !fs.existsSync(f)) { r.writeHead(u.startsWith('/js/') ? 200 : 404, { 'content-type': 'text/javascript' }); return r.end(''); } r.writeHead(200, { 'content-type': MIME[f.split('.').pop()] || 'text/plain' }); r.end(fs.readFileSync(f)); });
+  const f = u.startsWith('/three/') ? path.join(root, 'node_modules', u) : path.join(root, u); if ((!f.startsWith(root) && !u.startsWith('/three/')) || u.includes('..') || !fs.existsSync(f)) { r.writeHead(u.startsWith('/js/') ? 200 : 404, { 'content-type': 'text/javascript' }); return r.end(''); } r.writeHead(200, { 'content-type': MIME[f.split('.').pop()] || 'text/plain' }); r.end(fs.readFileSync(f)); });
 const check = p => p.evaluate(() => {   // overflow, small type, small targets, clipped words
   const bad = [], vis = e => e.offsetParent !== null || getComputedStyle(e).position === 'fixed', ui = document.getElementById('ui'), scr = document.querySelector('.screen');
   if (document.documentElement.scrollWidth > innerWidth) bad.push('page wider than screen'); if (scr && scr.scrollWidth > scr.clientWidth + 1) bad.push('screen scrolls sideways ' + scr.scrollWidth);

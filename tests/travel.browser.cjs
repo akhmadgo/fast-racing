@@ -1,5 +1,5 @@
 // Serves this folder plus three r180 and opens headless Chrome on the GPU. Used by travel.shots.cjs and travel.gpu.cjs.
-const http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), nm = path.join(root, '../test/node_modules'), { chromium } = require(path.join(nm, 'playwright-core'));
+const http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), nm = path.join(root, 'node_modules'), { chromium } = require(path.join(nm, 'playwright-core'));
 const T = { html: 'text/html', js: 'text/javascript' };
 module.exports = async (vp = { width: 1280, height: 760 }, dpr = 1, args = []) => { const s = http.createServer((q, r) => { const u = q.url.split('?')[0], f = u.startsWith('/three/') ? path.join(nm, 'three/build', path.basename(u)) : path.join(root, path.normalize(u)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': T[f.split('.').pop()] || 'application/octet-stream' }); r.end(fs.readFileSync(f)); });
   await new Promise(r => s.listen(0, '127.0.0.1', r)); const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', ...args] }), c = await b.newContext({ viewport: vp, deviceScaleFactor: dpr }), p = await c.newPage(), errors = [];

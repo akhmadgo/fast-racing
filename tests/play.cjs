@@ -1,6 +1,6 @@
 // Plays the real game in Chrome. node tests/play.cjs <outdir> [event ids...]: walks the menus, lets the autopilot drive, checks results.
-const { chromium } = require('../../test/node_modules/playwright-core'), http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
-const out = path.resolve(process.argv[2] || '../scratch-play'), ids = process.argv.slice(3), mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', jpg: 'image/jpeg' }; fs.mkdirSync(out, { recursive: true });
+const { chromium } = require('playwright-core'), http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
+const out = path.resolve(process.argv[2] || 'shots/play'), ids = process.argv.slice(3), mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', jpg: 'image/jpeg' }; fs.mkdirSync(out, { recursive: true });
 const s = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(q.url.split('?')[0] === '/' ? '/index.html' : q.url.split('?')[0])); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': mime[f.split('.').pop()] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(0, '127.0.0.1', async () => {
   const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--mute-audio'] });
   await Promise.all(ids.map(async id => { const p = await b.newPage({ viewport: { width: 1280, height: 760 } }), errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text().slice(0, 300)));

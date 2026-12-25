@@ -1,5 +1,5 @@
 // node tests/ui.audio.cjs   Measures level (RMS), peak and loudest pitch of the synthesized sound per world, vehicle and situation.
-const path = require('path'), { chromium } = require(path.join(__dirname, '../../test/node_modules/playwright-core'));
+const path = require('path'), { chromium } = require(path.join(__dirname, 'playwright-core'));
 (async () => {
   const b = await chromium.launch({ channel: 'chrome', headless: true }), p = await b.newPage(); let bad = 0; const errs = []; p.on('pageerror', e => errs.push(e.message)); await p.setContent('<button>go</button>'); await p.addScriptTag({ path: path.join(__dirname, '../js/audio.js') });
   await p.evaluate(() => { window.au = G.makeAudio(); au.set({ player: { kind: 'quad' } }); au.beep('go'); au.hit(1); window.before = au.ready; document.querySelector('button').onclick = () => { au.start(); const A = au._nodes(), n = window.an = A.c.createAnalyser(); n.fftSize = 32768; n.smoothingTimeConstant = 0; A.clip.connect(n); }; }); if (await p.evaluate(() => before)) { bad++; console.log('FAIL sound existed before a click'); } await p.click('button');

@@ -1,7 +1,7 @@
 // Race logic: courses, gates, timing, medals, NPC drivers and pilots, career save.
 // Pure: no THREE, no DOM. Every NPC only produces inputs for the same Vehicle physics the player uses.
 //
-// Beyond CONTRACT.md: def.unit is 'place' for races (medals 1, 2, 3), 's' for trials and deliveries, 'm' for jumps (more is better) and
+// def.unit is 'place' for races (medals 1, 2, 3), 's' for trials and deliveries, 'm' for jumps (more is better) and
 // landings (distance from the middle, less is better). G.formatValue(def, value) and G.medalText(def, medal) give ready text.
 // Event: laps, standings(), jump { now, best }, recover() (or input.recover for one step), auto(skill) = the driver behind autopilot().
 // Gate kinds: start, gate, finish, ramp, pad, pickup, drop. Drone race gates are rings: y is the centre, width the diameter.

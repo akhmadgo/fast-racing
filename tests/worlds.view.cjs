@@ -1,6 +1,6 @@
 // node tests/worlds.view.cjs [world,...] [outdir]  screenshots, frame time and triangle counts in headless Chrome
-const { chromium } = require('../../test/node_modules/playwright-core'), http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), out = process.argv[3] || path.join(root, '../scratch-worlds/shots'); fs.mkdirSync(out, { recursive: true });
-const TY = { html: 'text/html', js: 'text/javascript', png: 'image/png', jpg: 'image/jpeg' }, three = path.join(root, '../test/node_modules/three/build');
+const { chromium } = require('playwright-core'), http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), out = process.argv[3] || path.join(root, 'shots/worlds/shots'); fs.mkdirSync(out, { recursive: true });
+const TY = { html: 'text/html', js: 'text/javascript', png: 'image/png', jpg: 'image/jpeg' }, three = path.join(root, 'node_modules/three/build');
 const V = { mars: [[0, 0, 1.7, .6], [-300, 500, 1.7, 2.6], [200, 200, 20, -.8, -.15], [1300, 100, 2.5, -1.57]], moon: [[0, 0, 1.7, 1.2], [-380, 40, 1.7, 0], [250, 250, 20, 2.2, -.12], [1300, -200, 2.5, -1.2], [0, 0, 1.7, -4.187, .7]],
   earth: [[-250, 900, 1.7, .5], [560, -1000, 1.7, 2.6], [100, 500, 20, .8, -.12], [1300, -300, 2.5, -.9]], titan: [[0, 300, 1.7, 0], [-200, -300, 1.7, 1.2], [300, 500, 20, .7, -.12], [1300, 500, 2.5, -1.5]],
   proxima: [[0, 20, 1.7, 1.3], [-480, -400, 1.7, -.6], [300, 300, 20, -2.2, -.12], [-1300, 0, 2.5, .8]] };
