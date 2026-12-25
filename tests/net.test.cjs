@@ -1,0 +1,88 @@
+// Online racing without a network: three players on a pretend one with delay, jitter and loss. node tests/net.test.cjs
+const { worldData, env } = require('./race.lib.cjs'), fs = require('fs'), path = require('path');
+require('vm').runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js/net.js'), 'utf8'), { filename: 'js/net.js' });
+let fails = 0; const ok = (c, t) => { console.log((c ? 'ok   ' : 'FAIL ') + t); if (!c) fails++; };
+const N = G.Net, STEP = 1 / 120;
+
+// ---------- pretend network and clock ----------
+const fake = ({ delay = 150, jitter = 30, loss = 0.05, seed = 5 } = {}) => {
+  const rnd = G.rng(seed), q = []; let t = 0, n = 0;
+  const net = { get t() { return t; }, bytes: 0, delay, loss, jitter,
+    run(to) { for (;;) { let b = -1; for (let i = 0; i < q.length; i++) if (q[i].at <= to && (b < 0 || q[i].at < q[b].at || q[i].at === q[b].at && q[i].n < q[b].n)) b = i; if (b < 0) break; const e = q.splice(b, 1)[0]; t = Math.max(t, e.at); e.f(); } t = to; },
+    pair() {
+      const mk = () => ({ onmsg() {}, onfast() {}, onclose() {}, dead: false, last: 0 }), a = mk(), b = mk();
+      for (const [x, y] of [[a, b], [b, a]]) {
+        x.send = m => { if (x.dead) return; let d = net.delay + rnd() * net.jitter; while (rnd() < net.loss) d += net.delay * 2 + 50; x.last = Math.max(x.last + .01, t + d); q.push({ at: x.last, n: n++, f: () => !y.dead && y.onmsg(m) }); };      // reliable: a lost packet comes late, in order
+        x.fast = m => { net.bytes += m.byteLength; if (x.dead || rnd() < net.loss) return; q.push({ at: t + net.delay + rnd() * net.jitter, n: n++, f: () => !y.dead && y.onfast(m) }); };
+        x.close = () => { if (x.dead) return; x.dead = true; q.push({ at: Math.max(x.last + .01, t + net.delay), n: n++, f: () => { if (!y.dead) { y.dead = true; y.onclose(); } } }); x.onclose(); }; x.cut = () => { x.dead = y.dead = true; };
+      }
+      return [a, b];
+    } };
+  return net;
+};
+// A computer: its own clock, its own session, its own copy of the race.
+function player(net, name, clock, host) {
+  const p = { name, log: [], ev: null, sim: -3, skill: .8, end: null }, now = () => net.t + clock, on = (k, d) => { p.log.push([k, d]); if (k === 'load') p.wait = d; if (k === 'end') p.end = d.why; };
+  if (host) { const [a, b] = net.pair(); p.link = b; host.s.accept(a); p.s = G.makeGuest({ link: b, me: { name, color: N.COLORS[0] }, now, on }); } else p.s = G.makeHost({ me: { name, color: N.COLORS[0] }, now, random: G.rng(3), on });
+  p.start = async () => { const r = p.r = p.wait; p.wait = null; const data = await worldData(r.def.world); p.sim = -3; p.ev = G.makeEvent(r.def, { data, env: env(r.def.world), seed: r.seed, players: r.players(), remote: r.place }); r.bind(p.ev); p.s.loaded(); };
+  p.frame = () => { p.s.tick(); if (!p.ev || p.r !== p.s.race) return; const to = p.r.time(); if (to == null) return; while (p.sim + STEP <= to) { p.sim += STEP; p.r.t = p.sim; p.ev.step(STEP, p.input ? p.input(p) : p.ev.autopilot(p.skill)); p.r.after(p.sim); } };
+  return p;
+}
+const spin = (net, L, ms, each) => { const end = net.t + ms; while (net.t < end) { net.run(net.t + 1000 / 60); for (const p of L) p.frame(); each?.(); } };
+const starts = async L => { for (const p of L) if (p.wait) await p.start(); };
+const car = (p, id) => p.ev.units.find(u => u.id === id).vehicle;
+const table = p => JSON.stringify((p.s.race.table || []).map(r => [r.id, r.st, r.ms]));
+
+(async () => {
+  // ----- names, codes, packets -----
+  ok(N.cleanName('  <b>Ann\u202e\u0000\n  Lee</b> and more ') === '<b>Ann Lee</b> a', 'names: 16 characters, no control or direction characters'); ok(N.cleanName({}) === '' && N.cleanName('😀'.repeat(30)).length <= 16, 'names: wrong types and emoji are safe');
+  const c = N.makeCode(); ok(/^[A-Z2-9]{12}$/.test(c) && N.readCode('#room=' + c) === c && N.readCode('#room=../x') === null, 'room code round trip');
+  const s = { id: 3, t: 12.345, p: [100.5, -2000.25, -900.75], q: [0, .6, 0, .8], v: [20, -1, 3], o: [0, 1, 0], steer: -.4, gas: 1, brake: 0, lx: .2, lz: 0, comp: [.1, .2, .3, .4], om: [50, 51, 52, 53], flags: 3, touch: 15, slip: .2, damage: .1, energy: .9, health: [1, 1, 1, .5, 1, 1, 1], gear: 7, revs: .8, passed: 260, tele: 2 };
+  const b = N.encode(4, [s]), d = N.decode(b); ok(d && d.cars[0].passed === 260 && Math.abs(d.cars[0].p[0] - 100.5) < 1e-3 && d.cars[0].gear === 7 && Math.abs(d.cars[0].om[3] - 53) < .02 && d.race === 4 && b.byteLength === 3 + N.SIZE, 'car state round trip');
+  const evil = (f) => { const x = b.slice(0); f(new DataView(x)); return N.decode(x); }; ok(evil(v => v.setFloat32(8, NaN, true)) === null && evil(v => v.setFloat32(8, 1e9, true)) === null && evil(v => v.setUint8(2, 9)) === null && N.decode(b.slice(0, 40)) === null && N.decode('x') === null, 'broken car states are refused');
+  const rnd = G.rng(9); let thrown = 0; for (let i = 0; i < 3000; i++) { const x = new Uint8Array(3 + N.SIZE * (i % 3)); for (let j = 0; j < x.length; j++) x[j] = rnd() * 256; x[0] = 0x50; x[2] = i % 3; try { N.decode(x.buffer); } catch { thrown++; } } ok(!thrown, 'random bytes never throw');
+
+  // ----- a room, and people who do not play fair -----
+  const net = fake(), H = player(net, 'Ann', 5000), A = player(net, 'Ann', 912345, H); spin(net, [H, A], 1500); const B = player(net, 'Bo', 33, H), all = [H, A, B]; spin(net, all, 4000);
+  const names = H.s.room.players.map(p => p.name).join(); ok(names === 'Ann,Ann 2,Bo' && A.s.id === 2 && B.s.id === 3 && new Set(A.s.room.players.map(p => p.color)).size === 3, 'joined, with different names and colours: ' + names);
+  const off = p => Math.abs(p.s.clock() - H.s.clock()); ok(off(A) < 35 && off(B) < 35, `clocks agree within ${Math.max(off(A), off(B)).toFixed(0)} ms`);
+  for (const m of ['{', '[]', '{"k":"set","ready":1,"color":"red"}', '{"k":"setup","bots":5}', '{"k":"__proto__"}', '{"k":"constructor"}', '{"k":"load","race":1}', '{"k":"finish","race":1,"ms":5}', '{"k":"ping","a":"x"}', 'x'.repeat(9000)]) B.link.send(m);
+  B.s.setMe({ name: '<img src=x onerror=alert(1)>' }); spin(net, all, 1500); ok(H.s.room.bots === 2 && !H.s.room.players[2].ready && H.s.room.players[2].name.length <= 16 && H.s.room.phase === 'lobby', 'nonsense from a guest changes nothing');
+  { const [a, g] = net.pair(); let said = ''; g.onmsg = m => said += m; H.s.accept(a); g.send('{"k":"hello","v":99}'); spin(net, all, 2500); ok(/deny.*version/.test(said) && H.s.room.players.length === 3, 'another game version is refused'); }
+  { const [a, g] = net.pair(); let shut = 0; g.onclose = () => shut = net.t; H.s.accept(a); g.send('{"k":"hello","v":1,"name":"Flood"}'); spin(net, all, 600); for (let i = 0; i < 20; i++) { for (let j = 0; j < 40; j++) g.send('{"k":"set","name":"' + j + '"}'); spin(net, all, 100); } spin(net, all, 1500); ok(shut > 0 && H.s.room.players.length === 3, 'a flood of messages ends that connection'); }
+
+  // ----- a whole race -----
+  H.s.setup({ event: 'earth-buggy', bots: 2 }); A.s.setMe({ ready: true }); spin(net, all, 1000); ok(H.s.waitingFor().length === 1 && H.s.canStart(), 'the host sees who is not ready'); B.s.setMe({ ready: true }); spin(net, all, 1000);
+  ok(H.s.start(), 'host starts'); spin(net, all, 1200); await starts(all); ok(all.every(p => p.ev && p.ev.units.length === 5), 'five cars on every computer'); H.skill = .9; A.skill = .8; B.skill = .7;
+  ok(all.every(p => p.ev.units.every((u, i) => Math.hypot(u.vehicle.x - H.ev.units[i].vehicle.x, u.vehicle.z - H.ev.units[i].vehicle.z) < 1e-9)), 'same starting grid everywhere');
+  spin(net, all, 2500); const at = all.map(p => p.r.at); ok(at.every(v => v === at[0]) && at[0] != null, 'one start time');
+  let skew = 0, jump = 0; const before = new Map(), errs = [];
+  const measure = () => { const t = all.map(p => p.sim); if (t[0] < 1 || all.some(p => p.ev.state === 'done')) return; skew = Math.max(skew, Math.max(...t) - Math.min(...t));
+    for (const p of all) for (const q of all) if (p !== q) { const real = car(q, q.s.id), seen = car(p, q.s.id), dt = p.sim - q.sim; if (real.state === 'crashed') continue; errs.push([Math.hypot(real.x + real.vx * dt - seen.x, real.z + real.vz * dt - seen.z), Math.abs(real.y + real.vy * dt - seen.y), real.speed]);
+      const k = p.s.id + ' ' + q.s.id, z = before.get(k); if (z) jump = Math.max(jump, Math.hypot(seen.x - z[0], seen.z - z[1]) / Math.max(1 / 120, p.sim - z[2]) - seen.speed); before.set(k, [seen.x, seen.z, p.sim]); } };
+  spin(net, all, 20000, measure);
+  const L = player(net, 'Late', 77, H), live = [H, A, B, L]; spin(net, live, 3000, measure); ok(L.s.room?.phase === 'race' && !L.ev && L.s.room.players.length === 4 && L.s.room.players.filter(p => p.racing).length === 3, 'a late friend waits in the lobby');
+  let guard = 0; while (!H.s.race.final && guard++ < 400) spin(net, live, 1000, guard < 60 ? measure : null); spin(net, live, 2000);
+  const sorted = i => errs.map(e => e[i]).sort((a, b) => a - b), pc = (l, f) => l[Math.floor(l.length * f)], e1 = sorted(0), hs = sorted(1);
+  console.log(`     position error between computers, ${e1.length} samples at 150 ms + jitter + 5% loss: median ${pc(e1, .5).toFixed(2)} m, 95% ${pc(e1, .95).toFixed(2)} m, 99% ${pc(e1, .99).toFixed(2)} m, height 95% ${pc(hs, .95).toFixed(2)} m, mean speed ${(errs.reduce((n, e) => n + e[2], 0) / errs.length).toFixed(1)} m/s`);
+  ok(pc(e1, .5) < 0.6 && pc(e1, .95) < 2.5, 'cars are where they should be'); ok(jump < 12, 'no visible jumps'); ok(skew < 0.06, `race clocks within ${(skew * 1000).toFixed(0)} ms`);
+  console.log(`     fastest correction ${jump.toFixed(0)} m/s above the car's own speed; sent ${(net.bytes / 1024 / (net.t / 1000)).toFixed(0)} KB/s in all`);
+  const T = H.s.race.table; ok(H.s.race.final && table(H) === table(A) && table(H) === table(B), 'same results on all three: ' + table(H)); ok(T.filter(r => r.id < 100).every(r => r.st === 'done') && T.every((r, i) => !i || T[i - 1].ms <= r.ms), 'ordered by finish time');
+  ok(all.every(p => Math.abs(p.ev.units.find(u => u.id === p.s.id).time * 1000 - T.find(r => r.id === p.s.id).ms) < 1.1), 'the host kept every player\'s own time'); ok(all.every(p => p.s.race.rows().find(r => r.me).place === p.ev.place), 'the place on screen is the place in the results');
+
+  // ----- again, now with the late friend; one cheats, one drops out, then the host leaves -----
+  const no = H.s.race.no; for (const p of [A, B, L]) p.s.setMe({ ready: true }); spin(net, live, 1000); H.s.setup({ event: 'mars-climb', bots: 1 }); ok(H.s.start(), 'race again'); spin(net, live, 1200); await starts(live); ok(live.every(p => p.ev?.units.length === 5 && p.s.race.no === no + 1), 'the late friend is in the next race'); spin(net, live, 12000);
+  const x0 = car(H, A.s.id).x, forged = N.encode(H.s.race.no, [{ ...N.readCar(L.ev.units.find(u => u.player), L.sim, false), id: A.s.id, p: [0, 0, 0] }]); for (let i = 0; i < 5; i++) L.link.fast(forged); spin(net, live, 1000); ok(Math.abs(car(H, A.s.id).x - x0) < 60, 'a guest cannot move another guest\'s car');
+  L.link.send(JSON.stringify({ k: 'finish', race: H.s.race.no, ms: 4000, best: null })); spin(net, live, 1500); ok(H.s.race.table.find(r => r.id === L.s.id).st === 'dnf', 'an impossible finish time does not count');
+  B.link.cut(); const left = live.filter(p => p !== B), ghost = A.ev.units.find(u => u.id === B.s.id); spin(net, left, 5000); ok(ghost.away && !ghost.gone, 'a silent car stops being solid'); spin(net, left, 13000); ok(ghost.gone && H.s.race.table.find(r => r.id === B.s.id).st === 'left' && A.log.some(l => l[0] === 'left'), 'a player who drops out is taken off the track'); ok(!A.end && A.ev.state !== 'countdown', 'the others keep racing');
+  H.s.setAway(true); H.input = () => ({ gas: 0, brake: .3 }); spin(net, left, 1500); ok(A.ev.units.find(u => u.id === 1).away, 'the host\'s car shows as away');
+  H.s.leave(); await new Promise(r => setTimeout(r, 300)); spin(net, left, 1500); ok(A.end === 'host' && L.end === 'host', 'everybody hears that the host left');
+
+  // ----- not enough people, too many people -----
+  { const n2 = fake({ delay: 20, jitter: 2, loss: 0 }), h = player(n2, 'Host', 0), g = []; ok(!h.s.start(), 'nobody races alone online'); for (let i = 0; i < 6; i++) { g.push(player(n2, 'P' + i, i * 1000, h)); spin(n2, [h, ...g], 400); } spin(n2, [h, ...g], 1500); ok(h.s.room.players.length === 6 && g[5].end === 'full', 'six people fit, the seventh is told the room is full');
+    const six = [h, ...g.slice(0, 5)]; for (const p of g) if (!p.end) p.s.setMe({ ready: true }); h.s.setup({ event: 'earth-dunes', laps: 9, bots: 5 }); spin(n2, six, 500); ok(h.s.room.laps === 5, 'laps stay in range'); h.s.start(); ok(h.s.race.grid.length === 8, 'eight cars at most'); spin(n2, six, 300); for (const p of six) if (p !== g[4] && p.wait) await p.start(); spin(n2, six, 63000);
+    ok(h.s.room.phase === 'race' && g[4].log.some(l => l[0] === 'sitout') && h.s.race.table.find(r => r.id === g[4].s.id).st === 'left', 'somebody who cannot load the world does not block the others'); }
+  // ----- single player is untouched -----
+  { const def = G.EVENTS.find(e => e.id === 'earth-buggy'), data = await worldData('earth'), mk = () => G.makeEvent(def, { data, env: env('earth'), seed: 1 }), go = () => { const ev = mk(); for (let i = 0; i < 1200; i++) ev.step(STEP, ev.autopilot(.9)); return ev.units.map(u => u.vehicle.x).join(); }; ok(go() === go() && !mk().units.some(u => u.vehicle.remote), 'single-player events have no remote cars'); }
+  console.log(fails ? `${fails} FAILED` : 'All net tests passed'); process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

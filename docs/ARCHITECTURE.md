@@ -26,6 +26,7 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | `models.js`, `fx.js` | Vehicle models. Dust, bursts and tyre tracks |
 | `walker.js` | Walking physics, crowds, astronaut and people |
 | `events.js`, `race.js` | The list of races. Timing, medals, rivals and saved career |
+| `net.js` | Racing friends online. See [ONLINE.md](ONLINE.md) |
 | `course.js` | Draws gates, rings and landing pads |
 | `missions.js`, `story.js` | Mission scripts and the engine that runs them, the tour and story progress |
 | `sites.js`, `robots.js` | Buildings, their facts and action spots. Helper robots |
@@ -61,6 +62,7 @@ Kept in the browser's `localStorage` under `planetgame.v1` (races), `planetgame.
 | Command | What it covers |
 |---|---|
 | `npm test` | Game logic in Node: worlds, vehicles, walking, races, places, mines, ships, travel, story, crashes |
+| `node tests/net.browser.cjs shots/net` | Three browsers race each other through the real connection service |
 | `npm run verify` | Independent physics checks. It reads files from the last commit |
 | `node tests/hands.cjs` | Real key presses and touch in Chrome |
 | `node tests/missions.cjs shots/m e1 m1` | Plays missions in Chrome, jumping between markers |

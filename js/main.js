@@ -63,18 +63,18 @@ function showFilm(dt) {
   const c = f.caption, text = typeof c === 'string' ? c : c?.text || '', part = Math.min(1, (f.t ?? f.time ?? 0) / (f.duration || 34)); if (text !== q.cap || (q.n = (q.n || 0) + 1) % 15 === 0) { q.cap = text; screen('travel', { title: q.title, caption: text, fiction: !!c?.fiction, progress: part }); }
   if (f.done) { film = null; f.dispose(); q.then(); }
 }
-async function start(def, vehicle) {
+async function start(def, vehicle, race) {                    // race: an online race from js/net.js
   const me = ++token; drop();
   try {
     await lib; if (me !== token) return;
     if (!await enter(def.world, me, p => me === token && ui.show('loading', { def, vehicle, progress: p * .85 }))) return;
     ui.show('loading', { def, vehicle, progress: .88 }); await new Promise(r => setTimeout(r, 30));
-    const d = { ...def, vehicle: vehicle || def.vehicle }, W = world.cfg, ev = G.makeEvent(d, { data: world, env: { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, seed: 7, playerColor: '#e6542c' });
+    const d = { ...def, vehicle: vehicle || def.vehicle }, W = world.cfg, ev = G.makeEvent(d, { data: world, env: { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, seed: race?.seed ?? 7, playerColor: '#e6542c', players: race?.players(), remote: race?.place });
     const cast = ev.units.map(u => { const model = G.makeModel(d.vehicle, { color: u.color, rider: true, world: def.world }); world.scene.add(model.root); model.root.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); return { u, v: u.vehicle, model, down: false }; });
-    const r = { def, ev, cast, me: cast.find(c => c.u.player), fx: G.makeFx(world.scene, world), view: G.makeCourseView(world.scene, world, ev), shown: false, after: 0, over: null, ground: 0 };
+    const r = { def, ev, cast, me: cast.find(c => c.u.player), fx: G.makeFx(world.scene, world), view: G.makeCourseView(world.scene, world, ev), shown: false, after: 0, over: null, ground: 0, net: race || null, sim: -3 };
     pad.setWorld(world); run = r; cams.reset(0); begin(); frame(0, true); R.compile(world.scene, cam); if (d.vehicle === 'drone') pad.compile(); frame(0, true); frame(0, true);
-    await new Promise(q => setTimeout(q, 60)); if (me !== token) return; ui.show('play', { def, vehicle: d.vehicle }); pad.layout(ui.bottom); acc = 0; last = performance.now();
-  } catch (e) { fail(e); if (me === token) { drop(); ui.show('events', { world: def.world }); ui.toast('This world did not load. Check the connection and try again.', 6000); } }
+    await new Promise(q => setTimeout(q, 60)); if (me !== token) return; if (race) { race.bind(ev); net.loaded(); if (race.at == null) { ui.show('loading', { def, progress: .98, step: 'Waiting for the others to load' }); await new Promise(q => { net.onGo = q; }); if (me !== token) return; } audio.pause(false); } ui.show('play', { def, vehicle: d.vehicle }); pad.layout(ui.bottom); acc = 0; last = performance.now();
+  } catch (e) { fail(e); if (me === token && race) { const code = room; closeNet(); drop(); ui.show('neterr', { why: 'world', code }); } else if (me === token) { drop(); ui.show('events', { world: def.world }); ui.toast('This world did not load. Check the connection and try again.', 6000); } }
 }
 function begin() { const r = run; r.shown = false; r.after = 0; r.over = null; acc = 0; r.fx.clear(); world.clearDents(); r.cast.forEach(c => { c.down = false; c.was = null; c.model.reset(); }); cams.reset(cams.state.view); }
 
@@ -83,6 +83,9 @@ function physics(dt) {
   const r = run, ev = r.ev, kind = r.me.v.kind; let inp = G.readInput(kind); if (ev.state === 'done') inp = null; t.input = inp;
   acc += Math.min(dt, .1) * t.speed;                             // time is never rounded; drawing blends the last two steps instead
   let n = 0, was = r.me.v.impact || 0; while (acc >= STEP - 1e-9 && n < 12 * t.speed) { acc -= STEP; n++; for (const c of r.cast) keep(c); ev.step(STEP, t.auto ? ev.autopilot(t.auto) : cams.steer(r.me.v, inp)); if (inp?.recover) inp = { ...inp, recover: false }; }
+  knocks(r, was);
+}
+function knocks(r, was) {                                      // sounds, shakes and broken cars after the steps of one frame
   for (const c of r.cast) { const v = c.v;
     if (v.state === 'crashed' && !c.down) { c.down = true; c.model.smash(v, world.scene); r.fx.burst(v.x, v.y, v.z, v); if (v.kind === 'drone' && v.hit?.wide) world.dig(v.x, v.z, v.hit.wide, v.hit.depth); if (c === r.me) { audio.hit(1); cams.bump(.2); } }
     else if (v.state !== 'crashed') c.down = false; }
@@ -112,9 +115,62 @@ function finish() {
   const r = run, res = r.ev.result; if (r.shown || !res || (r.after += 1 / 60) < 1.6) return; r.shown = true; const c = G.Career.record(r.def.id, res); if (res.medal) audio.beep(res.medal); r.over = c;
   ui.show('results', { def: r.def, result: res, newBest: c.newBest, unlocked: c.unlocked, next: G.Career.next()?.id });
 }
+// ---------- racing friends (js/net.js) ----------
+// The host's clock drives the race: every computer takes the physics steps that are due by that clock, also behind a menu or in a hidden tab.
+let net = null, room = null, line = null, stopTick = null, invite = '', joinT = 0;
+const idle = v => ({ gas: 0, brake: v.vf > 2 ? .5 : 0, steer: 0, handbrake: v.speed < 2, lean: 0 });
+function netSteps(to, inp) {
+  const r = run, ev = r.ev; let n = 0; if (to - r.sim > 1.5) { ev.skip(to - r.sim - .05); r.sim = to - .05; }                       // this computer slept: rejoin the present
+  while (r.sim + STEP <= to + 1e-9 && n++ < 200) { r.sim += STEP; r.net.t = r.sim; for (const c of r.cast) keep(c); ev.step(STEP, t.auto ? ev.autopilot(t.auto) : inp ? cams.steer(r.me.v, inp) : idle(r.me.v)); if (inp?.recover) inp = { ...inp, recover: false }; r.net.after(r.sim); }
+  acc = Math.max(0, to - r.sim);
+}
+function netFrame(now, dt) {
+  const r = run, to = r.net.time(now); if (to == null || !['hud', 'pause', 'keys', 'settings', 'netresults'].includes(ui.screen)) return; t.frames.push(dt * 1000); if (t.frames.length > 1200) t.frames.shift();
+  const was = r.me.v.impact || 0, inp = ui.playing && !r.ev.result ? G.readInput(r.me.v.kind) : null; t.input = inp; net.setAway(!ui.playing && !r.ev.result); netSteps(Math.max(to, r.sim), inp); knocks(r, was);
+  for (const c of r.cast) c.model.root.visible = !c.u.gone; blended(() => { frame(dt); nameTags(); }); if (ui.playing) { const e = cam.matrixWorld.elements; ui.hud({ event: r.ev, height: r.ground, camYaw: Math.atan2(e[8], e[10]), input: inp }); }
+  audio.set({ vehicles: r.cast.filter(c => !c.u.gone).map(c => c.v), player: r.me.v, camera: cam, world, event: r.ev });
+  const left = r.net.left(); if (left !== null && left < 30 && !r.warned && !r.ev.result) { r.warned = true; ui.toast('The race ends in 30 seconds.', 5000); }
+  if (r.ev.result && !r.shown && (r.after += dt) > 1.6 && ui.playing || r.net.final && !r.shown) { r.shown = true; ui.show('netresults', netView()); }
+}
+const tagV = { v: null };
+function nameTags() {
+  const l = [], v = tagV.v ||= new G.THREE.Vector3(), e = cam.position; if (ui.playing) for (const c of run.cast) { const u = c.u, q = c.v; if (!u.remote || u.gone || u.driver) continue; const y = q.y + (q.kind === 'quad' ? 2 : 2.1), d = Math.hypot(q.x - e.x, y - e.y, q.z - e.z); if (d > 350) continue; v.set(q.x, y, q.z).project(cam); if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
+    let hid = false; for (let i = 1; i < 10 && !hid; i++) { const k = i / 10; hid = world.ground(e.x + (q.x - e.x) * k, e.z + (q.z - e.z) * k) > e.y + (y - e.y) * k; } if (hid) continue;
+    l.push({ id: u.id, name: u.name + (u.away && !u.finished ? ', away' : ''), color: u.color, x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, k: Math.max(0, 1 - d / 120), a: d < 5 ? .35 : 1 }); } ui.tags(l);
+}
+const netView = () => { const R = net.room, race = net.race; return { role: net.role, id: net.id, me: { name: S.name || R.players.find(p => p.id === net.id)?.name || '' }, room: R, link: invite, note: !S.netNote, waiting: R.players.filter(p => !p.host && !p.ready).map(p => p.name), canStart: net.role === 'host' && net.canStart(), rows: race?.rows() || [], laps: race?.def.laps || 1, final: !!race?.final }; };
+const again = () => { if (net?.room && (ui.screen === 'lobby' || ui.screen === 'netresults')) ui.show(ui.screen, netView()); };
+function netEvent(k, d) {
+  if (k === 'room') { if (ui.screen === 'netwait') ui.show('lobby', netView()); else again(); }
+  else if (k === 'load') { ui.tags([]); start({ ...d.def, online: true }, d.def.vehicle, d); }
+  else if (k === 'go') net.onGo?.();
+  else if (k === 'table') { if (run?.net === d) for (const r of d.table) if (r.st === 'done' && r.id < 100 && r.id !== net.id && !(d.said ||= new Set()).has(r.id)) { d.said.add(r.id); if (ui.playing) ui.toast(`${d.grid.find(g => g.id === r.id).name} finished.`); } again(); }
+  else if (k === 'left' || k === 'joined') { if (net && ui.screen !== 'lobby') ui.toast(`${d.name} ${k === 'left' ? 'left' : 'joined the room'}.`); }
+  else if (k === 'sitout') { token++; drop(); ui.tags([]); ui.show('lobby', netView()); ui.toast('The race started before this computer was ready. You join the next one.', 6000); }
+  else if (k === 'end') { const code = room; closeNet(); token++; drop(); ui.tags([]); ui.show('neterr', { why: d.why, code }); }
+}
+function closeNet() { joinT++; const n = net; net = null; room = null; invite = ''; try { n?.leave(); } catch {} line?.close(); line = null; stopTick?.(); stopTick = null; ui.tags([]); if (G.Net.readCode(location.hash)) try { history.replaceState(null, '', location.pathname + location.search); } catch {} }
+function netTick() { if (!net) return; net.tick(); if (!net || !run?.net) return; if (document.hidden || performance.now() - last > 400) { const to = run.net.time(); if (to != null && !run.net.quit) { net.setAway(true); netSteps(Math.max(to, run.sim), null); } } }
+const me0 = () => ({ name: S.name || 'Driver', color: S.color });
+async function hostRoom() {
+  token++; drop(); closeNet(); const me = joinT; net = G.makeHost({ me: me0(), now: () => performance.now(), on: netEvent }); stopTick = G.Net.ticker(netTick); ui.show('lobby', netView());
+  try { const l = await G.Net.peerHost({ onlink: k => net && me === joinT ? net.accept(k) : k.close() }); if (me !== joinT) return l.close(); line = l; invite = G.Net.invite(l.code); again(); }
+  catch (e) { if (me !== joinT) return; if (!e.why) fail(e); closeNet(); ui.show('neterr', { why: e.why || 'service' }); }
+}
+async function joinRoom(code) {
+  token++; drop(); closeNet(); const me = joinT; room = code; ui.show('netwait', { note: !S.netNote }); t.joinAt = performance.now();
+  try { const k = await G.Net.peerJoin(code); if (me !== joinT) return k.close(); net = G.makeGuest({ link: k, me: me0(), now: () => performance.now(), on: netEvent }); stopTick = G.Net.ticker(netTick); }
+  catch (e) { if (me !== joinT) return; if (!e.why) fail(e); closeNet(); ui.show('neterr', { why: e.why || 'service', code, link: G.Net.PUBLIC + '#room=' + code }); room = code; }
+}
+ui.on('netHost', hostRoom); ui.on('netRetry', () => room && joinRoom(room)); ui.on('netLeave', () => { token++; closeNet(); drop(); audio.pause(true); }); ui.on('netMe', m => { net?.setMe(m); again(); }); ui.on('netSetup', m => net?.setup?.(m)); ui.on('netStart', () => net?.start?.()); ui.on('netEnd', () => net?.endRace?.());
+ui.on('netLobby', () => { if (!net?.room) return; token++; if (run?.net) run.net.quit = true; drop(); audio.pause(true); ui.tags([]); ui.show('lobby', netView()); }); ui.on('netNote', () => { S.netNote = true; try { localStorage.setItem('planetgame.settings', JSON.stringify(S)); } catch {} again(); });
+addEventListener('pagehide', () => { try { net?.leave(); } catch {} }); addEventListener('hashchange', () => { const c = G.Net.readCode(location.hash); if (c && c !== room) joinRoom(c); });
+Object.defineProperty(t, 'net', { get: () => net }); Object.defineProperty(t, 'invite', { get: () => invite });
+
 function loop(now) {
   requestAnimationFrame(loop); const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; if (broken > 5 || !run && !film) return;
   try {
+    if (run?.net) { if (!document.hidden) netFrame(now, dt); broken = 0; return; }
     if (film) { if (film.f && !document.hidden) showFilm(dt); return; }
     if (run.ex) { if (document.hidden || !ui.playing && ui.screen !== 'missionEnd') return; t.frames.push(dt * 1000); if (t.frames.length > 1200) t.frames.shift(); exPhysics(dt); if (!run || film) return; const ex = run.ex; blended(() => exFrame(dt));
       if (ui.playing) { const e = cam.matrixWorld.elements; ui.hud({ ...ex.hud(), height: run.ground, camYaw: Math.atan2(e[8], e[10]), input: t.input, stickPositions: ex.mode === 'fly' && view() < 2 ? pad.stickPositions() : null }); }
@@ -139,5 +195,5 @@ const wake = () => { audio.start(); audio.volume(S.volume); audio.mute(S.muted);
 document.addEventListener('visibilitychange', () => audio.pause(document.hidden || !ui.playing));
 let drag = null; const cv = $('view'); cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; try { cv.setPointerCapture(e.pointerId); } catch {} }); cv.addEventListener('pointermove', e => { if (drag && run?.ex?.mode === 'walk') { drag2 = [(drag2?.[0] || 0) + e.clientX - drag[0], (drag2?.[1] || 0) + e.clientY - drag[1]]; drag = [e.clientX, e.clientY]; } else if (drag && run) { cams.look(e.clientX - drag[0], e.clientY - drag[1]); drag = [e.clientX, e.clientY]; } }); cv.addEventListener('pointerup', () => drag = null); cv.addEventListener('pointercancel', () => drag = null);
 cv.addEventListener('wheel', e => { if (cams) cams.state.zoom = Math.min(2.5, Math.max(.6, cams.state.zoom * Math.exp(e.deltaY * .001))); }, { passive: true });
-ui.show('title'); requestAnimationFrame(loop);
+ui.show('title'); { const c = G.Net.readCode(location.hash); if (c) joinRoom(c); } requestAnimationFrame(loop);
 })();

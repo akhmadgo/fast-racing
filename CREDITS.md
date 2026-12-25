@@ -22,6 +22,7 @@ If you own any of this material and something here is wrong, please open an issu
 ## Loaded from a CDN
 
 - [three.js](https://threejs.org) 0.180, MIT.
+- [PeerJS](https://peerjs.com) 1.5.5, MIT. Loaded only when you race friends.
 - [Barlow](https://fontsource.org/fonts/barlow) font, SIL Open Font License.
 
 Sources for the facts and numbers are listed in the game under **Real numbers**.

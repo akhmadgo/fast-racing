@@ -7,6 +7,10 @@
 // Gate kinds: start, gate, finish, ramp, pad, pickup, drop. Drone race gates are rings: y is the centre, width the diameter.
 // result.table rows: { place, name, color, player, time, projected, bestLap }. projected = still driving, time estimated from its own pace.
 // Keep calling step() after state 'done': rivals finish and the player's vehicle rolls to a stop.
+//
+// Online races (js/net.js): opts.players = grid order [{ id, name, color, control: 'me' | 'remote' | 'ai', skill, driver }] replaces the usual cast.
+// A 'remote' unit is never stepped here: opts.remote(unit, dt) places it. ev.drop(id) takes a unit out, ev.skip(s) moves the clock on without driving,
+// unit.gone = left the race, unit.away = nobody at the wheel or no news: it is drawn but not solid.
 {
 globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot;
@@ -373,18 +377,29 @@ G.makeEvent = (def, opts = {}) => {
   const slot = Math.min(def.grid ?? 2, cast.length);                // player's place on the starting grid, 0 = front
   const mkUnit = (o, q) => { const vehicle = G.makeVehicle(def.vehicle, { data, env, seed: seed * 31 + q * 7 + 1 }); return { ...o, vehicle, grid: q }; };
   const order = cast.slice(); order.splice(slot, 0, null);
-  ev.units = order.map((o, q) => mkUnit(o || { name: 'You', color: opts.playerColor || '#ffffff', player: true }, q));
+  const online = !!opts.players;
+  ev.units = online ? opts.players.map((o, q) => mkUnit({ ...(G.DRIVERS[o.driver] || {}), ...o, skill: o.skill ?? 0.5, player: o.control === 'me', remote: o.control === 'remote' }, q))
+    : order.map((o, q) => mkUnit(o || { name: 'You', color: opts.playerColor || '#ffffff', player: true }, q));
   const me = ev.units.find(u => u.player); ev.player = me.vehicle; ev.rivals = ev.units.filter(u => !u.player);
   const all = ev.units.map(u => u.vehicle);
+  if (online) for (const u of ev.units) if (u.remote) u.vehicle.remote = true;
+  const KEPT = ['cx', 'cy', 'cz', 'vx', 'vy', 'vz', 'ox', 'oy', 'oz', 'state', 'why', 'hit', 'damage', 'impact', 'impacts', 'health'], kept = new Map();
+  // Remote vehicles push the local ones and are never moved or damaged here: their own computer does that.
+  function collideOnline(dt) {
+    const near = ev.units.filter(u => !u.gone && !u.away).map(u => u.vehicle); if (near.length < 2 || !G.collide) return;
+    for (const v of near) if (v.remote) { const k = kept.get(v) || {}; for (const n of KEPT) k[n] = v[n]; if (v.health) k.health = { ...v.health, susp: [...(v.health.susp || [])] }; kept.set(v, k); }
+    G.collide(near, dt); for (const v of near) if (v.remote) { const k = kept.get(v); for (const n of KEPT) if (k[n] !== undefined) v[n] = k[n]; v.pose?.(); }
+  }
 
   function gridSpot(q) {
     if (!c) { const p = def.points ? def.points[0] : def.start || [0, 0], e = def.points && def.points[1]; return [p[0], p[1], e ? Math.atan2(-(e[0] - p[0]), -(e[1] - p[1])) : def.yaw || 0]; }
     const row = drone ? 5 : def.vehicle === 'buggy' ? 7.5 : 5.5, solo = ev.units.length === 1, back = solo ? 6 : 4 + q * row * 0.62;
+    const over = online && !c.closed ? Math.max(0, back - ev.gates[0].i * c.ds) : 0;     // a long grid starts before the first point of an open course
     const i = c.ix(ev.gates[0].i - Math.round(back / c.ds)), base = solo ? 0 : (q % 2 ? 1 : -1) * (drone ? 2.8 : 2.4);
     let best = [1e9, 0]; for (let e = 0; e < 20; e++) { const o = base + (e % 2 ? 1 : -1) * Math.ceil(e / 2) * 0.4, [x, z] = c.at(i, o); let k = Math.abs(o - base); const w = drone ? 1.2 : LIMITS[def.vehicle].r + 0.5, f = [c.nz[i], -c.nx[i]];
       for (const r of data.rocks(x + f[0] * 7, z + f[1] * 7, 12) || []) { const dx = r.x - x, dz = r.z - z, a = dx * f[0] + dz * f[1], b = Math.abs(dx * c.nx[i] + dz * c.nz[i]); if ((r.h ?? 1) > 0.1 && a > -3 && a < 18 && b < r.r + w) k += 20 - Math.max(0, a); }   // free lane ahead
       if (k < best[0]) best = [k, o]; }
-    const [x, z] = c.at(i, best[1]); return [x, z, c.yawC[i]];
+    const [x, z] = c.at(i, best[1]); return [x - c.nz[i] * over, z + c.nx[i] * over, c.yawC[i]];
   }
   let note = '', noteT = 0, wrongT = 0, offT = 0, finishers = 0, jumpFrom = null, jumpOk = null, landed = null, wasAir = false, told = 0;
   const say = (t, s = 2.5) => { note = t; noteT = s; };
@@ -396,7 +411,7 @@ G.makeEvent = (def, opts = {}) => {
       const [x, z, yaw] = gridSpot(q); u.vehicle.reset(x, z, yaw);
       Object.assign(u, { passed: 0, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: q + 1, finished: false, time: 0, progress: 0, missed: false, behind: false, landHold: 0, flew: 0, i: 0, s: 0, lat: 0, along: 0, px: x, py: u.vehicle.y, pz: z, lapTimes: [], lapStart: 0 });
       if (c) { u.i = c.near(x, z, 0, 0); u.s = u.i * c.ds; if (c.closed && u.s > c.L / 2) u.s -= c.L; locate(u); u.s0 = u.s; }
-      if (!u.player) u.ai = (drone ? makePilot : makeDriver)(ev, u, u.skill, u, seed * 101 + q * 13);
+      if (!u.player && !u.remote) u.ai = (drone ? makePilot : makeDriver)(ev, u, u.skill, u, seed * 101 + q * 13);
     });
     ev.wrongWay = false; rank();
   }
@@ -432,11 +447,12 @@ G.makeEvent = (def, opts = {}) => {
     const run = ev.units.filter(u => !u.finished);
     for (const u of run) u.progress = progressOf(u);
     run.sort((a, b) => b.progress - a.progress || a.grid - b.grid).forEach((u, q) => u.place = finishers + q + 1);
-    if (!ev.result) ev.place = me.place; ev.lap = me.lap; ev.next = me.next;
+    if (online) ev.units.slice().sort((a, b) => !!a.gone - !!b.gone || b.finished - a.finished || (a.finished ? a.time - b.time : b.progress - a.progress) || a.grid - b.grid).forEach((u, q) => u.place = q + 1);
+    if (!ev.result || online) ev.place = me.place; ev.lap = me.lap; ev.next = me.next;
   }
   const total = () => c ? gateS(need) - gateS(0) : need;
   function project(u) {                          // expected finish of a rival still driving: its own pace so far over what is left
-    if (u.finished) return u.time;
+    if (u.finished) return u.time; if (!u.ai) return null;
     // time the driver planned for the rest of the course, scaled by how its run compares with that plan so far
     const T = u.ai.eta ||= (() => { const t = [0]; for (let i = 0; i < c.n; i++) t.push(t[i] + c.ds / Math.max(u.ai.plan[i], 0.5)); return t; })();
     const at = s => { const q = s / c.ds, k = Math.floor(q / c.n), i = q - k * c.n, j = Math.min(Math.floor(i), c.n - 1); return (c.closed ? k * T[c.n] : 0) + T[j] + (T[j + 1] - T[j]) * (i - j); };
@@ -452,7 +468,7 @@ G.makeEvent = (def, opts = {}) => {
     if (isRace) r.value = fail ? null : r.place; else if (def.unit === 's') r.value = fail ? null : ev.clock;
     r.medal = fail || r.value == null ? null : G.medalFor(def, r.value);
     ev.place = r.place; ev.result = r; ev.state = 'done'; ev.wrongWay = false;
-    say(fail || (r.medal ? `${r.medal[0].toUpperCase() + r.medal.slice(1)} medal.` : 'Finished. No medal this time.'), 6);
+    say(fail || (online ? 'You finished.' : r.medal ? `${r.medal[0].toUpperCase() + r.medal.slice(1)} medal.` : 'Finished. No medal this time.'), 6);
   }
 
   function padStep(dt) {
@@ -489,6 +505,7 @@ G.makeEvent = (def, opts = {}) => {
     else { ev.total += dt; if (!over) ev.clock = ev.total; }                // total keeps running for rivals still driving
     if (input && input.recover && !hold && !over) ev.recover();
     for (const u of ev.units) {
+      if (u.gone) continue; if (u.remote) { opts.remote?.(u, dt); continue; }
       u.px = u.vehicle.x; u.py = u.vehicle.y; u.pz = u.vehicle.z; let w;
       if (hold) w = drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 };
       else if (u.player) w = over ? drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : c ? getAuto(0.6).drive(dt, true) : {} : input || {};
@@ -496,8 +513,8 @@ G.makeEvent = (def, opts = {}) => {
       u.vehicle.step(dt, w);
       if (u.player) edge(u.vehicle);
     }
-    if (all.length > 1 && G.collide) G.collide(all, dt);
-    if (c) for (const u of ev.units) { locate(u); if (!hold && !u.finished && !(over && u.player)) gate(u); }
+    if (online) collideOnline(dt); else if (all.length > 1 && G.collide) G.collide(all, dt);
+    if (c) for (const u of ev.units) { if (u.gone) continue; locate(u); if (!u.remote && !hold && !u.finished && !(over && u.player)) gate(u); }
     if (ev.state === 'running' && !free) {
       if (pads) padStep(dt); else if (def.kind === 'jump') jumpStep(dt);
       if (ev.state === 'running' && ev.clock > (def.limit || 600)) done('Time is up. Try again.');
@@ -524,6 +541,10 @@ G.makeEvent = (def, opts = {}) => {
   ev.auto = getAuto;                              // the driver object behind autopilot(), for tests
   ev.recover = () => { me.vehicle.recover(); if (c) locate(me); };
   ev.restart = restart;
+  ev.need = need; ev.project = project;
+  ev.drop = id => { const u = ev.units.find(q => q.id === id); if (u && !u.player) { u.gone = true; u.vehicle.x = 1e6; ev.rivals = ev.units.filter(q => !q.player && !q.gone); } };
+  ev.skip = s => { if (ev.state === 'countdown') { const k = Math.min(s, ev.countdown); ev.countdown -= k; s -= k; } ev.total += s; if (ev.state !== 'done') ev.clock = ev.total; };
+  ev.setPassed = (u, k) => { u.passed = clamp(k, 0, need); u.lap = c && c.closed ? Math.min(laps, Math.floor(u.passed / G0) + 1) : 1; u.next = u.passed >= need ? u.next : c && c.closed ? (u.passed + 1) % G0 : u.passed + 1; };
   ev.standings = () => ev.units.slice().sort((a, b) => a.place - b.place).map(u => ({ place: u.place, name: u.name, color: u.color, player: !!u.player, lap: u.lap, finished: u.finished, gap: u.finished ? 0 : (ev.units.reduce((m, w) => Math.max(m, w.progress), 0) - u.progress) }));
   restart();
   return ev;

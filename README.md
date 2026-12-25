@@ -7,6 +7,7 @@ A 3D game that runs in the browser. Drive, fly and walk on Mars, the Moon, an Ea
 [![Title screen: a buggy on Mars](docs/title.jpg)](https://akhmadgo.github.io/planet-racers/)
 
 - **Race:** 21 events with a quad bike, a desert buggy and a drone, against computer rivals that use the same physics as you.
+- **Race friends:** open a room, send the link, and race up to five friends live. No account.
 - **Story:** 13 missions on five worlds, about a small crew and the robots that work with them.
 - **Tour:** walk through a robot factory with a group, then watch a rocket launch.
 - **Explore:** walk, drive or fly anywhere. Visit a farm, bases, mines and ships.
