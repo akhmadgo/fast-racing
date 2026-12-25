@@ -1,6 +1,8 @@
 // Suggests medal targets from AI runs: node tests/race.medals.cjs [event id]. Gold sits between the 0.8 and 0.6 drivers, bronze well behind the weakest.
 const L = require('./race.lib.cjs');
-(async () => {
+const cp = require('child_process'), ids = G.EVENTS.filter(e => ['trial', 'deliver', 'jump'].includes(e.kind)).map(e => e.id);
+if (!process.argv[2]) Promise.all(ids.map(id => new Promise(done => { let t = ''; const p = cp.spawn(process.execPath, [__filename, id], { stdio: ['ignore', 'pipe', 'inherit'] }); p.stdout.on('data', d => t += d); p.on('close', () => done(JSON.parse(t))); }))).then(a => console.log(JSON.stringify(Object.assign({}, ...a))));
+else (async () => {
   const out = {};
   for (const e of G.EVENTS) {
     if (!['trial', 'deliver', 'jump'].includes(e.kind) || (process.argv[2] && process.argv[2] !== e.id)) continue; const q = {};
