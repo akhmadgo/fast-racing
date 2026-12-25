@@ -6,6 +6,7 @@ All physics uses SI units and a fixed step of 1/120 s, whatever the frame rate. 
 
 - **Quad and buggy** (`js/ground.js`): a rigid body with suspension, four tyres, motor torque and power limits, a leaning rider, and soft ground that adds drag and takes away grip. The rider's suit adds mass that depends on the world.
 - **Drone** (`js/sim.js`): a 1.8 kg helicopter with two rotors on one shaft. Lift depends on air density. It cannot fly on the Moon, so no drone is offered there.
+- **Crash damage** (`G.crashLevel` in `js/explore.js`): decided by the speed of the hit. A drone is beyond repair above 7 m/s, a quad above 16.5 m/s and a buggy above 19.5 m/s. These limits, and the 8-second repair, are choices made for the game.
 - **Walking** (`js/walker.js`): step length, speed, jumps and slipping follow gravity, suit mass and slope.
 - **Ships** (`js/ships.js`): launches use thrust, falling mass, gravity and air.
 - **Mines** (`js/mining.js`): dug soil is really removed from the ground, and mass and energy are tracked.

@@ -17,7 +17,7 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | File | What it does |
 |---|---|
 | `main.js` | Owns the loop: loads a world, steps physics, draws, passes results to the menus |
-| `explore.js` | Walking, getting on and off vehicles, and running a mission in a world |
+| `explore.js` | Walking, getting on and off vehicles, crashes and repairs, and running a mission in a world |
 | `util.js` | Seeded random numbers and small helpers |
 | `worlds.js` | Settings and sources for each world. Reads heights and returns ground, slope, surface and rocks |
 | `terrain.js` | Draws the ground, sky, rocks and shrubs |
@@ -60,7 +60,7 @@ Kept in the browser's `localStorage` under `planetgame.v1` (races), `planetgame.
 
 | Command | What it covers |
 |---|---|
-| `npm test` | Game logic in Node: worlds, vehicles, walking, races, places, mines, ships, travel, story |
+| `npm test` | Game logic in Node: worlds, vehicles, walking, races, places, mines, ships, travel, story, crashes |
 | `npm run verify` | Independent physics checks. It reads files from the last commit |
 | `node tests/hands.cjs` | Real key presses and touch in Chrome |
 | `node tests/missions.cjs shots/m e1 m1` | Plays missions in Chrome, jumping between markers |

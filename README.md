@@ -38,14 +38,24 @@ It has been tested in Chrome on a Mac. Safari, Firefox and real phones are untes
 | `W` `S` | Go, brake and reverse | Forward, back | Walk |
 | `A` `D` | Steer | Left, right | Step sideways |
 | Arrow keys | | Up, down, turn | Look around (or drag the mouse) |
-| `Space` | Handbrake | | Jump |
-| `Shift` | | | Run |
+| `Space` | Handbrake | Up | Jump |
+| `Shift` | | Down | Run |
 | `Q` `E` | Lean | | |
-| `R` | Back on wheels | Recover | |
+| `R` | Back on wheels | Recover (races only) | Get up |
 | `M` / `X` | | Manual or assisted / cut motors | |
 | `F` | Get off | Put the controller away | Use, talk, get on |
 
 `C` changes the camera, `N` is sound, `I` opens facts about the place, `H` hides the help bar and `Esc` pauses. There are touch buttons on phones.
+
+**Flying.** Let go of the keys and the drone brakes and holds its place. The camera follows behind it, so `W` is always away from you. In pilot view you stand still and watch, and the keys still match what you see.
+
+**Crashes.** In races, press `R` to carry on. In missions and exploring, it depends on how hard you hit:
+
+| Damage | What you do |
+|---|---|
+| Fell over | Press `R`. For a drone, walk to it and press `F` |
+| Damaged | Walk to it, press `F` and stay close for 8 seconds |
+| Beyond repair | In a mission you start the step again with a new one. When exploring, press `F` beside it to call for a new one |
 
 ## What is real and what is not
 
