@@ -22,7 +22,7 @@ globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot, mod = (a, n) => (a % n + n) % n;
 const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'), r3 = v => v == null ? null : Math.round(v * 1000) / 1000;
 // Game values, chosen for play and not measured. Real tyre stops take 2 to 3 s; a new nose takes about 10 s.
-const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 3, wing: 5, moved: 0.4, retireAfter: 10, runup: 420 };
+const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 3, wing: 5, moved: 0.4, retireAfter: 10, free: 3, help: 3, runup: 420 };
 const HZ = 20;                                    // ghost samples a second
 
 const R = G.Racing = { RULES };
@@ -100,12 +100,29 @@ R.make = (ev, H) => {
     if (race()) { const i = c.ix(-Math.round((8 + q * 8) / c.ds)), [x, z] = c.at(i, (q % 2 ? 1 : -1) * Math.min(3, c.hw * 0.4)); return [x, z, c.yawC[i]]; }
     const n = units.length, up = Math.min(def.flying || RULES.runup, L * 0.3), gap = Math.min(60, L * 0.15 / n), i = c.ix(-Math.round((up + (n - 1 - q) * gap) / c.ds)), [x, z] = c.at(i, 0); return [x, z, c.yawC[i]];
   }
+  // Recover on the circuit: back on the track where nobody is, and for a moment no other car can touch it. Without this two cars that
+  // recover on the same spot hit each other for ever. A broken wing stays broken: the pits mend it.
+  for (const u of units) { const v = u.vehicle, raw = v.recover; if (!raw || v.remote) continue; v.recover = () => rescue(u, raw); }
+  function rescue(u, raw) {
+    const v = u.vehicle, H0 = v.health && { ...v.health }; if (u.retired) return v;
+    if (!u.player && race() && ev.state === 'running' && !u.finished && broken(v)) { u.retired = true; u.outT = 0; log(u, 'retired', ''); H.say(`${u.name} is out of the race.`, 3); return v; }
+    raw.call(v); if (H0 && v.health && pits) { v.health.fwing = Math.min(v.health.fwing, H0.fwing); v.health.rwing = Math.min(v.health.rwing, H0.rwing); }
+    if (u.pit.in || !v.place) return v; let bi = c.near(v.x, v.z), at = null; const side = (v.x - c.pts[bi][0]) * c.nx[bi] + (v.z - c.pts[bi][1]) * c.nz[bi], room = Math.max(0, c.hw - 2);
+    for (let k = 0; k < 24 && !at; k++) { const i = c.ix(bi - Math.round((k >> 2) * 7 / c.ds)), o = [clamp(side, -room, room), side > 0 ? room : -room, side > 0 ? -room : room, 0][k % 4], [x, z] = c.at(i, o); if (alone(u, x, z, 5.5)) at = [x, z, c.yawC[i]]; }
+    if (at) { v.nx = 1e9; v.look?.(at[0], at[1]); v.place(...at); } u.free = RULES.free; return v;
+  }
+  function alone(u, x, z, d) { return units.every(o => o === u || o.gone || hyp(o.vehicle.x - x, o.vehicle.z - z) > d); }
+  function helped(u, dt) {                        // after a recovery: untouchable for 3 s and until nobody is on the same spot. With full help the car recovers by itself
+    const v = u.vehicle; if (u.free > 0) { u.free -= dt; if (u.free <= 0 && !alone(u, v.x, v.z, 5.5) && u.free > -6) u.free = 0.1; }
+    if (u !== me || me.finished || ev.state !== 'running') return; const down = v.state === 'crashed' || 1 - 2 * ((v.q?.[0] ?? 0) ** 2 + (v.q?.[2] ?? 0) ** 2) < 0.35; u.downT = down ? (u.downT || 0) + dt : 0;
+    if (u.downT > RULES.help && assist() === 'full') { u.downT = 0; v.recover(); }
+  }
   function restart() {                            // called by race.js after every vehicle is on its spot
     ev.run = ++run; t0 = 0; judge = tick = 0; hintT = 0; ev.flag = null; ev.quali = null; ev.pit = null; seen = {}; rec = null;
     total = race() ? R.lightPlan(H.seed, run).total : 3; ev.countdown = total; ev.lights = race() ? { on: 0, out: false } : null;
     units.forEach((u, q) => {
       const v = u.vehicle, w = G.rng(H.seed * 53 + q * 11 + run);
-      Object.assign(u, { gx: v.x, gz: v.z, penalty: 0, warnings: 0, falseStart: false, stops: 0, retired: false, gone: false, deleted: false, qtime: null, lapsDone: 0, t0: 0, sx: u.s, offT: 0, offFrom: 0, offHit: false, onT: 1, hitT: 9, slowT: 0, outT: 0, trace: new Float32Array(Math.ceil(laps * L / HZ) + 4), traceN: 0, sect: [], lastSect: null, bestSect: [null, null, null], lapTimes: [], react: 0.15 + 0.35 * (1 - (u.skill ?? 0.8)) + 0.2 * w(), pit: { in: false, call: false, asked: 0, s: 0, lat: 0, work: 0, need: 0, done: false, tyre: null } });
+      Object.assign(u, { gx: v.x, gz: v.z, penalty: 0, warnings: 0, falseStart: false, stops: 0, retired: false, gone: false, deleted: false, qtime: null, lapsDone: 0, t0: 0, sx: u.s, offT: 0, offFrom: 0, offHit: false, onT: 1, hitT: 9, slowT: 0, outT: 0, trace: new Float32Array(Math.ceil(laps * L / HZ) + 4), traceN: 0, sect: [], lastSect: null, bestSect: [null, null, null], free: 0, downT: 0, lapTimes: [], react: 0.15 + 0.35 * (1 - (u.skill ?? 0.8)) + 0.2 * w(), pit: { in: false, call: false, asked: 0, s: 0, lat: 0, work: 0, need: 0, done: false, tyre: null } });
       v.gone = false; v.draft = v.dirty = 0;
       if (flying()) { u.passed = -1; u.next = 0; }
       if (v.service && !u.player && local(u)) v.service({ tyres: w() < 0.5 ? 'soft' : 'hard', wing: false });
@@ -146,7 +163,9 @@ R.make = (ev, H) => {
     else { const s1 = Math.max(q.s + look, 0); [x, z] = pits.at(!p.done && togo > 0 ? Math.min(s1, box.s + 3) : s1, lane(!p.done && togo > 0 ? Math.min(s1, box.s) : s1)); if (!p.done && togo > -2) want = Math.min(want, Math.sqrt(2 * 3.5 * Math.max(0, togo - 0.2)));
       for (const o of units) if (o !== u && !o.gone && o.pit.in && o.pit.s > q.s + 1 && o.pit.s < q.s + 14 && Math.abs(o.pit.lat - q.lat) < 2.4) want = Math.min(want, Math.max(0, (o.vehicle.speed || 0) + (o.pit.s - q.s - 8) * 0.8)); }
     const al = wrap(Math.atan2(-(x - v.x), -(z - v.z)) - v.yaw), dist = Math.max(hyp(x - v.x, z - v.z), 2);
-    return { gas: clamp((want - sp) * 0.35, 0, 1), brake: clamp((sp - want - 0.2) * 0.4, 0, 1), steer: clamp(-Math.atan(2 * Math.sin(al) * lim.base / dist) / lim.lock, -1, 1), handbrake: false, lean: 0 };
+    // The single-seater steers by sideways push (see G.formulaDriver), the others by wheel angle.
+    const steer = v.kind === 'formula' && v.most ? -2 * Math.sin(al) / dist * sp * sp / Math.max(0.1, Math.min(0.104 * sp * sp, v.most * 0.97)) : -Math.atan(2 * Math.sin(al) * lim.base / dist) / lim.lock;
+    return { gas: clamp((want - sp) * 0.35, 0, 1), brake: clamp((sp - want - 0.2) * (v.most ? 0.15 : 0.4), 0, 1), steer: clamp(steer, -1, 1), handbrake: false, lean: 0, raw: true };
   }
   // Last word on every input of a car driven here: the start, the pit limiter, the box, boost for the computer drivers.
   function drive(u, w, dt, input) {
@@ -250,7 +269,7 @@ R.make = (ev, H) => {
       if (u.gone) continue; const base = Math.max(0, u.passed < 0 ? 0 : Math.floor(u.passed / G0)) * L, ls = u.sx - base;
       if (u.passed >= 0 && !u.finished) { const k = Math.floor(u.sx / HZ); while (u.traceN <= k && u.traceN < u.trace.length) u.trace[u.traceN++] = ev.total;
         const n = u.sect.length; if (n < 2 && ls >= cuts[n] && ls < L) sectorDone(u, n, lapTime(u)); }
-      if (local(u) && pits) pitStep(u, dt); if (local(u) && race()) retire(u, dt);
+      if (local(u) && pits) pitStep(u, dt); if (local(u) && race()) retire(u, dt); if (local(u)) helped(u, dt);
     }
     judge += dt; if (judge > 0.05) { const h = judge; judge = 0; for (const u of units) if (!u.gone && local(u) && !u.finished && !u.retired) limits(u, h); flags(); if (!me.finished && !me.pit.in) corner(); else ev.corner = null; }
     if (ev.phase === 'quali') endQuali(dt);
@@ -297,16 +316,16 @@ R.make = (ev, H) => {
   }
 
   // ---------- how fast to take the road ahead ----------
-  let plan = null; const planned = () => plan ||= G.raceTools.speedPlan(c, def.vehicle, ev.env, { pace: 0.92, brave: 0.8, brk: 0.8 });     // a calm driver's speeds, a little below what the car can do
+  let plan = null; const planned = () => assist() === 'full' && c.calm?.plan || (plan ||= G.raceTools.speedPlan(c, def.vehicle, ev.env, { pace: 0.92, brave: 0.8, brk: 0.8 }));    // a calm driver's speeds, a little below what the car can do. With full help: the speeds the brake help of the car aims for
   const level = (sp, most) => sp > most * 1.1 + 1 ? 2 : sp > most * 1.02 + 0.5 ? 1 : 0;
-  let bends = null; function bendList() {         // stretches that turn one way and need less than full speed
+  let bends = null, bendsOf = null; function bendList() {         // stretches that turn one way and need less than full speed
     const P = planned(), top = P.reduce((a, b) => Math.max(a, b), 0), l = []; let b = null;
     for (let i = 0; i < c.n; i++) { const d = Math.sign(c.k[i]); if (Math.abs(c.k[i]) < 0.0025) continue; if (b && b.d === d && i - b.to < 18 / c.ds) b.to = i; else l.push(b = { d, from: i, to: i, v: 1e9 }); }
     if (l.length > 1 && l[0].d === l.at(-1).d && l[0].from + c.n - l.at(-1).to < 18 / c.ds) { l[0].from = l.at(-1).from - c.n; l.pop(); }     // one bend across the start line
     for (const q of l) for (let i = q.from; i <= q.to; i++) q.v = Math.min(q.v, P[c.ix(i)]); return l.filter(q => q.v < top * 0.85 && (q.to - q.from) * c.ds > 8);
   }
   function corner() {
-    const P = planned(), l = bends ||= bendList(), i = c.near(me.vehicle.x, me.vehicle.z, me.i, 6), sp = me.vehicle.speed || 0; ev.corner = null; let b = null, bd = 1e9;
+    const P = planned(), l = bendsOf === P ? bends : (bendsOf = P, bends = bendList()), i = c.near(me.vehicle.x, me.vehicle.z, me.i, 6), sp = me.vehicle.speed || 0; ev.corner = null; let b = null, bd = 1e9;
     for (const q of l) { const d = mod(q.from - i, c.n), inside = mod(i - q.from, c.n) <= q.to - q.from; if (inside) { b = q; bd = 0; break; } if (d < bd) { bd = d; b = q; } }
     if (b && bd * c.ds < clamp(sp * 7, 120, 450)) ev.corner = { dir: b.d > 0 ? 'right' : 'left', dist: bd * c.ds, speed: b.v, brake: level(sp, Math.min(P[c.ix(i + Math.ceil(sp * 0.35 / c.ds))], P[i])) };   // a third of a second ahead, the time a person needs
   }
@@ -324,6 +343,7 @@ R.make = (ev, H) => {
     if (ev.phase === 'quali' && me.qtime != null) return 'Lap done. Waiting for the others.';
     if (flying() && me.passed < 0) return 'Get up to speed. The clock starts at the line.';
     if (ev.flag) return ev.flag.text;
+    if (me.free > 0) return 'Back on the track. No car can touch you for a moment.';
     if (me.offT > 2.5) return 'You are off the track. Drive back onto the asphalt.';
     if (race() && fixable() && left >= 1) { const w = worst(v) > 0.7, f = wing(v) < 0.5, to = mod(pits.entryS - me.sx, L);
       if ((w || f) && to < 450) return `${pitSide()} in ${Math.round(to / 10) * 10} m.`;
@@ -345,7 +365,7 @@ R.make = (ev, H) => {
     nextTyre() { const v = me.vehicle; if (!v.service || !race()) return null; if (ev.state === 'countdown') { tyre = v.tyres?.compound === 'soft' ? 'hard' : 'soft'; v.service({ tyres: tyre, wing: false }); return tyre; } return me.pit.tyre = (me.pit.tyre || nextFor(v)) === 'soft' ? 'hard' : 'soft'; },
     nextIs: () => me.pit.tyre || nextFor(me.vehicle), callPit() { me.pit.call = true; }, skipQuali() { if (ev.phase === 'quali' && host) startRace(null); }, startRace
   };
-  return { restart, spot, pre, post, pilot, drive, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone).map(u => u.vehicle),
+  return { restart, spot, pre, post, pilot, drive, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0)).map(u => u.vehicle),
     clock: () => !flying() ? ev.total : me.passed < 0 ? 0 : lapTime(me) };
 };
 }
