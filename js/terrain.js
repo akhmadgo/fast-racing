@@ -135,7 +135,7 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
     m.customProgramCacheKey = () => id + kind; return m; }
 
   // ---------- near ground: 12 x 12 pieces with four levels of detail and skirts ----------
-  const terrain = new T.Group(); terrain.name = 'terrain'; scene.add(terrain); const chunks = [], CN = 128;
+  const terrain = new T.Group(); terrain.name = 'terrain'; scene.add(terrain); const chunks = [], blocks = [], CN = 128;
   const makeLods = (cn, steps) => steps.map(st => { const ix = [], w = cn + 1; for (let j = 0; j < cn; j += st) for (let i = 0; i < cn; i += st) { const a = j * w + i, b = a + st, c = a + st * w, d = c + st; ix.push(a, c, b, b, c, d); }
     const edge = (e, f, flip) => { for (let i = 0; i < cn; i += st) { const a = f(i), b = f(i + st), c = w * w + e * w + i, d = c + st; flip ? ix.push(a, b, c, b, d, c) : ix.push(a, c, b, b, c, d); } };
     edge(0, i => i, true); edge(1, i => cn * w + i, false); edge(2, i => i * w, false); edge(3, i => i * w + cn, true); return new T.BufferAttribute(new Uint16Array(ix), 1); });
@@ -148,7 +148,7 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
     const { g, cx, cz } = piece(CN, S, (ci * CN - N / 2 + .5) * S, (cj * CN - N / 2 + .5) * S, (i, j) => { const a = Math.min(N - 1, ci * CN + i), b = Math.min(N - 1, cj * CN + j); return [(a - N / 2 + .5) * S, H[b * N + a], (b - N / 2 + .5) * S]; }, 9, NL);
     const m = new T.Mesh(g, nearMat); m.receiveShadow = true; m.matrixAutoUpdate = false; terrain.add(m); chunks.push({ m, cx, cz, l: 3, lods: NL, at: [270, 560, 1100] });
     // hills shade vehicles too: a coarse copy, slightly sunk, that only draws into the shadow map
-    const b = own(new T.BufferGeometry()); b.setAttribute('position', g.attributes.position); b.setIndex(NL[2]); b.boundingSphere = g.boundingSphere; b.setDrawRange(0, 0); const o = new T.Mesh(b, blockMat); o.position.y = -1; o.updateMatrix(); o.matrixAutoUpdate = false; o.castShadow = true; o.onBeforeShadow = () => b.setDrawRange(0, Infinity); o.onAfterShadow = () => b.setDrawRange(0, 0); terrain.add(o);
+    const b = own(new T.BufferGeometry()); b.setAttribute('position', g.attributes.position); b.setIndex(NL[2]); b.boundingSphere = g.boundingSphere; b.setDrawRange(0, 0); const o = new T.Mesh(b, blockMat); o.position.y = -1; o.updateMatrix(); o.matrixAutoUpdate = false; o.castShadow = true; o.onBeforeShadow = () => b.setDrawRange(0, Infinity); o.onAfterShadow = () => b.setDrawRange(0, 0); terrain.add(o); blocks.push({ o, cx, cz });
   }
   await tick(); onProgress(.97);
   // ---------- far ground, to the horizon, dropping away with the curve of the world ----------
@@ -199,7 +199,8 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
   }
   const clearDents = () => { dents.forEach(m => { if (m) { scene.remove(m); m.geometry.dispose(); } }); dents.length = 0; nextDent = 0; dentU.value.forEach(v => v.set(0, 0, 0)); };
   // Hides the ground, dents, and loose rocks inside one rectangle so another mesh can be drawn there with groundMaterial().
-  const setHole = h => { hole = h || null; if (h) holeU.value.set(h.x0, h.z0, h.x1, h.z1); else holeU.value.set(1, 1, 0, 0); bigKey = tinyKey = gravKey = ''; };
+  const setHole = h => { hole = h || null; if (h) holeU.value.set(h.x0, h.z0, h.x1, h.z1); else holeU.value.set(1, 1, 0, 0); bigKey = tinyKey = gravKey = '';
+    for (const b of blocks) b.o.castShadow = !(h && h.x0 < b.cx + 130 && h.x1 > b.cx - 130 && h.z0 < b.cz + 130 && h.z1 > b.cz - 130); };   // or the sunk copy would shade the pit floor
   const groundMaterial = () => mat('own');
 
   const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), SUN).normalize(), upv = new T.Vector3().crossVectors(SUN, right), f3 = new T.Vector3(), tx = 2 * REACH / 2048, FARC = Math.ceil(FARD * 1.5), cp = new T.Vector3();
