@@ -95,3 +95,9 @@ G.MINES[world] = { siteId, x, z, r, resource, product, method, facts:[{text,labe
 G.makeMine(world, { data, env, seed, save }) -> pure sim { crew:[robot], deposits, stock:{ore,product,energy}, power, alerts:[], orders, setOrder(robotId, order), playerDig(x,z,tool), depth(x,z) metres removed,
   spots, solids(x,z,r), step(dt, ctx{player:{x,z,mode}, clock}), summary(), save(), load() }.   G.makeMineView(mine, world, scene) -> { update(dt, focus, camera), dispose() } visuals.
 main.js subtracts depth(x,z) from data.ground, so pits are real for walkers and vehicles.
+## js/ships.js, js/factory.js (owner: works)
+G.SHIPS[id] = { id, name, role, length m, dryMass, propMass, thrust N, isp s, crew, power, use:'surface'|'planetary'|'interstellar', label:'plausible'|'fiction', specs:[[label,value]], facts:[{text,label,url?}] }
+G.shipDeltaV(id, cargoKg) and G.shipCanFly(id, from, to, cargoKg) -> { ok, need, have, days, why }  pure.   G.makeShip(id, { landed:bool }) -> { root (true scale, y=0 at the feet), update(dt, { thrust 0..1, gear 0..1 }), dispose() }
+G.FACTORY = { siteId:'moon-works', world:'moon', x, z, r, stations:[...] }   G.makeFactory({ seed, save }) -> pure { line, robots, parts, order(design), test(robot), step(dt), alerts, summary(), save(), load() }
+G.ROBOT_PARTS and G.checkDesign(design) -> { ok, mass, power, runtime, carries, digForce, warnings:[] }.   G.makeFactoryView(factory, scene, data) -> { update(dt, focus, camera), dispose() }
+Built robots are handed to a mine or the player as { id, design, duties:[ordered] }.
