@@ -3,7 +3,10 @@
 //
 // Extra state: gear 1..8 (-1 reverse), revs 0..1 (1 = limiter), tyres { wear[4], temp[4] C, compound }, boost { store 0..1, on },
 //   draft 0..1 and dirty 0..1 (set from outside, see G.wake), prev { x, y, z, cx, cy, cz, yaw } = where the car was before this step
-//   (it moves 0.75 m in a step at 90 m/s: test walls along the line from prev to now), shifts (count), assist (true: help on).
+//   (it moves 0.75 m in a step at 90 m/s: test walls along the line from prev to now), shifts (count).
+// assist: 'full' (the player's default) = calm steering for keys, helps to run along the road and brakes for corners, plus all of
+//   'some' = traction control, anti-lock brakes and steering that never asks for more than the tyres can hold. 'off' = none of these.
+//   braking true while the brake help is slowing the car. v.road comes from G.roadHelp each step; without it the car only loses that part.
 // Extra input: boost. service({ tyres, wing }) is the work done at a pit stop.
 {
 globalThis.G ??= {};
@@ -62,7 +65,7 @@ const FORMULA = G.FORMULA = {
 };
 
 class Formula extends G.Ground {
-  constructor(o) { super('formula', o); this.assist = o.assist ?? true; this.compound = o.compound || 'soft'; this.fit(this.compound); }
+  constructor(o) { super('formula', o); this.assist = o.assist ?? 'full'; this.compound = o.compound || 'soft'; this.fit(this.compound); }
   fit(c) { c = RUBBER[c] ? c : 'soft'; this.tyres = { wear: [0, 0, 0, 0], temp: [80, 80, 80, 80], compound: c }; }     // tyres come from a heater at 80 C
   reset(x, z, yaw = 0) {
     super.reset(x, z, yaw);
@@ -100,18 +103,29 @@ class Formula extends G.Ground {
 
   // ---------- controls and driving help ----------
   aid(dt, u) {
-    const V = this.V, m = this.M, e = this.env, off = this.state === 'crashed', help = this.assist !== false, W = this.wheels;
+    const V = this.V, m = this.M, e = this.env, off = this.state === 'crashed', help = this.assist !== 'off', full = this.assist === 'full' && !u.raw, W = this.wheels;
     const ff = -(this.vx * m[6] + this.vy * m[7] + this.vz * m[8]), side = this.vx * m[0] + this.vy * m[1] + this.vz * m[2], yr = this.ox * m[3] + this.oy * m[4] + this.oz * m[5]; this.vf = ff;
-    let gas = off ? 0 : clamp(+u.gas || 0, 0, 1), brk = off ? 0 : clamp(+u.brake || 0, 0, 1); const st = off ? 0 : clamp(+u.steer || 0, -1, 1); this.hand = !off && !!u.handbrake;
+    let gas = off ? 0 : clamp(+u.gas || 0, 0, 1), brk = off ? 0 : clamp(+u.brake || 0, 0, 1); let st = off ? 0 : clamp(+u.steer || 0, -1, 1); this.hand = !off && !!u.handbrake; this.braking = false;
     this.still = this.gear > 0 && brk > 0.05 && gas < 0.05 && ff < 0.4 && !this.airborne ? (this.still || 0) + dt : 0;      // brake held at a stop for a moment: reverse
     if (this.still > 0.25) this.gear = -1; else if (this.gear < 0 && (gas > 0.05 && ff > -0.4 || (brk < 0.05 && gas < 0.05))) this.gear = 1;
     if (this.gear < 0) [gas, brk] = [brk, gas];
+    const v = max(ff, 0), road = full && this.gear > 0 && !off ? this.road : null;
+    if (full && !off) {
+      // Keys are all or nothing, so the push builds up over 0.2 s when slow and 0.5 s when fast, and goes away sooner. It starts at once.
+      const up = 1 / (0.2 + v / 300), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st > was && was >= 0 ? up : 2.6 * up), dt * (st < was && was <= 0 ? up : 2.6 * up)); st = this.cmd;
+      // On the road, a key turns the car up to 15 degrees (slow) or 6 degrees (fast) away from the way the road goes, instead of ever tighter: letting
+      // go makes it run along the road again. With no key the help uses a third of the grip at most, so bends still have to be steered.
+      if (road && !this.airborne) { const edge = road.lat * sign(st), way = st * clamp(0.28 - v * 0.0022, 0.10, 0.26) * (edge > 0 ? clamp((road.hw + 0.4 - edge) / 2.6, 0.45, 1) : 1);
+        const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 2.8 * v * (road.turn + way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = 0.34 + 0.66 * min(1, abs(st) * 1.8);
+        const on = clamp((v - 6) / 6, 0, 1) * clamp((0.75 - abs(road.turn)) / 0.25, 0, 1) * clamp((road.hw + 9 - abs(road.lat)) / 4, 0, 1); st += (clamp(a, -reach, reach) - st) * on; }
+    } else this.cmd = st;
+    if (road && v > 12) { const over = v - road.safe; if (over > 0.5) { this.braking = over > 2; brk = max(brk, clamp(over / 3.5, 0, 1)); gas = 0; } else if (over > -2) gas = min(gas, clamp(0.3 - over * 0.35, 0, 1)); }      // brake help
     this.gas += (gas - this.gas) * min(1, dt / (gas > this.gas ? 0.09 : 0.03)); this.brake += (brk - this.brake) * min(1, dt / 0.05);
-    const v = max(ff, 0), beta = ff > 3 && !this.airborne ? atan2(side, ff) : 0;
+    const beta = ff > 3 && !this.airborne ? atan2(side, ff) : 0;
     // The steering input asks for a share of the tightest turn the tyres can hold at this speed, so the wheel turns less and less as
     // speed rises. The turn rate is compared with the one asked for and corrected, and the front tyres are kept short of sliding.
     let mu = 0, touch = 0; for (const w of W) { mu += w.grip / 4 * (w.on ? 1 : 0.8); if (w.contact) touch++; }
-    const hold = this.most = FORMULA.grip(v, e, mu, this.press ?? 1), full = min(tan(V.steer) / V.base, hold * (help ? 0.97 : 1.15) / max(v * v, 1)), bend = st * full; let want = atan(V.base * bend);
+    const hold = this.most = FORMULA.grip(v, e, mu, this.press ?? 1), tight = min(tan(V.steer) / V.base, hold * (help ? 0.97 : 1.15) / max(v * v, 1)), bend = st * tight; let want = atan(V.base * bend);
     if (ff > 4 && touch > 1) {
       const pf = atan2(side + yr * V.zf, ff), ar = -atan2(side + yr * V.zr, ff), ask = -bend * v;
       if (help && !this.hand) {
@@ -138,7 +152,7 @@ class Formula extends G.Ground {
   // One step: move half a step, take the forces there, change the speed, move the other half.
   sub(dt) {
     this.turn(dt / 2);
-    const V = this.V, m = this.M, e = this.env, W = this.wheels, g = e.g, ux = m[3], uy = m[4], uz = m[5], T = this.tyres, H = this.health, help = this.assist !== false, dead = this.state === 'crashed';
+    const V = this.V, m = this.M, e = this.env, W = this.wheels, g = e.g, ux = m[3], uy = m[4], uz = m[5], T = this.tyres, H = this.health, help = this.assist !== 'off', dead = this.state === 'crashed';
     let Fx = 0, Fy = -V.m * g, Fz = 0, Tx = 0, Ty = 0, Tz = 0, touch = 0, drive = 0, deep = 0, saved = 0; const hard = []; this.scrape = 0;
     const force = (X, Y, Z, rx, ry, rz) => { Fx += X; Fy += Y; Fz += Z; Tx += ry * Z - rz * Y; Ty += rz * X - rx * Z; Tz += rx * Y - ry * X; };
     for (let i = 0; i < 4; i++) {                          // springs. The tyre bridges short steps: its height is the mean of two points under it
@@ -228,6 +242,19 @@ G.wake = vs => {
     v.draft = draft; v.dirty = dirty; }
 };
 
+// What the driving help knows about the road, for the player's car: call once a step before v.step (race.js does). c: course, u: unit with i and lat.
+// road.k: bend of the road just ahead, 1/m, positive to the right. turn: angle from the car's travel to the road, positive when the road is to the right.
+// safe: speed for the bends ahead with a calm driver, m/s. It is also useful on the display: v.road.safe.
+G.roadHelp = (c, u, env) => {
+  const v = u.vehicle; if (v.kind !== 'formula') return; const R = v.road ||= { k: 0, turn: 0, lat: 0, hw: 0, safe: 99 };
+  if (!c.calm) { const { n, ix, yawC, ds } = c, k = new Float64Array(n), m = Math.max(2, Math.round(9 / ds)), big = new Float64Array(n);      // bend of the middle of the road, over 18 m, and the tightest within 6 m
+    for (let i = 0; i < n; i++) k[i] = -atan2(sin(yawC[ix(i + m)] - yawC[ix(i - m)]), cos(yawC[ix(i + m)] - yawC[ix(i - m)])) / (2 * m * ds); for (let i = 0; i < n; i++) for (let e = -2; e <= 2; e++) if (abs(k[ix(i + e)]) > abs(big[i])) big[i] = k[ix(i + e)];
+    c.calm = { k, plan: G.formulaPlan({ ...c, k: big }, env, { pace: 1, brk: 0.74 }) }; }
+  const i = u.i, s = max(v.speed, 1), at = c.ix(i + Math.round(s * 0.12 / c.ds)), fx = -sin(c.yawC[at]), fz = -cos(c.yawC[at]), hx = s > 4 ? v.vx / s : -sin(v.yaw), hz = s > 4 ? v.vz / s : -cos(v.yaw);
+  R.k = c.calm.k[at]; R.turn = clamp(hx * fz - hz * fx, -1, 1); R.lat = u.lat; R.hw = c.hw; const j = i + s * 0.1 / c.ds, a = Math.floor(j), q = v.most ? min(1, v.most / max(FORMULA.grip(s, env, c.mu[i]), 1)) : 1;
+  R.safe = (c.calm.plan[c.ix(a)] * (1 - j + a) + c.calm.plan[c.ix(a + 1)] * (j - a)) * sqrt(clamp(q, 0.4, 1)); if (hx * fx + hz * fz < 0.3) { R.turn = 0; R.k = 0; R.safe = 99; }
+};
+
 // ---------- computer driver ----------
 // Speed plan along the racing line: corners at a share of the grip, which grows with speed, then backwards from every corner at a share of the
 // braking the car has. c: course from race.js. b: { pace, brk } 0..1 from the driver's skill.
@@ -242,7 +269,7 @@ G.formulaPlan = (c, env, b) => {
 G.formulaDriver = (ev, unit, skill, style, seed) => {
   const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), form = 1 + (rng() - 0.5) * 0.02, wrap = a => atan2(sin(a), cos(a));
   const plan = G.formulaPlan(c, env, { pace: clamp(0.3 + 0.7 * skill, 0, 1), brk: clamp((0.60 + 0.40 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) });
-  const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0, boost: false }, d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: inp };
+  const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0, boost: false, raw: true }, d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: inp };
   let acc = 0, off = 0, drift = 0, mood = 0, q = 1, was = v.state, down = 0, still = 0, back = 0, backs = 0, side = 1, ax = 0, az = 0, err = 0, cool = 0;
   const room = c.hw - 1.35;
   const pick = (i, sp) => {                                 // a lane beside the racing line: free of other cars, close to the line
