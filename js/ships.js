@@ -8,12 +8,14 @@ const U = {
 };
 // gm m3/s2, r m, alt = parking orbit m, loss = gravity and drag loss on the way up (estimate), land = burn left after the air has done its part (estimate; null = no useful air)
 const BODY = G.SHIP_BODIES = {
-  earth: { name: 'Earth', gm: 3.986004e14, r: 6.371e6, g: 9.80665, alt: 4e5, sun: 1 * AU, loss: 1500, land: 500 },
-  moon: { name: 'the Moon', gm: 4.9028e12, r: 1.7374e6, g: 1.62, alt: 1e5, sun: 1 * AU, host: { id: 'earth', gm: 3.986004e14, d: 3.844e8 }, loss: 140, land: null },
-  mars: { name: 'Mars', gm: 4.28284e13, r: 3.3895e6, g: 3.71, alt: 2.5e5, sun: 1.5237 * AU, loss: 430, land: 650 },
-  titan: { name: 'Titan', gm: 8.978e12, r: 2.5747e6, g: 1.352, alt: 1.2e6, sun: 9.5826 * AU, host: { id: 'saturn', gm: 3.7931e16, d: 1.22187e9 }, loss: 500, land: 150 },
+  earth: { name: 'Earth', gm: 3.986004e14, r: 6.371e6, g: 9.80665, alt: 4e5, sun: 1.00000261 * AU, loss: 1500, land: 500 },
+  moon: { name: 'the Moon', gm: 4.9028e12, r: 1.7374e6, g: 1.62, alt: 1e5, sun: 1.00000261 * AU, host: { id: 'earth', gm: 3.986004e14, d: 3.844e8 }, loss: 140, land: null },
+  mars: { name: 'Mars', gm: 4.28284e13, r: 3.3895e6, g: 3.71, alt: 2.5e5, sun: 1.52371034 * AU, loss: 430, land: 650 },
+  titan: { name: 'Titan', gm: 8.978e12, r: 2.5747e6, g: 1.352, alt: 1.2e6, sun: 9.53667594 * AU, host: { id: 'saturn', gm: 3.7931e16, d: 1.22187e9 }, loss: 500, land: 150 },
   proxima: { name: 'Proxima b', far: true, ly: 4.246 },
 };
+// weight on screen must match the ground the player stands on, so g comes from G.WORLDS once that is loaded
+for (const id in BODY) { const own = BODY[id].g; if (own) Object.defineProperty(BODY[id], 'g', { get: () => G.WORLDS?.[id]?.g ?? own, enumerable: true }); }
 const nameOf = id => BODY[id].name, sq = Math.sqrt;
 // ---------- hand-checkable formulas ----------
 const M = G.ShipMath = {
@@ -118,17 +120,19 @@ G.shipsFor = (from, to, cargoKg = 0, opts) => Object.keys(S).map(id => G.shipCan
 G.shipFeet = id => { const f = Sof(id).feet; return !f ? [] : id === 'dipper' ? [[-2.7, -4.6], [2.7, -4.6], [-2.7, 4.2], [2.7, 4.2]] : Array.from({ length: f.n }, (_, i) => { const a = (i + .5) / f.n * Math.PI * 2; return [Math.sin(a) * f.r, Math.cos(a) * f.r]; }); };
 G.shipSolids = (id, x = 0, z = 0, yaw = 0) => { const c = Math.cos(yaw), n = Math.sin(yaw); return G.shipFeet(id).map(([px, pz]) => ({ x: x + px * c + pz * n, z: z - px * n + pz * c, r: S[id].feet.pad, h: 1.2 })); };
 const n0 = v => Math.round(v).toLocaleString('en-GB');
-for (const s of Object.values(S)) {
+for (const s of Object.values(S)) Object.defineProperty(s, 'specs', { enumerable: true, get: () => {
   const twr = s.worlds.filter(w => w !== 'earth').map(w => `${G.shipTwr(s.id, w).toFixed(1)} on ${nameOf(w)}`).join(', '), r = G.shipRadiator(s.id);
-  s.specs = [['Length', s.length + ' m'], ['Empty mass', t(s.dryMass)], ['Propellant', `${t(s.propMass)} (${s.tanks.map(k => k.holds.replace('liquid ', '')).filter((q, i, l) => l.indexOf(q) === i).join(' and ')})`], ['Thrust', s.thrust < 1000 ? s.thrust + ' N' : n0(s.thrust / 1000) + ' kN'], ['Specific impulse', n0(s.isp) + ' s'],
+  const o = [['Length', s.length + ' m'], ['Empty mass', t(s.dryMass)], ['Propellant', `${t(s.propMass)} (${s.tanks.map(k => k.holds.replace('liquid ', '')).filter((q, i, l) => l.indexOf(q) === i).join(' and ')})`], ['Thrust', s.thrust < 1000 ? s.thrust + ' N' : n0(s.thrust / 1000) + ' kN'], ['Specific impulse', n0(s.isp) + ' s'],
     ['Speed change, empty hold', km(G.shipDeltaV(s.id))], ['Largest load', t(s.maxCargo)], ['Crew', s.crew ? String(s.crew) : 'none']];
-  if (twr) s.specs.push(['Push against weight, full tanks', twr]);
-  if (s.spin) s.specs.push(['Habitat', `${s.spin.rpm} turns a minute at ${s.spin.r} m gives ${M.spin(s.spin.rpm, s.spin.r).toFixed(1)} m/s²`]);
-  if (r) s.specs.push(['Radiators', `${n0(r.have)} m² of panel for ${n0(r.heat / 1000)} kW of heat (needs ${n0(r.need)} m²)`]);
-  if (s.fans) { const h = G.shipHover(); s.specs.push(['Hover power', n0(h.power / 1000) + ' kW'], ['Cruise', `${n0(h.cruiseSpeed)} m/s for ${h.cruiseHours.toFixed(1)} h on battery`]); }
+  if (twr) o.push(['Push against weight, full tanks', twr]);
+  if (s.spin) o.push(['Habitat', `${s.spin.rpm} turns a minute at ${s.spin.r} m gives ${M.spin(s.spin.rpm, s.spin.r).toFixed(1)} m/s²`]);
+  if (r) o.push(['Radiators', `${n0(r.have)} m² of panel for ${n0(r.heat / 1000)} kW of heat (needs ${n0(r.need)} m²)`]);
+  if (s.fans) { const h = G.shipHover(); o.push(['Hover power', n0(h.power / 1000) + ' kW'], ['Cruise', `${n0(h.cruiseSpeed)} m/s for ${h.cruiseHours.toFixed(1)} h on battery`]); }
+  return o; } });
+for (const s of Object.values(S)) {
   s.estimates = ['Empty mass is an estimate from similar study designs.', 'Tanks are full at departure.', 'Losses during climb and the final landing burn are estimates.', 'Transfers are the slow, cheap kind and ignore the wait for the planets to line up.'];
 }
-G.SHIP_SOURCES = [['Rocket equation', U.rocket], ['Speed changes for space trips', U.dv], ['Planet data', U.facts], ['Propellant densities and exhaust speeds', U.liquids], ['Hydrogen engine class', U.rl10], ['Nuclear engine study', U.ntr], ['Argon plasma thruster', U.argon], ['Artificial gravity', U.spin], ['Radiated heat', U.sb], ['Titan', U.titan], ['Proxima b', U.prox]].map(([label, url]) => ({ label, url }));
+G.SHIP_SOURCES = [['Rocket equation', U.rocket], ['Speed changes for space trips', U.dv], ['Planet data', U.facts], ['Orbit sizes', 'https://ssd.jpl.nasa.gov/planets/approx_pos.html'], ['Propellant densities and exhaust speeds', U.liquids], ['Hydrogen engine class', U.rl10], ['Nuclear engine study', U.ntr], ['Argon plasma thruster', U.argon], ['Artificial gravity', U.spin], ['Radiated heat', U.sb], ['Titan', U.titan], ['Proxima b', U.prox]].map(([label, url]) => ({ label, url }));
 }
 // ---------- shared model kit: shapes are baked into one mesh per material, so a detailed object costs few draw calls ----------
 { let T, mats; const TAU = Math.PI * 2;
