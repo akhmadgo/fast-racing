@@ -168,7 +168,7 @@ const STOPS = [
       { text: 'Sometimes. You lose the feel for the work.', reply: [['anouk', 'Write that down somewhere the management can see it.'], ['june', 'I missed pulling the levers. They gave me one to take home.']] },
       { text: 'Ask me on a day when nothing broke.', reply: [['anouk', 'That is the most honest answer I have had this year.']] }] },
     ['deniz', 'Do they need to look like us?'], ['guide', 'The doors, ladders and tools were built for people. It was cheaper to copy the shape than to change every door.', { fact: p('A two-legged shape is a trade: it fits places built for people, but wheels use less energy on flat ground.') }] ] },
-  { id: 'hall', name: 'the test hall', at: ['factory:crate', 'factory:push', 'moon-works.hall', 'moon-plant.hopper'], look: 'moon-works', actor: { id: 'seven' }, lines: [
+  { id: 'hall', name: 'the test hall', at: ['factory:crate', 'moon-works.hall', 'moon-plant.hopper'], look: 'moon-works', actor: { id: 'seven' }, lines: [
     ['guide', 'New robots spend a day here before anyone trusts them. This one is number seven. It is carrying a crate to the shelf behind you.', { look: 'actor', act: 'point' }],
     ['halla', 'It has stopped.', { fx: { crate: 'stopped' }, look: 'actor' }], ['guide', 'It has. That is not in my notes.'],
     ['Seven', 'I am delivering the crate.', { look: 'actor' }], ['june', 'You are standing still.'], ['Seven', 'Yes. I am delivering the crate.', { look: 'actor' }],
@@ -176,7 +176,7 @@ const STOPS = [
     { ask: 'guide', text: 'So, why is it stuck, and what do we do about it?', choices: [
       { text: 'Tell it to squeeze past us.', again: true, reply: [['Seven', 'There is one metre between you. The card says two. I am delivering the crate.', { look: 'actor' }], ['june', 'Red means stop, even if you are late. I like this one.']] },
       { text: 'Tell it to put the crate down here.', again: true, fx: { crate: 'down' }, reply: [['Seven', 'Crate is down. Something is lying on a walkway. I am picking it up.', { look: 'actor' }], ['Seven', 'I am delivering the crate.', { fx: { crate: 'stopped' }, look: 'actor' }], ['priit', 'My class does this with coats.']] },
-      { text: 'We are the problem. Everybody step back and open a gap.', fx: { crate: 'delivered', gap: true }, reply: [['Seven', 'Four metres. Thank you. I am delivering the crate.', { look: 'actor' }], ['halla', 'So it was not stuck. It was being polite, and we were being furniture.'], ['guide', 'Nine people stood round it in a ring to see why it did not move. I will put that in the notes.']] }] },
+      { text: 'We are the problem. Everybody step back and open a gap.', fx: { crate: 'delivered', gap: true }, reply: [['Seven', 'Four metres. Thank you. I am delivering the crate.', { look: 'actor' }], ['halla', 'So it was not stuck. It was being polite, and we were being furniture.'], ['guide', 'Nine people stood in its way to see why it did not move. I will put that in the notes.']] }] },
     ['wen', 'And if there had been a fire?'], ['guide', 'Then line one would be different. The card for a fire is written on red paper, and people argued about it for a month.'] ] },
   { id: 'mine', name: 'the mine', at: ['mine:view', 'moon-mine.view', 'moon-digs.core-a'], look: 'moon-mine', actor: { id: 'plumb' }, lines: [
     ['guide', 'They dig here because the ground is dark, and dark ground gives more oxygen. The diggers have a drum at each end.', { look: 'thing', act: 'point' }],
@@ -257,24 +257,30 @@ class Tour {
     for (const id of s.at) {
       if (id === '@door') { const d = this.S.doors.find(q => q.id === 'moon-base.lock.outer'), b = this.site('moon-base'), L = hypot(d.x - b.x, d.z - b.z); at = [d.x + (d.x - b.x) / L * 7, d.z + (d.z - b.z) / L * 7]; }
       else if (id === '@pad' || id === '@view') { const p = this.site('moon-ship'), b = this.site('moon-base'), far = id === '@view', a = atan2(b.x - p.x, b.z - p.z) + (far ? -0.9 : 0.35), R = far ? 270 : 28; at = [p.x + sin(a) * R, p.z + cos(a) * R]; }
+      else if (id === 'factory:crate') { const c = G.FACTORY?.crate, R = G.FACTORY?.route; if (c && R?.length > 1) {                // the open bay beside the aisle: stand in the aisle, straight across from it
+          const u = R[1].x - R[0].x, v = R[1].z - R[0].z, k = ((c.x - R[0].x) * u + (c.z - R[0].z) * v) / (u * u + v * v); at = [R[0].x + u * k, R[0].z + v * k]; look = [c.x, c.z]; o.bay = c; } }
       else if (id.startsWith('factory:')) { const q = G.FACTORY?.route?.find(r => r.id === id.slice(8)); if (q) { at = [q.x, q.z]; look = q.look; } }
       else if (id === 'mine:view') { const q = G.MINES?.moon, v = G.MINE_LAYOUT?.view, c = G.MINE_LAYOUT?.a; if (q && v) { const vx = v.x ?? v[0], vz = v.z ?? v[1]; at = [q.x + vx, q.z + vz]; look = [q.x + (c?.x ?? 0), q.z + (c?.z ?? 0)]; } }
       else { const q = this.spot(id); if (q) at = [q.x, q.z]; }
       if (at) { o.used = id; break; }
     }
     if (/^moon-(plant|digs)/.test(o.used)) this.missing.push(s.id);
-    [o.x, o.z] = open(D, at[0], at[1]); const q = this.site(s.look) || this.site(o.used.split('.')[0]); let [lx, lz] = look || [q?.x ?? o.x, q?.z ?? o.z - 12]; if (hypot(lx - o.x, lz - o.z) < 3) { lx = o.x; lz = o.z - 12; }
+    [o.x, o.z] = D.inside?.(at[0], at[1]) ? at : open(D, at[0], at[1]); o.indoor = !!D.inside?.(o.x, o.z); const q = this.site(s.look) || this.site(o.used.split('.')[0]); let [lx, lz] = look || [q?.x ?? o.x, q?.z ?? o.z - 12]; if (hypot(lx - o.x, lz - o.z) < 3) { lx = o.x; lz = o.z - 12; }
     const L = hypot(lx - o.x, lz - o.z); o.dir = [(lx - o.x) / L, (lz - o.z) / L]; o.look = { x: lx, z: lz };
-    if (s.actor) { const d = s.id === 'hall' ? 1.6 : 14, a = open(D, o.x + o.dir[0] * d, o.z + o.dir[1] * d, 0.8); o.actorAt = { x: a[0], z: a[1] }; } return o;
+    if (s.actor) { const d = s.id === 'hall' ? 1.6 : 14, a = o.bay ? [o.bay.x, o.bay.z] : open(D, o.x + o.dir[0] * d, o.z + o.dir[1] * d, 0.8); o.actorAt = { x: a[0], z: a[1] }; } return o;
   }
-  // places in an open ring, facing what there is to see
+  // places in an open ring, facing what there is to see. Where a wall or rail is in the way: the nearest free places on this side of it
   slots(now) {
-    const s = this.stops[this.i], n = this.people.length - 1, a0 = atan2(-s.dir[0], -s.dir[1]);
-    this.people.forEach((q, i) => { let x = s.x + s.dir[0] * 2.2, z = s.z + s.dir[1] * 2.2; const wide = this.fx.gap ? 1.9 : 0; if (i) { const a = a0 + ((i - 0.5) / n - 0.5) * PI * 1.15, r = 2.4 + (i % 2) * 0.7 + wide; x = s.x + sin(a) * r; z = s.z + cos(a) * r; } else if (s.id === 'hall') { x = s.x - s.dir[1] * 2.6 + s.dir[0]; z = s.z + s.dir[0] * 2.6 + s.dir[1]; }
-      for (let k = 0; k < 14 && this.D.rocks(x, z, 0.45).length; k++) { x += (s.x - x) * 0.12; z += (s.z - z) * 0.12; } q.slot = [x, z]; if (now) { q.x = x; q.z = z; q.y = this.D.ground(x, z); q.speed = 0; q.yaw = atan2(-(s.look.x - x), -(s.look.z - z)); } });
+    const s = this.stops[this.i], D = this.D, n = this.people.length - 1, a0 = atan2(-s.dir[0], -s.dir[1]), taken = [], solid = (x, z, r) => D.rocks(x, z, r).some(o => (o.h ?? o.r) > 0.3);
+    const seen = (x, z) => { const d = hypot(x - s.x, z - s.z), k = Math.ceil(d / 0.4); for (let i = 1; i <= k; i++) if (solid(s.x + (x - s.x) * i / k, s.z + (z - s.z) * i / k, i === k ? 0.45 : 0.36)) return false; return true; };
+    const across = (x, z) => abs((x - s.x) * s.dir[1] - (z - s.z) * s.dir[0]), gap = this.fx.gap && s.id === 'hall', free = (x, z, r) => taken.every(q => hypot(q[0] - x, q[1] - z) > r) && !(gap && across(x, z) < 1.9) && seen(x, z);
+    this.people.forEach((q, i) => {
+      let x, z; if (i) { const a = a0 + ((i - 0.5) / n - 0.5) * PI * 1.15, r = 2.4 + (i % 2) * 0.7 + (gap ? 1.9 : 0); x = s.x + sin(a) * r; z = s.z + cos(a) * r; } else if (s.id === 'hall') { x = s.x - s.dir[1] * 2.4 + s.dir[0]; z = s.z + s.dir[0] * 2.4 + s.dir[1]; } else { x = s.x + s.dir[0] * 2.2; z = s.z + s.dir[1] * 2.2; }
+      if (!free(x, z, 0.7)) { let best = null, e = 1e9; for (const near of [0.95, 0.8]) { if (best) break; for (let u = -7; u <= 7; u += 0.45) for (let v = -7; v <= 7; v += 0.45) { const c = hypot(u, v) + 0.4 * hypot(s.x + u - x, s.z + v - z); if (c < e && free(s.x + u, s.z + v, near)) { e = c; best = [s.x + u, s.z + v]; } } } if (best) [x, z] = best; else { x = s.x; z = s.z; } }
+      taken.push([x, z]); q.slot = [x, z]; if (now) { q.x = x; q.z = z; q.y = D.ground(x, z); q.speed = 0; q.yaw = atan2(-(s.look.x - x), -(s.look.z - z)); } });
   }
   get actors() {
-    const s = this.stops[this.i]; if (!s.actorAt) return []; const hall = s.id === 'hall', done = hall && this.fx.crate === 'delivered', k = done ? min(1, this.gone / 9) : 0, x = s.actorAt.x - s.dir[0] * 7 * k, z = s.actorAt.z - s.dir[1] * 7 * k;
+    const s = this.stops[this.i]; if (!s.actorAt) return []; const hall = s.id === 'hall', done = hall && this.fx.crate === 'delivered', k = done ? min(1, this.gone / 9) : 0, way = s.bay ? hypot(s.actorAt.x - s.x, s.actorAt.z - s.z) + 1.3 : 7, x = s.actorAt.x - s.dir[0] * way * k, z = s.actorAt.z - s.dir[1] * way * k;
     return [{ id: s.actor.id, x, z, y: this.D.ground(x, z), yaw: hall ? atan2(s.dir[0], s.dir[1]) : atan2(-s.dir[0], -s.dir[1]), carrying: hall && this.fx.crate !== 'down' && k < 1 ? 'crate' : null, task: hall ? (done && k < 1 ? 'walk' : 'stand') : this.fx.stone === 'slipping' ? 'pull' : 'stand' }];
   }
   get dialog() { const a = this.ask; return a && !this.queue.length && !this.line ? { speaker: this.nameOf(a.ask), lines: [a.text], choices: a.choices.map((c, i) => ({ text: c.text, tried: this.tried.includes(`${this.i}.${this.l}.${i}`) })) } : null; }
@@ -343,7 +349,8 @@ class Tour {
   get prompt() { if (this.dialog || this.line || this.launch && this.state !== 'done') return null; const q = this.beside(); return q ? 'Talk to ' + q.name : null; }
   interact() { if (!this.prompt) return false; const q = this.beside(); this.say(q.id, q.own[q.said++ % q.own.length], { look: 'player' }); return true; }
   get canSkip() { return this.state === 'walk' && this.leg - this.s > 25; }
-  skipWalk() { if (this.state !== 'walk') return null; this.queue = []; this.line = null; this.s = this.leg; this.state = 'gather'; this.away = false; this.slots(true); const s = this.stops[this.i], [x, z] = open(this.D, s.x - s.dir[0] * 4.6, s.z - s.dir[1] * 4.6, 0.6); this.player = { x, z }; this.refresh(); return { x, z, yaw: atan2(-s.dir[0], -s.dir[1]) }; }
+  skipWalk() { if (this.state !== 'walk') return null; this.queue = []; this.line = null; this.s = this.leg; this.state = 'gather'; this.away = false; this.slots(true); const s = this.stops[this.i], [x, z] = s.indoor ? this.room(s) : open(this.D, s.x - s.dir[0] * 4.6, s.z - s.dir[1] * 4.6, 0.6); this.player = { x, z }; this.refresh(); return { x, z, yaw: atan2(-s.dir[0], -s.dir[1]) }; }
+  room(s) { let b = [s.x, s.z], e = 1e9; for (let u = -7; u <= 7; u += 0.4) for (let v = -7; v <= 7; v += 0.4) { const d = hypot(u, v), x = s.x + u, z = s.z + v; if (d < e && this.people.every(q => hypot(q.x - x, q.z - z) > 0.9) && G.walkRoute(this.D, [s.x, s.z], [x, z], 0.4, 0.42, 400) && !this.D.rocks(x, z, 0.45).length) { e = d; b = [x, z]; } } return b; }
   refresh() {
     const g = this.people[0], P = this.player, s = this.stops[this.i], d = hypot(P.x - g.x, P.z - g.z);
     const text = this.state === 'done' ? 'The tour is over. Look around for as long as you like.' : this.away ? 'Go back to the group. The guide is waiting at the marker.' : this.state === 'walk' ? `Walk with the guide to ${s.name}.` : d > 16 ? `Join the group at ${s.name}.` : this.dialog ? 'Answer the question.' : this.state === 'gather' ? `Wait with the group at ${s.name}.` : this.launch ? 'Watch the launch with the group.' : `Look and listen at ${s.name}. Stay near the guide.`;
