@@ -21,7 +21,8 @@ const AI_HZ = 30;
 // push, power: largest motor push and power per kg.
 const LIMITS = {
   quad:  { r: 0.72, base: 1.27, lat: 0.58, brk: 0.50, tip: 0.80, lock: 0.63, land: 2, top: 31, low: 0.16, push: 9.5, power: 126 },
-  buggy: { r: 0.92, base: 2.29, lat: 0.58, brk: 0.50, tip: 1.00, lock: 0.56, land: 2.5, top: 34, low: 0.22, push: 9.4, power: 100 }
+  buggy: { r: 0.92, base: 2.29, lat: 0.58, brk: 0.50, tip: 1.00, lock: 0.56, land: 2.5, top: 34, low: 0.22, push: 9.4, power: 100 },
+  formula: { r: 1.05, base: 3.5, lat: 0.92, brk: 0.86, tip: 9, lock: 0.35, land: 3, top: 98, low: 0.05, push: 14, power: 790 }     // grip grows with speed: see G.formulaPlan and G.formulaDriver in js/formula.js
 };
 
 // Steering controller: soft = metres of error that use the full grip (larger is calmer), damp = damping, turn = yaw rate feedback, look = seconds ahead.
@@ -149,6 +150,7 @@ function dronePath(c, def, data) {              // height of the flight line: a 
 
 // ---------- speed plan ----------
 function speedPlan(c, kind, env, b) {           // b: { pace, brave, brk } 0..1 style numbers
+  if (kind === 'formula') return G.formulaPlan(c, env, b);
   const { n, ix, ds, k, y, mu } = c, g = env.g, v = new Float64Array(n), lim = LIMITS[kind];
   if (kind === 'drone') {
     const a = g * Math.tan(tiltOf(env)), top = Math.min(10, droneTop(env)) * (0.62 + 0.38 * b.pace);
@@ -195,6 +197,7 @@ function droneTop(env) {                        // level speed where air drag eq
 // ---------- NPC driver ----------
 // skill 0..1 sets how close to the limit the plan is, how steady the hands are and how fast it reacts. style: line, brave, push.
 function makeDriver(ev, unit, skill, style, seed) {
+  if (unit.vehicle.kind === 'formula') return G.formulaDriver(ev, unit, skill, style, seed);
   const v = unit.vehicle, c = ev.course, kind = v.kind, lim = LIMITS[kind], env = ev.env, rng = G.rng(seed);
   const form = 1 + (rng() - 0.5) * 0.05;          // good and bad days, from the race seed
   const p = { pace: (0.62 + 0.38 * skill) * form, brave: clamp(0.55 + 0.45 * skill + (style.brave || 0) * 0.15, 0.4, 1.15), brk: clamp((0.5 + 0.5 * skill) * form + (style.push || 0) * 0.04, 0.4, 1.02) };
@@ -379,7 +382,7 @@ G.makeEvent = (def, opts = {}) => {
 
   function gridSpot(q) {
     if (!c) { const p = def.points ? def.points[0] : def.start || [0, 0], e = def.points && def.points[1]; return [p[0], p[1], e ? Math.atan2(-(e[0] - p[0]), -(e[1] - p[1])) : def.yaw || 0]; }
-    const row = drone ? 5 : def.vehicle === 'buggy' ? 7.5 : 5.5, solo = ev.units.length === 1, back = solo ? 6 : 4 + q * row * 0.62;
+    const row = drone ? 5 : def.vehicle === 'buggy' ? 7.5 : def.vehicle === 'formula' ? 13 : 5.5, solo = ev.units.length === 1, back = solo ? 6 : 4 + q * row * 0.62;
     const i = c.ix(ev.gates[0].i - Math.round(back / c.ds)), base = solo ? 0 : (q % 2 ? 1 : -1) * (drone ? 2.8 : 2.4);
     let best = [1e9, 0]; for (let e = 0; e < 20; e++) { const o = base + (e % 2 ? 1 : -1) * Math.ceil(e / 2) * 0.4, [x, z] = c.at(i, o); let k = Math.abs(o - base); const w = drone ? 1.2 : LIMITS[def.vehicle].r + 0.5, f = [c.nz[i], -c.nx[i]];
       for (const r of data.rocks(x + f[0] * 7, z + f[1] * 7, 12) || []) { const dx = r.x - x, dz = r.z - z, a = dx * f[0] + dz * f[1], b = Math.abs(dx * c.nx[i] + dz * c.nz[i]); if ((r.h ?? 1) > 0.1 && a > -3 && a < 18 && b < r.r + w) k += 20 - Math.max(0, a); }   // free lane ahead
@@ -414,7 +417,7 @@ G.makeEvent = (def, opts = {}) => {
     const a = (u.px - g.x) * fx + (u.pz - g.z) * fz, b = (v.x - g.x) * fx + (v.z - g.z) * fz;
     if (a <= 0 && b > 0 && b - a < 20) {
       const f = a / (a - b), x = u.px + (v.x - u.px) * f - g.x, z = u.pz + (v.z - u.pz) * f - g.z, y = u.py + (v.y - u.py) * f - g.y, side = Math.abs(x * -fz + z * fx), R = g.width / 2;
-      if (drone ? hyp(side, y + 0.3) < R * 1.1 : side < R + 0.5) { pass(u); return; }
+      if (drone ? hyp(side, y + 0.3) < R * 1.1 : side < R + (def.vehicle === 'formula' ? 14 : 0.5)) { pass(u); return; }
       if (side < 60) { u.missed = true; u.behind = false; }
     }
     if (!u.missed && u.s > gateS(u.passed + 1) + 18) { u.missed = true; u.behind = false; }
@@ -496,6 +499,7 @@ G.makeEvent = (def, opts = {}) => {
       u.vehicle.step(dt, w);
       if (u.player) edge(u.vehicle);
     }
+    if (def.vehicle === 'formula') G.wake(all);
     if (all.length > 1 && G.collide) G.collide(all, dt);
     if (c) for (const u of ev.units) { locate(u); if (!hold && !u.finished && !(over && u.player)) gate(u); }
     if (ev.state === 'running' && !free) {
