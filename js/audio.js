@@ -98,7 +98,7 @@ G.makeAudio = () => {
     S(v.lp.frequency, me ? M.cut : clamp(M.cut / (1 + d / (M.far * 6 || 1)), 120, 9000)); S(v.air.gain, M.near); S(v.bl.frequency, M.body); S(v.body.gain, me ? M.bodyG : 0);
     const dead = o.state === 'crashed' ? 0 : 1; S(v.out.gain, reach * (me ? .95 : .6));
     if (v.kind === 'drone') {
-      const r = clamp(fin(o.rpm), 0, 1.3) * dead, f = Math.max(3, r * (W.g > 6 || W.rho > 1 ? 34 : 85)) * dop, k = Math.min(1, r * 1.5);
+      const r = clamp(fin(o.rpm), 0, 1.3) * dead, f = Math.max(3, o.craft?.rpm > 0 ? o.craft.rpm / 30 * dead : r * (W.rho > 1 ? 34 : 85)) * dop, k = Math.min(1, r * 1.5);
       S(v.b1.frequency, f); S(v.b2.frequency, f * 1.007); S(v.lfo.frequency, f); S(v.wh.frequency, Math.max(20, f * 11.5));
       S(v.bg.gain, k * (.2 + .12 * v.load)); S(v.cg.gain, k * .34); S(v.wg.gain, k * .03); return;
     }
