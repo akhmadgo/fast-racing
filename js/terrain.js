@@ -14,7 +14,10 @@ const LOOK = {
     soil: '', contrast: 1, aAmp: .40, bAmp: .25, aB: .05, bB: .06, grit: .6, rock: [.30, .25, .19], gravel: 2, small: { size: .55, sand: 1.6, cap: 900 } },
   titan: { exp: 1.25, sun: [0xffcf96, 1.3], hemi: [0xe0ac68, 0x5a4028, 2.5], env: 1, shade: .15, pen: 9, shadow: .5, ao: .95, disc: 2, discC: [0, 0, 0],
     sky: [[.46, .235, .068], [.36, .172, .044], [0, 0, 0], 10, [.22, .125, .036], 3], lo: .0, hi: .8, haze: 1.5, floor: 0x5a3a18,
-    soil: '', contrast: 1, aAmp: .45, bAmp: 1, aB: .05, bB: .34, grit: .6, rock: [.34, .27, .185], gravel: 4, small: { size: .8, sand: 1.1, cap: 1400 }, round: 1 }
+    soil: '', contrast: 1, aAmp: .45, bAmp: 1, aB: .05, bB: .34, grit: .6, rock: [.34, .27, .185], gravel: 4, small: { size: .8, sand: 1.1, cap: 1400 }, round: 1 },
+  proxima: { exp: 1.45, sun: [0xffbe88, 5.6], hemi: [0xa79c9a, 0x6a5040, 2.6], env: .9, shade: 0, pen: 1.6, shadow: .95, ao: .45, disc: .9999085, discC: [11, 6.2, 2.9],
+    sky: [[.36, .205, .125], [.045, .056, .085], [.65, .31, .12], 90, [.33, .15, .06], 4], lo: -.03, hi: .55, floor: 0x54402f,
+    soil: '', contrast: 1, aAmp: .35, bAmp: .55, aB: .05, bB: .14, grit: 1.1, rock: [.105, .088, .080], gravel: 4, small: { size: 1.1, sand: .8, cap: 1500 } }
 };
 const glv = v => `vec3(${v.map(n => n.toFixed(5)).join()})`, tick = () => new Promise(r => setTimeout(r));
 
@@ -161,27 +164,28 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
     c.fragmentShader = c.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 wp;varying float up;uniform sampler2D tD,tN;${SKY}`).replace('#include <color_fragment>', '#include <color_fragment>\nfloat gr=texture2D(tD,vec2(wp.x+wp.y*.7,wp.z-wp.y*.6)*.55).b+texture2D(tD,vec2(wp.x-wp.y,wp.z+wp.y*.4)*2.3).b-1.;diffuseColor.rgb*=(1.+gr*.8)*mix(1.25,1.,smoothstep(-.1,.45,up));')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\nfloat lt=texture2D(tN,wp.xz/${(N * S).toFixed(1)}+.5).a;${MOONK}reflectedLight.directDiffuse*=${L.shade ? `mix(${L.shade.toFixed(2)},1.,lt)` : 'lt'}${airless ? '*moonK' : ''};`).replace('#include <tonemapping_fragment>', HAZE + '\n#include <tonemapping_fragment>'); };
   rockMat.customProgramCacheKey = () => id + 'rock';
-  const inst = (g, m, n) => { const o = new T.InstancedMesh(own(g), m, n); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.count = 0; scene.add(o); junk.push(o); return o; };
-  const big = W.rock ? [1, 2, 3].map(k => inst(rockGeo(T, k, 4, L.round), rockMat, 260)) : [], tiny = [4, 5, 6].map(k => inst(rockGeo(T, k, 1, L.round), rockMat, L.small.cap / 3 | 0)), shrubMat = data.plants ? own(new T.MeshLambertMaterial({ map: own(shrubTex(T)), alphaTest: .3, side: T.DoubleSide })) : null, shrubs = shrubMat && inst(shrubGeo(T), shrubMat, 2600);
+  const inst = (g, m, n) => { const o = new T.InstancedMesh(own(g), m, n); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; o.count = 0; o.all = o.close = 0; o.onBeforeShadow = () => { o.count = o.close; }; o.onAfterShadow = () => { o.count = o.all; }; scene.add(o); junk.push(o); return o; };
+  const big = W.rock ? [1, 2, 3].map(k => inst(rockGeo(T, k, 3, L.round), rockMat, 260)) : [], tiny = [4, 5, 6].map(k => inst(rockGeo(T, k, 1, L.round), rockMat, L.small.cap / 3 | 0)), shrubMat = data.plants ? own(new T.MeshLambertMaterial({ map: own(shrubTex(T)), alphaTest: .3, side: T.DoubleSide })) : null, shrubs = shrubMat && inst(shrubGeo(T), shrubMat, 2600);
   if (shrubMat) shrubMat.onBeforeCompile = c => { c.fragmentShader = c.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;'); };   // leaves are lit as one round bush, not card by card
   const M4 = new T.Matrix4(), q4 = new T.Quaternion(), p3 = new T.Vector3(), s3 = new T.Vector3(), eu = new T.Euler(), col = new T.Color(), h3 = G.hash3; let bigKey = '', tinyKey = '', hole = null;
-  const set = (m, i, x, y, z, sx, sy, sz, a, r, g, b) => { eu.set(0, a, 0); M4.compose(p3.set(x, y, z), q4.setFromEuler(eu), s3.set(sx, sy, sz)); m.setMatrixAt(i, M4); m.setColorAt(i, col.setRGB(r, g, b)); }, done = (m, n) => { m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; };
+  const set = (m, i, x, y, z, sx, sy, sz, a, r, g, b) => { eu.set(0, a, 0); M4.compose(p3.set(x, y, z), q4.setFromEuler(eu), s3.set(sx, sy, sz)); m.setMatrixAt(i, M4); m.setColorAt(i, col.setRGB(r, g, b)); }, done = (m, n, close = n) => { m.count = m.all = n; m.close = close; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; };
   const inHole = (x, z) => hole && x > hole.x0 && x < hole.x1 && z > hole.z0 && z < hole.z1;
-  function placeBig(x, z) { const C = 24, a = Math.round(x / C), b = Math.round(z / C), key = a + ',' + b; if (key === bigKey) return; bigKey = key; const n = [0, 0, 0]; let k = 0;
-    for (const o of data.rocks(a * C, b * C, shrubs ? 480 : 420)) { if (inHole(o.x, o.z)) continue; const y = ground(o.x, o.z), u = h3(o.seed, 3, 21), v = .75 + .5 * h3(o.seed, 5, 22);
+  function placeBig(x, z) { const C = 24, a = Math.round(x / C), b = Math.round(z / C), key = a + ',' + b; if (key === bigKey) return; bigKey = key; const n = [0, 0, 0], X = a * C, Z = b * C, near = []; let k = 0, kn = 0;       // nearest first: only those can throw a shadow you see
+    const list = data.rocks(X, Z, shrubs ? 480 : 420); for (const o of list) o.d = Math.hypot(o.x - X, o.z - Z); list.sort((p, q) => p.d - q.d);
+    for (const o of list) { if (inHole(o.x, o.z) || o.r < o.d * .0014) continue; if (o.d > 62 && !near.length) { near.push(...n); kn = k; } const y = ground(o.x, o.z), u = h3(o.seed, 3, 21), v = .75 + .5 * h3(o.seed, 5, 22);
       if (o.kind === 'shrub') { if (k < 2600) set(shrubs, k++, o.x, y - .06, o.z, o.wide, o.h, o.wide, u * 6.28, v * .95, v * .97, v * .88); }
       else { const t = u * 3 | 0; if (n[t] < 260) set(big[t], n[t]++, o.x, y + (L.round ? .05 : -.12) * o.h, o.z, o.r, o.h, o.r, v * 9, L.rock[0] * v, L.rock[1] * v, L.rock[2] * v); } }
-    big.forEach((m, t) => done(m, n[t])); if (shrubs) done(shrubs, k); }
+    big.forEach((m, t) => done(m, n[t], near.length ? near[t] : n[t])); if (shrubs) done(shrubs, k, near.length ? kn : k); }
   // stones of a few centimetres right around the vehicle
   const gravel = L.gravel ? inst(rockGeo(T, 9, 0, L.round), rockMat, 1500) : null; let gravKey = ''; if (gravel) gravel.castShadow = false;
   function placeGravel(x, z) { const C = 1.5, ci = Math.round(x / C), cj = Math.round(z / C), key = ci + ',' + cj; if (!gravel || key === gravKey) return; gravKey = key; let n = 0;
     for (let j = cj - 13; j <= cj + 13; j++) for (let i = ci - 13; i <= ci + 13; i++) for (let k = 0; k < L.gravel; k++) { const px = (i + h3(i, j, k * 4 + 31)) * C, pz = (j + h3(i, j, k * 4 + 32)) * C, d = Math.hypot(px - ci * C, pz - cj * C), u = h3(i, j, k * 4 + 33); if (d > 19 || n >= 1500 || inHole(px, pz)) continue;
       if (airless ? h3(i >> 3, j >> 3, 40) < .3 : h3(i, j, k * 4 + 34) * .7 + .1 < data.softAt(px, pz)) continue; const q = Math.min(1, (19 - d) / 5), r = q * .011 / Math.pow(1 - u * .985, .45), v = .7 + .6 * h3(j, i, k); if (r > .003) set(gravel, n++, px, ground(px, pz) + r * .2, pz, r, r * .7, r * .8, u * 50, L.rock[0] * v, L.rock[1] * v, L.rock[2] * v); }
     done(gravel, n); }
-  function placeTiny(x, z) { const C = 5, ci = Math.round(x / C), cj = Math.round(z / C), key = ci + ',' + cj; if (key === tinyKey) return; tinyKey = key; const n = [0, 0, 0], cap = tiny[0].instanceMatrix.count, Q = 17, X = ci * C, Z = cj * C;
+  function placeTiny(x, z) { const later = [], C = 5, ci = Math.round(x / C), cj = Math.round(z / C), key = ci + ',' + cj; if (key === tinyKey) return; tinyKey = key; const n = [0, 0, 0], cap = tiny[0].instanceMatrix.count, Q = 17, X = ci * C, Z = cj * C;
     for (let j = cj - Q; j <= cj + Q; j++) for (let i = ci - Q; i <= ci + Q; i++) for (let k = 0; k < 4; k++) { const u = h3(i, j, k * 5 + 1), r = Math.min(.24, .028 * L.small.size / Math.pow(1 - u * .985, .62)), px = (i + h3(i, j, k * 5 + 2)) * C, pz = (j + h3(i, j, k * 5 + 3)) * C, d = Math.hypot(px - X, pz - Z);
-      if (d > 82 || r < d * .0021 || Math.max(Math.abs(px), Math.abs(pz)) > HALF || inHole(px, pz)) continue; if (L.small.sand && h3(i, j, k * 5 + 6) < (data.softAt(px, pz) - .25) * L.small.sand) continue; const t = h3(i, j, k * 5 + 4) * 3 | 0; if (n[t] >= cap) continue; const v = .6 + .6 * h3(j, i, k); set(tiny[t], n[t]++, px, ground(px, pz) + r * .08, pz, r, r * (.45 + .4 * h3(i, j, k * 5 + 5)), r * .85, u * 40, L.rock[0] * v, L.rock[1] * v, L.rock[2] * v); }
-    tiny.forEach((m, t) => done(m, n[t])); }
+      if (d > 82 || r < d * .0021 || Math.max(Math.abs(px), Math.abs(pz)) > HALF || inHole(px, pz)) continue; if (L.small.sand && h3(i, j, k * 5 + 6) < (data.softAt(px, pz) - .25) * L.small.sand) continue; const t = h3(i, j, k * 5 + 4) * 3 | 0; if (n[t] >= cap) continue; const v = .6 + .6 * h3(j, i, k), put = () => { if (n[t] < cap) set(tiny[t], n[t]++, px, ground(px, pz) + r * .08, pz, r, r * (.45 + .4 * h3(i, j, k * 5 + 5)), r * .85, u * 40, L.rock[0] * v, L.rock[1] * v, L.rock[2] * v); }; if (d < 30) put(); else later.push(put); }
+    const near = n.slice(); later.forEach(f => f()); tiny.forEach((m, t) => done(m, n[t], near[t])); }
 
   // ---------- dents ----------
   const patchMat = mat('dent'), dents = []; let nextDent = 0;
