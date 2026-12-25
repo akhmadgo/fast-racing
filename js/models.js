@@ -72,7 +72,7 @@ function body(earth) {
   else { b.add(rbox(.27, .28, .05, .03), trim, 0, .28, -.095); b.add(rbox(.27, .32, .05, .03), trim, 0, .29, .1); b.add(cyl(.06, .08, .07, 12), D, 0, .53, 0); }
   L.torso = b.done(); b = new Build();
   if (!earth) { b.add(ball(.158, 18, 11), white, 0, .15, .005, 0, 0, 0, 1, 1.05, 1.04); b.add(new T.SphereGeometry(.163, 16, 8, PI * 1.12, PI * .76, PI * .24, PI * .42), visor, 0, .15, .002, 0, 0, 0, 1, 1.05, 1.05); b.add(new T.TorusGeometry(.12, .018, 5, 18), alu, 0, .012, 0, PI / 2); b.both(k => { b.add(rbox(.035, .06, .06, .012), trim, k * .165, .17, -.02); b.add(cyl(.016, .02, .016, 10), lamp, k * .165, .185, -.055, PI / 2); }); b.add(rbox(.03, .014, .11, .005), paint, 0, .315, .01, .06); }
-  else { b.add(ball(.135, 18, 12), paint, 0, .14, .01, 0, 0, 0, .95, 1.06, 1.12); b.add(loft([{ z: -.21, y: .075, w: .09, h: .07 }, { z: -.14, y: .08, w: .17, h: .09 }, { z: -.05, y: .085, w: .22, h: .1 }], 16), paint); b.add(new T.SphereGeometry(.137, 14, 6, PI * 1.18, PI * .64, PI * .36, PI * .22), glass, 0, .15, -.018, 0, 0, 0, .95, 1.05, 1.1); b.add(rbox(.2, .014, .17, .006), trim, 0, .262, -.14, .22); b.add(rbox(.24, .035, .02, .01), trim, 0, .15, .16); }
+  else { b.add(ball(.135, 18, 12), paint, 0, .14, .01, 0, 0, 0, .95, 1.06, 1.12); b.add(loft([{ z: -.21, y: .075, w: .09, h: .07 }, { z: -.14, y: .08, w: .17, h: .09 }, { z: -.05, y: .085, w: .22, h: .1 }], 16), paint); b.add(new T.SphereGeometry(.137, 14, 6, PI * 1.18, PI * .64, PI * .36, PI * .22), glass, 0, .15, -.018, 0, 0, 0, .95, 1.05, 1.1); b.add(rbox(.19, .014, .15, .006), trim, 0, .245, -.15, -.08); b.add(rbox(.24, .035, .02, .01), trim, 0, .15, .16); }
   L.head = b.done();
   const joint = (b, r, y) => { if (!earth) for (let k = -1; k < 2; k++) b.add(new T.TorusGeometry(r, .011, 4, 10), suitD, 0, y + k * .022, 0, PI / 2); };
   b = new Build(); b.add(limb(.27, .078 * R, .062 * R), J); b.add(ball(.088 * R, 14, 10), earth ? trim : J); joint(b, .06, .25); if (!earth) b.add(cyl(.0815, .022, .0815, 16), paint, 0, .09, 0); L.uarm = b.done();
@@ -158,7 +158,7 @@ const IN = { quad: { piv: [.13, .33, .47], arm: .33, hubIn: .1, shockTop: [.13, 
   buggy: { piv: [.24, .4, .58], arm: .42, hubIn: .12, shockTop: [.36, .97], shockR: .045, trail: [.5, .42, .2], bars: [0, .95, -.2], tilt: -.42 } };
 
 G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust } = {}) => {
-  load(); const L = lib[kind], K = IN[kind], mat = material(color), root = new T.Group(), part = {}, all = [], P = G.SPEC && G.SPEC[kind]; if (dust !== undefined) mat.userData.u.uDust.value.set(dust);
+  load(); const L = lib[kind], K = IN[kind], mat = material(color), root = new T.Group(), part = {}, all = [], P = G.SPEC && G.SPEC[kind]; mat.userData.u.uDust.value.set(dust ?? { moon: 0x77756f, earth: 0xc4b48e, titan: 0x8a4a20 }[world] ?? 0xa8764a);
   const mesh = (g, par = root, name) => { const o = new T.Mesh(g, mat); o.castShadow = o.receiveShadow = true; par.add(o); all.push(o); if (name) part[name] = o; return o; };
   const up = V3(0, 1, 0), a = V3(), b = V3(), c = V3(), q = new T.Quaternion(), debris = []; let broken = false, shown = null;
 
@@ -212,7 +212,7 @@ G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust } = {}) 
     const throwOff = (objs, r, spread, spin, flat) => { const g = new T.Group(), at = V3(), M = objs.filter(o => o && (o.visible || kind === 'drone')); if (!M.length) return; for (const o of M) at.add(b.copy(o.geometry.boundingSphere.center).applyMatrix4(o.matrixWorld)); at.divideScalar(M.length); g.position.copy(at);
       for (const o of M) { const m = new T.Mesh(o.geometry, mat); m.castShadow = m.receiveShadow = true; o.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.position.sub(at); g.add(m); } for (const o of M) o.visible = false; scene.add(g);
       const out = at.clone().sub(root.position).setY(0).normalize(), s = h.v * spread * (.5 + random() * .7); debris.push({ g, scene, r, flat, rest: 0, v: V3(h.vx * .6 + out.x * s + rn() * s * .3, abs(h.vy) * .15 + 1 + s * .5 * random() + (h.into || 0) * .12, h.vz * .6 + out.z * s + rn() * s * .3), w: V3(rn(), rn(), rn()).multiplyScalar(spin * (.4 + k)) }); };
-    if (kind === 'drone') { for (const r of rot) { r.d.material.opacity = 0; r.bl.forEach(m => throwOff([m], .012, .35, 14, 1)); } if (h.v > 3) { throwOff([part.panel], .02, .2, 7, 1); for (let i = 0; i < 4; i++) if (random() < .3 + k) throwOff([part['leg' + i]], .015, .25, 9, 1); } return; }
+    if (kind === 'drone') { for (const r of rot) { r.d.material.opacity = 0; r.bl.forEach(m => throwOff([m], .012, .35, 14, 1)); } if (h.v > 3) { throwOff([part.panel], .02, .2, 7, 1); for (let i = 0; i < 4; i++) if (random() < .3 + k) throwOff([part['leg' + i]], .015, .25, 9, 1); throwOff([part.chassis, ...rot.map(r => r.g.children[0])], .09, .04, 2.5, 3); } return; }
     const wh = [0, 1, 2, 3].sort(() => random() - .5).slice(0, 1 + Math.round(k * 2)); for (const i of wh) throwOff([part['wheel' + i]], P.wid[i < 2 ? 0 : 1] / 2, .3, 8, 2);
     if (kind === 'quad') { throwOff([part.nose], .16, .22, 5); for (const n of ['ff1', 'ff-1', 'rf1', 'rf-1']) if (random() < .35 + k * .6) throwOff([part[n]], .05, .3, 8, 1); if (k > .5) throwOff([part.seat], .08, .2, 5); if (pilot) throwOff([pilot.torso, pilot.head, ...pilot.limbs.flatMap(l => [l.ua, l.fa, l.th, l.sh, l.ft])], .24, .12, 2.2, 3); }
     else { throwOff([part.nose], .2, .18, 4); for (const n of ['side1', 'side-1', 'rear1', 'rear-1', 'front1', 'front-1']) if (random() < .3 + k * .5) throwOff([part[n]], .08, .22, 6, 1); if (random() < .3 + k * .5) throwOff([part.roof], .05, .2, 4, 1); }
@@ -225,6 +225,7 @@ G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust } = {}) 
   function reset() { clear(); broken = false; shown = null; for (const o of all) o.visible = true; }
 
   return { root, kind, parts: part, material: mat, eye: kind === 'quad' ? [0, 1.44, .28] : kind === 'buggy' ? [0, 1.32, .1] : [0, .2, -.14],
+    // world: 'earth' gives desert riding gear, anything else a space suit; it also sets the colour of the dirt. eye: driver's eye point in body axes.
     // hide what would block the driver's own view
     firstPerson(on) { if (pilot && !broken && on !== shown) { shown = on; pilot.torso.visible = pilot.head.visible = !on; for (const l of pilot.limbs) l.ua.visible = l.th.visible = !on; } },
     update(v, dt) { root.position.set(v.x, v.y, v.z); root.quaternion.set(v.q[0], v.q[1], v.q[2], v.q[3]); rig(v, dt); const u = mat.userData.u; u.uTail.value = v.brake > .05 || v.hand ? 4 : .7; u.uDirt.value = min(.55, .06 + (v.dist || 0) / 4000); if (broken) { fly(v, dt); if (v.state !== 'crashed') reset(); } },
