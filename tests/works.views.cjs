@@ -41,3 +41,4 @@ module.exports.factory = [
   ['factory-bench', hall, { p: [26, 1.7, 4.6], t: [27, 1.4, 10], fov: 68, design: { frame: 'clog', arms: 'light', tool: 'drums', battery: 'medium', ballast: 'b100' } }],
   ['factory-test', hall, { p: [24, 1.8, -.2], t: [24.6, 1, -5], fov: 70, test: ['tell', 'orders', 'people', 'home', 'self', 'work'], run: 2.4 }],
 ];
+module.exports.memory = [['factory-memory', () => { const s = stage('moon'), f = G.makeFactory({ seed: 5 }), v = G.makeFactoryView(f, s, null), F = G.FACTORY, at = { x: F.x, z: F.z }, away = { x: F.x + 900, z: F.z }, out = []; for (let i = 0; i < 4; i++) { for (let k = 0; k < 30; k++) { f.step(1); v.update(.05, at); } snap(s, [40, 20, 60], [0, 0, 0]); const a = R.info.memory.geometries; v.update(.05, away); snap(s, [40, 20, 60], [0, 0, 0]); out.push([a, R.info.memory.geometries, R.info.memory.textures]); } return out; }, {}]];
