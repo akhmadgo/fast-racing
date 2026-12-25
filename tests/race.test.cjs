@@ -2,7 +2,7 @@
 // `node tests/race.test.cjs <event id>` runs one event. `--logic` runs only the logic checks. RACE_LIVE=1 tests uncommitted physics.
 const L = require('./race.lib.cjs'), S = require('./race.stub.cjs'), cp = require('child_process'), os = require('os');
 const arg = process.argv[2], fails = []; const ok = (c, m) => { if (!c) fails.push(m); return !!c; };
-const AUTO = 0.97, WEAK = 0.3, LEVELS = [1, 0.8, 0.6, 0.45, WEAK];
+const AUTO = 0.97, WEAK = 0.3, MID = 0.75, LEVELS = [1, 0.8, 0.6, 0.45, WEAK];
 
 function driveTo(ev, tests) { const dt = 1 / 120; return (sec, input) => { for (let t = 0; t < sec; t += dt) { ev.step(dt, typeof input === 'function' ? input(ev) : input); tests?.(ev); } }; }
 
@@ -60,14 +60,14 @@ function catalogue() {
 
 async function one(id) {
   const def = G.EVENTS.find(e => e.id === id), rows = [], race = def.unit === 'place', f = v => v == null ? '-' : v.toFixed(1); let rivals = null, gate = 0;
-  const plan = [[AUTO, 1], [AUTO, 2], [AUTO, 3], ...LEVELS.slice(0, -1).map(s => [s, 1]), [WEAK, 1], [WEAK, 2], [WEAK, 3]], best = {};
+  const plan = [[AUTO, 1], [AUTO, 2], [AUTO, 3], ...LEVELS.slice(0, -1).map(s => [s, 1]), [WEAK, 1], [WEAK, 2], [WEAK, 3], [MID, 7]], best = {};
   for (const [skill, seed] of plan) {
     let hold = 0, worstGate = 0, lastNext = -1; const r = await L.run(def, { skill, seed, all: race, each: ev => { if (ev.next !== lastNext) { lastNext = ev.next; hold = 0; } else if (ev.state === 'running') { hold += 1 / 120; worstGate = Math.max(worstGate, hold); } } });
     const R = r.result, tag = `skill ${skill} seed ${seed}`; gate = Math.max(gate, worstGate);
     ok(!r.nan, tag + ': NaN'); ok(R, tag + ': did not end'); if (!R) continue;
     ok(!r.tele, `${tag}: ${r.tele} jumps in position`); ok(r.worst <= 5, `${tag}: player AI stuck ${f(r.worst)} s`);
     ok(R.medal === G.medalFor(def, R.value), tag + ': medal does not match value'); ok(R.table.every((x, i, a) => x.place === i + 1 && (!i || (x.time ?? 1e9) >= (a[i - 1].time ?? 1e9))), tag + ': table order'); ok(R.table.find(x => x.player).place === R.place, tag + ': place');
-    if (skill === AUTO) ok(R.medal === 'gold' || R.medal === 'silver', `${tag}: autopilot got ${R.medal} (${f(R.value)}) ${R.why}`); if (skill === WEAK) ok(R.medal, `${tag}: weak driver got no medal (${f(R.value)}) ${R.why}`);
+    if (skill === AUTO) ok(R.medal === 'gold' || R.medal === 'silver', `${tag}: autopilot got ${R.medal} (${f(R.value)}) ${R.why}`); if (skill === WEAK || skill === MID) ok(R.medal, `${tag}: driver got no medal (${f(R.value)}) ${R.why}`);
     if (race) for (const n of r.rivals) { ok(n.time, `${tag}: ${n.name} did not finish`); ok(n.worst <= 5, `${tag}: ${n.name} stuck ${f(n.worst)} s`); const row = R.table.find(x => x.name === n.name); if (n.time && row.projected) ok(Math.abs(row.time - n.time) < 0.2 * n.time, `${tag}: ${n.name} projected ${f(row.time)}, real ${f(n.time)}`); if (n.time && !row.projected) ok(Math.abs(row.time - n.time) < .02, tag + ': time of ' + n.name); }
     if (skill === AUTO && seed === 1) rivals = r.rivals; rows.push({ skill, seed, value: R.value, time: R.time, medal: R.medal, crashes: r.crashes, rec: r.recoveries, top: r.top, npc: [r.rivals.reduce((a, n) => a + n.crashes, 0), r.rivals.reduce((a, n) => a + n.rec, 0)] });
   }

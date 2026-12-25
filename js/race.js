@@ -201,8 +201,8 @@ function makeDriver(ev, unit, skill, style, seed) {
   if (ev.def.kind === 'jump') p.land = 6;         // a jump event is about flying: accept a harder landing
   const plan = speedPlan(c, kind, env, p), wob = (1 - skill) * 1.3;
   const d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: null };
-  let off = 0, drift = 0, aim = 0, crawl = 0, still = 0, back = 0, backs = 0, down = 0, side = 1, lastS = 0, acc = 0, lastDelta = 0, was = v.state;
-  const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0 };
+  let off = 0, drift = 0, aim = 0, crawl = 0, ax = 0, az = 0, still = 0, back = 0, backs = 0, down = 0, side = 1, lastS = 0, acc = 0, lastDelta = 0, was = v.state;
+  const slowG = clamp(Math.sqrt(3.7 / env.g), 1, 1.7), inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0 };
   d.input = inp;
   const pick = (i, sp, lat) => {                // choose a lane near the racing line: clear of rocks and of other vehicles
     const far = Math.max(12, sp * 1.7), m = Math.ceil(far / c.ds); let best = 1e18, bo = 0, slow = 1e9;
@@ -239,10 +239,11 @@ function makeDriver(ev, unit, skill, style, seed) {
     if (stop) { inp.gas = 0; inp.brake = fwd > 0.6 ? 0.5 : 0; inp.handbrake = fwd <= 0.6; inp.steer *= 0.9; if (c.closed) steer(i, fwd, h); inp.gas = 0; return inp; }
     inp.handbrake = false;
     // stuck: back out, turning the other way each time
+    const far = hyp(v.x - ax, v.z - az); if (back <= 0 && far > 0.35) { ax = v.x; az = v.z; still = Math.max(0, still - 0.6); }   // creeping away in low gravity is not being stuck
     if (sp < 0.8 && back <= 0 && !v.airborne) { still += h; d.stuckTime += h; d.worstStuck = Math.max(d.worstStuck, d.stuckTime); } else { still = Math.max(0, still - h * 2); if (sp > 1.5 && Math.abs(moving) > 5) { d.stuckTime = 0; lastS = unit.s; if (moving > 12) backs = 0; } }
-    if (still > 1.2) { still = 0; back = 1.3 + 0.6 * Math.min(backs, 6); backs++; d.recoveries++; side = backs % 2 ? -Math.sign(aim || 1) : -side; }
+    if (still > 1.2 * slowG) { still = 0; ax = v.x; az = v.z; back = (1.3 + 0.6 * Math.min(backs, 6)) * slowG; backs++; d.recoveries++; side = backs % 2 ? -Math.sign(aim || 1) : -side; }
     if (back > 0) {
-      back -= h; inp.gas = 0; inp.brake = 1; inp.steer = side * 0.8; inp.lean = 0;
+      back -= h; if (far > 2.5 + backs) back = Math.min(back, 0); inp.gas = 0; inp.brake = 1; inp.steer = side * 0.8; inp.lean = 0;
       if (backs > 3 && back < 0.4) { inp.brake = 0; inp.gas = 1; }
       if (back <= 0) { off = -side * Math.min(3, 1 + backs); }
       return inp;
