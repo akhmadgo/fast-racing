@@ -22,6 +22,8 @@
 //   mission.checkpoint         [x, z] where a retry should put the player.
 //   mission.save() / load(o)   plain JSON object.
 //   G.storyParking(def, data, sites) -> [{ kind, x, z, yaw }] clear parking places for def.vehicles, outside and facing away.
+//   mission.tour               null or the running tour (see G.makeTour in js/story.js): people and robots to draw, subtitles, launch. Only in the mission with id 'tour',
+//                              def.optional = true. ctx.sites = G.sitesData(world, data) must be given, or data.rawGround. Its question uses mission.dialog like any other.
 //   def.start                  spot id where the player stands at the start. def.vehicles [{ kind, spot }] parked near those spots.
 //   def.robots                 [{ id, spot }] where each robot should be when the mission starts, within a few metres of the spot, on ground a person can reach.
 //
@@ -124,6 +126,11 @@ G.MISSIONS = [
       gauges: [{ label: 'Outside radiation', from: 5, to: 90, over: 20, unit: '% of peak' }], radio: [B, 'I am Bracket. I put soil on the shelter. Crew gets half a metre at least. You have a crew tag, so you go under it.'],
       say: [[V, 'That is why Bracket covers us in dirt. Half a metre of plain soil stops most of it. We have two.'], [B, 'Crew tag means cover. It is my first duty.'], [V, 'Remember that. It will be annoying later.']], fxDone: { alarm: false }, note: 'Bracket covers anything with a crew tag.' }
   ], reward: 'Plant checked. You know what the soil is for.' },
+
+// optional, cannot fail, can be played again from the event list
+{ id: 'tour', chapter: 2, world: 'moon', title: 'The visitors', optional: true, needs: ['m1'], start: 'moon-base.radio', vehicles: [], robots: [],
+  brief: 'Join a guided walk: the robot factory, the mine, a ship on its pad, and a launch.',
+  steps: [{ id: 'tour', type: 'tour', text: 'Go out through the lock and join the tour group at the base entrance.' }], reward: 'You have seen the works. Priit has 31 answers.' },
 
 { id: 'm2', chapter: 2, world: 'moon', title: 'The crate that keeps vanishing', needs: ['m1'], start: 'moon-base.stores', robots: [{ id: 'tally', spot: 'moon-crate.log' }, { id: 'bracket', spot: 'moon-crate.crate' }], vehicles: [{ kind: 'quad', spot: 'moon-base.stores' }],
   brief: 'Bracket keeps burying the crate with the spare heater. Find out why and stop it.',
@@ -269,7 +276,7 @@ G.MISSIONS = [
   brief: 'The homing lamp goes dark whenever somebody comes to look at it. Ships need it lit.',
   steps: [
     { id: 'hear', type: 'talk', at: 'titan-base.radio', text: 'Answer the radio in the Titan base.', fx: { lamp: true },
-      say: [[A, 'The lamp out there is our way home. A ship can jump toward a lit lamp. It cannot jump toward a dark one.'], [V, 'It burns for days. I walk over to admire it, it goes out. I walk away, it comes on. I try not to take it personally.']], note: 'The lamp goes out when a person comes near.' },
+      say: [[A, 'The lamp out there is our way home. The ring can bring a ship back to a lit lamp. It cannot find a dark one.'], [V, 'It burns for days. I walk over to admire it, it goes out. I walk away, it comes on. I try not to take it personally.']], note: 'The lamp goes out when a person comes near.' },
     { id: 'watch', type: 'fly', points: ['titan-lamp.lamp'], r: 25, hold: 8, text: 'Fly the drone to the lamp and hover near it. See if the lamp stays lit.', done: 'The lamp stays lit with the drone beside it.', note: 'The lamp stays lit when only a drone is near.',
       say: [[V, 'So it does not mind being watched. It minds you.']] },
     { id: 'walk', type: 'goto', at: 'titan-lamp.lamp', r: 7, foot: true, text: 'Now go to the lamp yourself and walk up to it.', done: 'The lamp goes out.', fxDone: { lamp: false } },
@@ -293,7 +300,7 @@ G.MISSIONS = [
   brief: 'Load the new lamp, choose the last cargo, and leave for the nearest star.',
   steps: [
     { id: 'talk', type: 'talk', at: 'titan-base.radio', text: 'Answer the radio in the Titan base.',
-      say: [[A, 'The nearest star is Proxima, 4.2 light years away. At the speed of Voyager 1, that is a trip of about 73,000 years.'], [V, 'I packed snacks for eleven minutes.'], [A, 'The jump drive needs cold, and distance from the Sun. That is why we came out here to use it.'], [Q, 'How does it work?'], [A, 'It does. We are still arguing about the how.']] },
+      say: [[A, 'The nearest star is Proxima, 4.2 light years away. At the speed of Voyager 1, that is a trip of about 73,000 years.'], [V, 'I packed snacks for eleven minutes.'], [A, 'The ring that throws the ship only works in the cold, far from the Sun. That is why we came out here.'], [Q, 'How does it work?'], [A, 'It does. We are still arguing about the how.']] },
     { id: 'core', type: 'carry', item: 'lamp core', from: 'titan-base.stores', to: 'titan-ship.bay', text: 'Pick up the lamp core at the base stores.', text2: 'Take the lamp core to the cargo bay of the ship. Use the buggy.' },
     { id: 'last', type: 'choice', at: 'titan-ship.bay', text: 'Choose the last 40 kilograms of cargo, at the ship\'s cargo bay.', free: true,
       say: [[V, 'There are 40 kilograms left. Three people want it. You are the only one who has not asked.']],
@@ -408,14 +415,15 @@ class Mission {
   get carrying() { const s = this.cur; return s?.type === 'carry' && this.got ? s.item : null; }
   say(speaker, text) { this.radio = { speaker, text, n: (this.radio?.n || 0) + 1 }; }
   enter() {
-    const s = this.cur; Object.assign(this, { t: 0, held: 0, p: 0, holding: false, got: false, page: -1, talk: '', travel: null });
+    const s = this.cur; this.tour = s?.type === 'tour' ? this.newTour() : null; Object.assign(this, { t: 0, held: 0, p: 0, holding: false, got: false, page: -1, talk: '', travel: null });
     if (!s) { this.state = 'done'; return; }
     if (s.fx) Object.assign(this.fx, s.fx);
     if (s.gauges) { this.gdef = s.gauges; this.gset = []; }
     if (s.radio) this.say(...s.radio);
   }
+  newTour() { const c = this.ctx; return c.data && G.makeTour ? G.makeTour({ data: c.data, sites: c.sites || G.sitesData(this.def.world, c.data), seed: this.def.seed || 7 }) : null; }
   target() {
-    const s = this.cur; if (!s) return null;
+    const s = this.cur; if (!s) return null; if (this.tour) { const o = this.tour.objective; return { x: o.x, z: o.z, r: 14 }; }
     const at = s.points ? s.points[min(this.p, s.points.length - 1)] : s.type === 'carry' ? (this.got ? s.to : s.from) : s.at;
     return at ? G.storyTarget(at, this.ctx, s) : null;
   }
@@ -423,6 +431,7 @@ class Mission {
   look() {                                                   // objective, prompt and hint
     const s = this.cur, c = this.ctx; this.prompt = null;
     if (!s) { this.objective = { text: 'Mission complete.', x: null, z: null, y: null, distance: 0, prompt: null, hint: null, hold: 1 }; return; }
+    if (this.tour) { const o = this.tour.objective; this.prompt = c.mode === 'walk' ? this.tour.prompt : null; this.near = o.distance < 16; this.objective = { ...o, text: this.tour.i || this.tour.state !== 'gather' || this.near ? o.text : s.text, prompt: this.prompt, hint: null, hold: 0 }; return; }
     const g = this.target(), me = this.who(), d = g && me ? hypot(me.x - g.x, me.z - g.z) : 0;
     const reach = s.r && !['use', 'talk', 'carry', 'choice', 'travel'].includes(s.type) ? s.r : (g?.r || 3) + 1.5;
     this.near = !g || d <= reach; let hint = null;
@@ -448,6 +457,7 @@ class Mission {
     return o;
   }
   get dialog() {
+    if (this.tour) { const d = this.tour.dialog; return d ? { ...d, notes: null, duties: null } : null; }
     if (this.page < 0 || this.state !== 'active') return null;
     const s = this.cur, ps = this.pages(), p = ps[this.page]; if (!p) return null;
     const ask = this.talk === 'ask' && this.page === ps.length - 1;
@@ -459,6 +469,7 @@ class Mission {
     if (ctx) this.ctx = ctx;
     if (this.state !== 'active') return this;
     const s = this.cur, c = this.ctx; this.time += dt;
+    if (s.type === 'tour') { const me = this.who(); if (!this.tour) this.tour = this.newTour(); this.tour.step(dt, me); if (this.tour.state === 'done' && !this.tour.line) { const t = this.tour; this.advance(); this.tour = t; } this.look(); return this; }
     if (c.walker?.state === 'down') { this.state = 'failed'; this.why = c.walker.why || 'You fell.'; return this; }
     if (this.travel) { this.look(); return this; }
     if (this.dialog) { this.look(); return this; }          // clocks stand still while somebody talks
@@ -480,6 +491,7 @@ class Mission {
   interact() {
     if (this.state !== 'active' || this.travel) return false;
     if (this.dialog) { if (!this.dialog.choices) this.choose(0); return true; }
+    if (this.tour) { const r = this.tour.interact(); this.look(); return r; }
     this.look(); const s = this.cur; if (!this.prompt) return false;
     if (s.type === 'talk') { this.talk = 'say'; this.page = 0; }
     else if (s.type === 'use') { this.holding = true; if (!s.hold) this.finish(); }
@@ -490,6 +502,7 @@ class Mission {
   }
   choose(i = 0) {
     const d = this.dialog; if (!d) return false;
+    if (this.tour) { const r = this.tour.choose(i); this.look(); return r; }
     if (d.choices) {
       const s = this.cur, c = s.choices[i]; if (!c) return false;
       const key = `${this.stepId}:${i}`; if (!this.tried.includes(key)) this.tried.push(key);
@@ -524,10 +537,11 @@ class Mission {
     this.look(); return true;
   }
   retry() { if (this.state !== 'failed') return false; this.state = 'active'; this.why = ''; this.enter(); this.look(); return true; }
-  save() { const o = { id: this.def.id, v: 1 }; for (const k of KEEP) o[k] = this[k] === undefined ? null : this[k]; return JSON.parse(JSON.stringify(o)); }
+  save() { const o = { id: this.def.id, v: 1 }; for (const k of KEEP) o[k] = this[k] === undefined ? null : this[k]; if (this.tour) o.tour = this.tour.save(); return JSON.parse(JSON.stringify(o)); }
   load(o) {
     if (!o || o.id !== this.def.id) return false; o = JSON.parse(JSON.stringify(o));
     for (const k of KEEP) if (k in o) this[k] = o[k];
+    this.tour = o.tour ? this.newTour() : null; if (this.tour) this.tour.load(o.tour);
     this.gs = this.cur; if (this.ctx.walker) this.ctx.walker.carrying = this.carrying;
     this.look(); return true;
   }

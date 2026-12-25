@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm'), ROOT = path.join(__dirname, '..');
 globalThis.G ??= {};
 const has = f => fs.existsSync(path.join(ROOT, f));
-for (const f of ['util', 'sim', 'worlds', 'ground', 'walker', 'sites', 'robots', 'missions', 'story', 'tour']) if (has(`js/${f}.js`)) vm.runInThisContext(fs.readFileSync(path.join(ROOT, `js/${f}.js`), 'utf8'), { filename: f + '.js' });
+for (const f of ['util', 'sim', 'worlds', 'ground', 'walker', 'sites', 'robots', 'ships', 'mining', 'factory', 'missions', 'story', 'tour']) if (has(`js/${f}.js`)) vm.runInThisContext(fs.readFileSync(path.join(ROOT, `js/${f}.js`), 'utf8'), { filename: f + '.js' });
 const { hypot, abs, min, max, atan2, sin, cos, round } = Math, DT = 1 / 120, clamp = (v, a, b) => max(a, min(b, v)), wrap = a => atan2(sin(a), cos(a));
 const readPng = f => G.unpng(fs.readFileSync(path.join(ROOT, f))), cache = {}, standins = [];
 const flat = () => ({ ground: () => 0, normal: () => [0, 1, 0], surface: () => ({ mu: 0.7, roll: 0.05, soft: 0.2 }), rocks: () => [], HALF: 1536, y0: 0 });
@@ -49,14 +49,14 @@ class Bot {
     this.t += DT; if (this.mode === 'walk') this.w.step(DT, u); else { this.v.step(DT, u); if (this.mode === 'drive') { this.w.x = this.v.x; this.w.z = this.v.z; this.w.y = this.v.y; } else this.w.step(DT, {}); }
     if (this.w.state === 'down') { this.falls++; this.w.recover(); } this.m.step(DT, this.ctx());
   }
-  walk(x, z, reach) {
+  walk(x, z, reach, run) {
     if (this.mode !== 'walk') this.off(); const w = this.w; if (hypot(w.x - x, w.z - z) <= reach) return true;
     for (let tries = 0; tries < 4; tries++) {
       const p = route([w.x, w.z], [x, z], max(0.2, reach - 0.4), this.foot()); if (!p) return false; let i = 0, t = 0, lx = w.x, lz = w.z;
       while (t < 600) {
         if (hypot(w.x - x, w.z - z) <= reach) return true;
         while (i < p.length - 1 && hypot(p[i][0] - w.x, p[i][1] - w.z) < 0.55) i++;
-        const e = wrap(atan2(-(p[i][0] - w.x), -(p[i][1] - w.z)) - w.yaw), x0 = w.x, z0 = w.z; this.tick({ fwd: abs(e) < 0.6 ? 1 : 0.15, look: [clamp(e * 0.12, -0.05, 0.05), 0] }); this.walked += hypot(w.x - x0, w.z - z0); t += DT;
+        const e = wrap(atan2(-(p[i][0] - w.x), -(p[i][1] - w.z)) - w.yaw), x0 = w.x, z0 = w.z; this.tick({ run, fwd: abs(e) < 0.6 ? 1 : 0.15, look: [clamp(e * 0.12, -0.05, 0.05), 0] }); this.walked += hypot(w.x - x0, w.z - z0); t += DT;
         if ((t * 120 | 0) % 360 === 359) { if (hypot(w.x - lx, w.z - lz) < 0.3) break; lx = w.x; lz = w.z; }
       }
     }

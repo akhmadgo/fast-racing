@@ -7,7 +7,7 @@ const plain = m => { const { ctx, ...o } = m.save(); return JSON.stringify([o, m
 
 (async () => {
   // ---- text and structure
-  const ids = new Set(G.MISSIONS.map(m => m.id)), TYPES = ['goto', 'talk', 'use', 'carry', 'drive', 'fly', 'choice', 'survive', 'travel'], BAN = /starship|optimus|tesla|spacex|\bperfect|\bgreat\b|excellent|amazing|awesome|[\u{1F300}-\u{1FAFF}]|!/iu;
+  const ids = new Set(G.MISSIONS.map(m => m.id)), TYPES = ['goto', 'talk', 'use', 'carry', 'drive', 'fly', 'choice', 'survive', 'travel', 'tour'], BAN = /starship|optimus|tesla|spacex|\bperfect|\bgreat\b|excellent|amazing|awesome|[\u{1F300}-\u{1FAFF}]|!/iu;
   ok(ids.size === G.MISSIONS.length && ids.size >= 12, 'at least 12 missions with unique ids'); let puzzles = 0;
   for (const def of G.MISSIONS) {
     ok(def.title && def.brief && def.brief.length <= 110 && def.reward && def.start && def.needs.every(k => ids.has(k)), def.id + ' header'); const seen = new Set(); if (def.steps.some(s => s.robot)) puzzles++;
@@ -20,11 +20,12 @@ const plain = m => { const { ctx, ...o } = m.save(); return JSON.stringify([o, m
       if (s.type === 'choice') { ok(s.choices.some(c => c.ok), `${p}/${s.id} has no way on`); if (!s.free) ok(s.choices.some(c => !c.ok) && s.choices.filter(c => !c.ok).every(c => c.steps?.length && c.reply?.length), `${p}/${s.id} wrong answers need consequences`); }
     });
   }
-  ok(puzzles >= 3, 'three robot puzzles'); const done = new Set(); for (let k = 0; k < 99; k++) for (const m of G.MISSIONS) if (m.needs.every(q => done.has(q))) done.add(m.id); ok(done.size === ids.size, 'every mission can be unlocked'); ok(G.MISSIONS.filter(m => !m.needs.length).length === 1, 'one first mission');
+  ok(puzzles >= 3, 'three robot puzzles'); const done = new Set(); for (let k = 0; k < 99; k++) for (const m of G.MISSIONS) if (m.needs.every(q => done.has(q))) done.add(m.id); ok(done.size === ids.size, 'every mission can be unlocked'); ok(G.MISSIONS.filter(m => !m.needs.length && !m.optional).length === 1, 'one first mission');
 
   // ---- every branch, saving and loading before every single action. The player is placed at each target.
   let saves = 0, paths = 0;
   for (const def of G.MISSIONS) {
+    if (def.optional) continue;                                      // the tour has its own test, story.tour.test.cjs
     const W = await world(def.world), robots = Object.fromEntries((def.robots || []).map(r => { const q = W.s.spots.find(s => s.id === r.spot); ok(q, `${def.id} robot spot ${r.spot}`); return [r.id, { id: r.id, x: q?.x, z: q?.z }]; }));
     const used = new Set(), endings = new Set(); let more = true;
     for (let run = 0; run < 12 && more; run++) {                    // each run prefers answers nobody has tried yet
@@ -50,6 +51,7 @@ const plain = m => { const { ctx, ...o } = m.save(); return JSON.stringify([o, m
   const mem = {}; globalThis.localStorage ??= { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } }; G.Story.reset(); ok(G.Story.available()[0].id === 'e1' && G.Story.available().length === 1, 'fresh start');
   { const W = await world('earth'), ctx = { walker: { x: 0, z: 0 }, mode: 'walk', spots: W.s.spots, robots: {}, world: 'earth' }, m = G.makeMission('e1', ctx); G.Story.keep(m); G.Story.load(); ok(G.Story.resume(ctx)?.def.id === 'e1', 'resume'); m.state = 'done'; const r = G.Story.complete(m); ok(r.unlocked[0].id === 'e2' && !G.Story.resume(ctx), 'complete unlocks the next'); }
   const F = G.STORY.finds; ok(F.length >= 12 && new Set(F.map(f => f.id)).size === F.length, 'at least 12 finds');
+  for (const w of new Set(F.map(f => f.world))) { const W = await world(w); G.Story.place(w, W.data, W.s); }
   for (const f of F) { ok(/^https:/.test(f.url) && f.text.length <= 220 && !BAN.test(f.text), 'find ' + f.id); const W = await world(f.world), D = W.data; ok(Math.abs(f.x) < 1300 && Math.abs(f.z) < 1300 && !D.rocks(f.x, f.z, 1).length && D.normal(f.x, f.z)[1] > 0.93, `find ${f.id} stands on open, walkable ground`);
     ok(W.s.spots.every(s => hypot(s.x - f.x, s.z - f.z) > 25) && F.every(q => q === f || q.world !== f.world || hypot(q.x - f.x, q.z - f.z) > 40), `find ${f.id} is apart from sites and other finds`); ok(G.Story.collect(f.world, f.x + 2, f.z)?.id === f.id && !G.Story.collect(f.world, f.x, f.z), 'collect once ' + f.id); }
   G.Story.reset();
@@ -62,8 +64,10 @@ const plain = m => { const { ctx, ...o } = m.save(); return JSON.stringify([o, m
     const W = await world(def.world), b = new Bot(W, def), m = b.m, t0 = Date.now(); ok(b.vs.length === def.vehicles.length, def.id + ' parking'); let read = 0, why = '';
     for (let i = 0; i < 400 && m.state === 'active'; i++) {
       const s = m.cur, g = m.target(), id = m.stepId;
+      if (m.dialog && m.tour) { b.t += 6; const d = m.dialog; m.choose(max(0, d.choices.findIndex(c => !c.tried))); continue; }
       if (m.dialog) { const d = m.dialog, words = [...d.lines, ...(d.choices || []).map(c => c.text)].join(' ').split(' ').length, wait = 1 + words / 3.3; read += wait; b.t += wait; m.choose(d.choices ? s.choices.findIndex(c => c.ok) : 0); continue; }   // 200 words a minute
       if (m.travel) { m.arrive(); continue; }
+      if (m.tour) { const T = m.tour, q = T.people[0]; if (hypot(b.w.x - q.x, b.w.z - q.z) > (T.state === 'walk' ? 6 : 9)) b.walk(q.x, q.z, 5, true); else for (let k = 0; k < 60 && !m.dialog; k++) b.tick(); i -= 0.98; if (b.t > 3000) break; continue; }
       let r = true; const reach = s.r && !['use', 'talk', 'carry', 'choice', 'travel'].includes(s.type) ? s.r - 0.5 : g.r + 1;
       if (s.type === 'drive') r = b.drive(g.x, g.z, reach); else if (s.type === 'fly') { const p = m.p; r = b.fly(g.x, g.z, reach, () => m.cur !== s || m.dialog || m.p !== p); } else r = s.type === 'goto' && !s.foot && hypot(b.w.x - g.x, b.w.z - g.z) < 70 || !m.near ? b.near(g.x, g.z, reach) : true;
       if (!r) { why = `cannot reach ${s.id} (${Math.round(g.x)}, ${Math.round(g.z)}) from (${b.w.x.toFixed(1)}, ${b.w.z.toFixed(1)}) ${b.block || ''}`; break; }
