@@ -45,10 +45,10 @@ G.makeCameras = cam => {
     const far = cam.position.distanceTo(t), want = Math.max(9, Math.min(42, 2 * Math.atan(q.size / far) * 180 / Math.PI)); s.lens = s.lens ? s.lens + (want - s.lens) * ease(dt, 1.6) : 60; return { fov: s.lens, shift: 0 };
   }
   function walk(dt, w, d, eye) {                                // on foot: behind the shoulder, or from inside the helmet
-    if (eye) { cam.position.copy(eye); cam.quaternion.setFromEuler(e.set(w.pitch || 0, w.yaw + s.orbit, 0)); s.near = .1; return { fov: 70, shift: 0 }; }
+    if (eye) { cam.position.copy(eye); cam.quaternion.setFromEuler(e.set(w.pitch || 0, w.yaw + s.orbit, 0)); s.near = .1; s.far = .6; return { fov: 70, shift: 0 }; }
     const a = w.yaw + s.orbit, l = Math.max(-.5, Math.min(1.2, .16 - (w.pitch || 0) * .9 + s.lift)), want = 3.5 * s.zoom; t.set(w.x + Math.cos(w.yaw) * .35, w.y + 1.62, w.z - Math.sin(w.yaw) * .35); const room = d.inside?.(w.x, w.z) ?? null; let r = .5;
     for (; r < want; r += .15) { const x = t.x + Math.sin(a) * Math.cos(l) * r, y = t.y + Math.sin(l) * r, z = t.z + Math.cos(a) * Math.cos(l) * r; if (y < d.ground(x, z) + .25 || (d.inside?.(x, z) ?? null) !== room || d.rocks(x, z, .22).some(o => (o.h ?? o.r) + d.ground(o.x, o.z) > y)) break; }   // stop at walls and hills
-    r = Math.min(want, Math.max(.6, r - .1)); s.far = s.snap || r < s.far ? r : s.far + (r - s.far) * ease(dt, 4); cam.position.set(t.x + Math.sin(a) * Math.cos(l) * s.far, t.y + Math.sin(l) * s.far, t.z + Math.cos(a) * Math.cos(l) * s.far); cam.up.copy(UP); cam.lookAt(t); s.near = s.far; return { fov: 60, shift: 0 };
+    r = Math.min(want, Math.max(.6, r - .1)); s.far = s.snap || !(s.far > 0) || r < s.far ? r : s.far + (r - s.far) * ease(dt, 4); cam.position.set(t.x + Math.sin(a) * Math.cos(l) * s.far, t.y + Math.sin(l) * s.far, t.z + Math.cos(a) * Math.cos(l) * s.far); cam.up.copy(UP); cam.lookAt(t); s.near = s.far; return { fov: 60, shift: 0 };
   }
   return { state: s, names: k => G.VIEWS[k === 'drone' ? 'drone' : k === 'walker' ? 'walker' : 'ground'], eyes: (d, w) => s.view === 1 || !!d.inside?.(w.x, w.z),
     next(kind) { s.view = (s.view + 1) % this.names(kind).length; s.orbit = s.lift = 0; s.snap = true; return this.names(kind)[s.view]; },

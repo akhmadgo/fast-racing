@@ -56,7 +56,7 @@ G.makeExplore = ({ world, def, cams, audio, visuals = true }) => {
     car = null; mode = 'walk'; cams.reset(0); api.changed = true;
   }
   const prompt = () => { if (over || mission?.dialog) return null; if (mode !== 'walk') return mission?.objective?.hint?.match(/get off|land the drone and put/i) || (car.speed < .8 && !car.airborne) ? mode === 'fly' ? 'Put the controller away' : 'Get off' : null;
-    const m = mission?.objective?.prompt; if (m) return m; const v = near(); if (v) return v.kind === 'drone' ? 'Fly the drone' : 'Get on the ' + NAME[v.kind]; const s = spotNear(); return s ? s.action || s.label : null; };
+    const m = mission?.objective?.prompt; if (m) return m; const v = near(); if (v) return v.kind === 'drone' ? 'Fly the drone' : 'Get on the ' + NAME[v.kind]; const s = spotNear(); return s && (!mission || s.mine || s.siteId === mine?.siteId || s.siteId === 'moon-works') ? s.action || s.label : null; };
   function use() {
     if (over) return; if (mission?.dialog) { if (!mission.dialog.choices) mission.interact(); return; } if (mode !== 'walk') return leave();
     if (mission?.objective?.prompt) return void mission.interact(); const v = near(); if (v) return mount(v); const s = spotNear(); if (!s) return;
@@ -82,7 +82,7 @@ G.makeExplore = ({ world, def, cams, audio, visuals = true }) => {
     if (mode === 'walk' && G.Story?.collect) { const f = G.Story.collect(id, walker.x, walker.z); if (f) { audio?.beep('unlock'); card = { title: f.title || f.name || 'You found something', blurb: f.text || f.blurb || '', facts: f.fact ? [f.fact.text ? f.fact : { text: f.fact, label: f.label || 'measured', url: f.url }] : [] }; cardT = 16; } }
     if ((keepT += .5) >= 5) { keepT = 0; keep(); }
   }
-  function keep() { if (mission?.state === 'active' && !mission.tour) try { G.Story.keep(mission); } catch (e) { console.warn(e); } if (mine?.save) saved['mine-' + id] = mine.save(); if (factory?.save) saved.factory = factory.save(); store(saved); }
+  function keep() { if (!api.fresh && mission?.state === 'active' && !mission.tour) try { G.Story.keep(mission); } catch (e) { console.warn(e); } if (mine?.save) saved['mine-' + id] = mine.save(); if (factory?.save) saved.factory = factory.save(); store(saved); }
 
   // ---------- pictures ----------
   const FX = { lamp: 'titan-lamp.lamp', buried: 'moon-crate.buried', lampRaised: 'titan-lamp.raised', panels: 'mars-solar.panels', crop: 'mars-farm.crop', door: 'mars-farm.door', leak: 'mars-farm.leak', relay: 'proxima-relay.relay', power: 'mars-base.power' }, was = {};
@@ -110,6 +110,10 @@ G.makeExplore = ({ world, def, cams, audio, visuals = true }) => {
     step, frame, hud, use, choose(i) { if (!mission?.dialog) return; if (mission.dialog.choices) mission.choose(i); else mission.interact(); }, skipWalk() { const p = mission?.tour?.canSkip && mission.tour.skipWalk(); if (p) { if (mode === 'walk') walker.reset(p.x, p.z, p.yaw); cams.state.snap = true; } },
     unwatch() { unwatch = true; }, stop(b = true) { over = b; }, retry() { over = false; walker.recover(); if (mission?.state === 'failed') { const c = mission.checkpoint; mission.retry(); if (c && mode === 'walk') { const q = stand(...c); walker.reset(q[0], q[1], walker.yaw); } } }, reached() { mission?.arrive(); keep(); }, say, keep,
     dispose() { keep(); undo.reverse().forEach(f => f?.()); Object.assign(world, base); if (base.rawGround === undefined) delete world.rawGround; for (const c of cast) { c.model?.dispose(); c.model?.root.removeFromParent(); } for (const p of people.values()) p.o.dispose(); liftoff?.view.dispose(); cams.state.watch = null; cams.state.lens = 0; crew?.dispose(); fx?.dispose(); mineView?.dispose(); factoryView?.dispose(); sites?.dispose(); world.setWeather?.({ dust: 0, storm: false, flare: 0 }); trash.forEach(f => f()); } };
+  if (!story && def.site) { const q = (G.SITES?.[id] || []).find(o => o.id === def.site); if (q) {   // start beside the chosen place, vehicles close by
+    const R = (q.r || 20) + 8, clear = (x, z, r) => !world.rocks(x, z, r).length && !world.inside?.(x, z) && Math.abs(world.ground(x + 1.5, z) - world.ground(x - 1.5, z)) < 1 && Math.abs(world.ground(x, z + 1.5) - world.ground(x, z - 1.5)) < 1; let put = 0; const todo = [walker, ...cars];
+    for (let k = 0; k < 160 && put < todo.length; k++) { const a = q.yaw + k * .13, r = R + Math.floor(k / 48) * 6, x = q.x + Math.sin(a) * r, z = q.z + Math.cos(a) * r; if (!clear(x, z, 2.2) || todo.slice(0, put).some(o => hyp(o.x - x, o.z - z) < 4)) continue; todo[put++].reset(x, z, Math.atan2(-(q.x - x), -(q.z - z))); } } }
+  if (!story && def.vehicle && def.vehicle !== 'walker') { const v = cars.find(c => c.kind === def.vehicle), p = v && G.dismountSpot(v, world); if (p) { walker.reset(p.x, p.z, v.yaw); walker.vehicles = cars; for (let i = 0; i < 30; i++) { v.step(1 / 120, v.kind === 'drone' ? HOVER : IDLE); walker.step(1 / 120, {}); } mount(v); api.changed = false; } }
   return api;
 };
 }
