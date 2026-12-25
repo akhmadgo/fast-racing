@@ -1,5 +1,7 @@
 // Puts the parts together: loads a world, runs the event at a fixed 120 steps a second, draws it, and hands results to the menus.
 (async () => {
+G.ALL_OPEN = true;                                              // every mission and race can be started from the beginning; false brings the locks back
+
 const STEP = 1 / 120, $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)');
 const ui = G.makeUI($('ui')), audio = G.makeAudio(), S = G.settings; G.Career.load();
 let R, cam, cams, pad, world = null, run = null, token = 0, last = 0, acc = 0, broken = 0;
@@ -30,7 +32,7 @@ async function explore(def, quiet) {
 }
 function endStory(ex, wait) {
   const m = ex.mission; if (!m || m.state === 'active' || run.shown) return; run.shown = true; ex.stop(); const d = m.state === 'done', got = d ? G.Story.complete(m) : null; if (d) audio.beep('finish');
-  setTimeout(() => run?.ex === ex && run.shown && screen('missionEnd', { def: m.def, state: m.state, why: m.why, unlocked: got?.unlocked || [], next: G.Story.available().find(q => q.id !== m.def.id) || null, ending: got?.ending || null }), wait);
+  setTimeout(() => run?.ex === ex && run.shown && screen('missionEnd', { def: m.def, state: m.state, why: m.why, unlocked: got?.unlocked || [], next: (a => a.find(q => G.MISSIONS.indexOf(q) > G.MISSIONS.indexOf(m.def)) || a[0] || null)(G.Story.available().filter(q => q.id !== m.def.id && !q.optional)), ending: got?.ending || null }), wait);
 }
 function exPhysics(dt) {
   const ex = run.ex, inp = G.readInput(ex.kind); t.input = inp; if (inp && ui.playing) { if (ex.kind === 'walker' && drag2) { inp.look = [(inp.look?.[0] || 0) - drag2[0] * .004, (inp.look?.[1] || 0) - drag2[1] * .003]; drag2 = null; } if (lookLeft && ex.kind === 'walker') { inp.look = [(inp.look?.[0] || 0) + lookLeft[0], (inp.look?.[1] || 0) + lookLeft[1]]; } lookLeft = null; }

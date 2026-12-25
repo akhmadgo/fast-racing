@@ -546,7 +546,7 @@ G.medalText = (def, m) => { const t = def.medals && G.formatValue(def, def.medal
     best: id => D.best[id] || null,
     points: () => G.EVENTS.reduce((s, e) => s + rankOf(D.best[e.id]?.medal), 0),
     maxPoints: () => G.EVENTS.filter(e => e.medals).length * 3,
-    unlocked(id) { const e = def(id); return !!e && C.points() >= (e.needs || 0); },
+    unlocked(id) { const e = def(id); return !!e && (!!G.ALL_OPEN || C.points() >= (e.needs || 0)); },
     next: () => G.EVENTS.find(e => e.medals && C.unlocked(e.id) && !D.best[e.id]?.medal) || null,      // suggested event
     record(id, r) {
       const e = def(id); if (!e || !e.medals || !r || r.value == null) return { newBest: false, unlocked: [] };

@@ -98,7 +98,7 @@ G.Story = {
   save() { store.set(JSON.stringify(st)); },
   mission: id => G.MISSIONS.find(m => m.id === id) || null,
   done: id => !!st.done[id],
-  open: m => m.needs.every(n => st.done[n]),
+  open: m => !!G.ALL_OPEN || m.needs.every(n => st.done[n]),
   available() { return G.MISSIONS.filter(m => !st.done[m.id] && this.open(m)); },
   replay() { return G.MISSIONS.filter(m => m.optional && this.open(m)); },
   complete(mission) {
