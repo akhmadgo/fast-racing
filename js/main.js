@@ -28,6 +28,10 @@ async function explore(def, quiet) {
     await new Promise(q => setTimeout(q, 60)); if (me !== token) return; screen('play', { def, vehicle: ex.kind }); acc = 0; last = performance.now(); audio.pause(false);
   } catch (e) { fail(e); if (me === token) { drop(); ui.show('title'); ui.toast('This place did not load. Check the connection and try again.', 6000); } }
 }
+function endStory(ex, wait) {
+  const m = ex.mission; if (!m || m.state === 'active' || run.shown) return; run.shown = true; ex.stop(); const d = m.state === 'done', got = d ? G.Story.complete(m) : null; if (d) audio.beep('finish');
+  setTimeout(() => run?.ex === ex && run.shown && screen('missionEnd', { def: m.def, state: m.state, why: m.why, unlocked: got?.unlocked || [], next: G.Story.available().find(q => q.id !== m.def.id) || null, ending: got?.ending || null }), wait);
+}
 function exPhysics(dt) {
   const ex = run.ex, inp = G.readInput(ex.kind); t.input = inp; if (inp && ui.playing) { if (ex.kind === 'walker' && drag2) { inp.look = [(inp.look?.[0] || 0) - drag2[0] * .004, (inp.look?.[1] || 0) - drag2[1] * .003]; drag2 = null; } if (lookLeft && ex.kind === 'walker') { inp.look = [(inp.look?.[0] || 0) + lookLeft[0], (inp.look?.[1] || 0) + lookLeft[1]]; } lookLeft = null; }
   acc += Math.min(dt, .1) * t.speed; let n = 0; const was = ex.active.impact || 0, look = inp?.look; if (look) inp.look = [0, 0];
@@ -37,8 +41,8 @@ function exPhysics(dt) {
   const hit = ex.active.impact || 0; if (hit > was + 1.5) { audio.hit(Math.min(1, hit / 8)); cams.bump(Math.min(.15, hit * .015)); }
   if (ex.changed) { ex.changed = false; screen('play', { def: run.def, vehicle: ex.kind }); pad.layout(ui.bottom); }
   if (ex.panel) { const p = ex.panel; ex.panel = null; screen(p.name, p.props); }
-  const m = ex.mission; if (m?.travel && !film) return trip(m.travel, () => { m.arrive(); ex.keep(); if (m.state === 'active') explore(run.def); });
-  if (m && m.state !== 'active' && !run.shown) { run.shown = true; ex.stop(); const d = m.state === 'done', got = d ? G.Story.complete(m) : null; if (d) audio.beep('finish'); setTimeout(() => run?.ex === ex && screen('missionEnd', { def: m.def, state: m.state, why: m.why, unlocked: got?.unlocked || [], next: G.Story.available().find(q => q.id !== m.def.id) || null, ending: G.Story.ending?.() || null }), d ? 1500 : 900); }
+  const m = ex.mission; if (m?.travel && !film) return trip(m.travel, () => { m.arrive(); ex.keep(); audio.pause(false); if (m.state === 'active') explore(run.def); else endStory(ex, 0); });
+  endStory(ex, 1500);
 }
 function exFrame(dt, warm) {
   const ex = run.ex, p = ex.active, h = ex.mode === 'fly' && view() < 2; ex.frame(dt, cam); const eye = ex.mode === 'walk' ? cams.eyes(world, ex.walker) ? ex.model.eyePosition() : null : ex.model.eye;
@@ -122,7 +126,7 @@ function loop(now) {
 
 ui.on('start', ({ def, vehicle }) => start(def, vehicle)); ui.on('restart', () => { if (!run) return; if (run.ex) return explore(run.def); run.ev.restart(); begin(); audio.pause(false); });
 ui.on('quit', () => { token++; if (film?.f) film.f.dispose(); film = null; drop(); audio.pause(true); }); ui.on('next', () => { token++; drop(); }); ui.on('pause', () => audio.pause(true)); ui.on('resume', () => { audio.pause(false); last = performance.now(); acc = 0; });
-ui.on('camera', () => { if (run) ui.toast(cams.next(run.ex ? run.ex.kind : run.me.v.kind), 1200); }); ui.on('cut', () => (run?.ex ? run.ex.car : run?.me.v)?.craft?.cutMotors?.()); ui.on('sound', k => audio.beep(k));
+ui.on('camera', () => { if (cams.state.watch) return run.ex?.unwatch(); if (run) ui.toast(cams.next(run.ex ? run.ex.kind : run.me.v.kind), 1200); }); ui.on('cut', () => (run?.ex ? run.ex.car : run?.me.v)?.craft?.cutMotors?.()); ui.on('sound', k => audio.beep(k));
 ui.on('setting', ({ key }) => { audio.volume(S.volume); audio.mute(S.muted); if (key === 'quality') size(); if (key === 'hints') setTimeout(() => pad?.layout(ui.bottom), 0); });
 const mdef = id => { const m = G.MISSIONS.find(q => q.id === id); return { id, kind: 'story', world: m.world, name: m.title, brief: m.brief }; };
 ui.on('startStory', ({ id }) => explore(mdef(id))); ui.on('startExplore', ({ world: w }) => explore({ id: 'explore-' + w, kind: 'explore', world: w, name: 'Explore ' + (G.WORLDS[w]?.name || w), brief: 'Walk, drive and fly where you like.' }));

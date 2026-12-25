@@ -40,10 +40,14 @@ G.makeCameras = cam => {
     } else { cam.position.set(v.x, v.y + 26 * s.zoom, v.z + .01); cam.up.set(-Math.sin(v.yaw), 0, -Math.cos(v.yaw)); cam.lookAt(c); }
     s.near = cam.position.distanceTo(t.set(v.x, v.y, v.z)); return { fov, shift: held && s.view < 2 ? innerWidth < 600 ? .02 : .19 : 0 };
   }
+  function watch(dt, w, d) {                                    // follow a launch through a long lens, from beside the player
+    const q = s.watch, dx = q.x - w.x, dz = q.z - w.z, L = Math.hypot(dx, dz) || 1, X = w.x - dz / L * 1.5, Z = w.z + dx / L * 1.5; cam.position.set(X, Math.max(w.y, d.ground(X, Z)) + 1.95, Z); cam.up.copy(UP); t.set(q.x, q.y, q.z); cam.lookAt(t);
+    const far = cam.position.distanceTo(t), want = Math.max(9, Math.min(42, 2 * Math.atan(q.size / far) * 180 / Math.PI)); s.lens = s.lens ? s.lens + (want - s.lens) * ease(dt, 1.6) : 60; return { fov: s.lens, shift: 0 };
+  }
   function walk(dt, w, d, eye) {                                // on foot: behind the shoulder, or from inside the helmet
     if (eye) { cam.position.copy(eye); cam.quaternion.setFromEuler(e.set(w.pitch || 0, w.yaw + s.orbit, 0)); s.near = .1; return { fov: 70, shift: 0 }; }
-    const a = w.yaw + s.orbit, l = Math.max(-.5, Math.min(1.2, .16 - (w.pitch || 0) * .9 + s.lift)), want = 3.5 * s.zoom; t.set(w.x + Math.cos(w.yaw) * .35, w.y + 1.62, w.z - Math.sin(w.yaw) * .35); let r = .5;
-    for (; r < want; r += .15) { const x = t.x + Math.sin(a) * Math.cos(l) * r, y = t.y + Math.sin(l) * r, z = t.z + Math.cos(a) * Math.cos(l) * r; if (y < d.ground(x, z) + .25 || d.rocks(x, z, .22).some(o => (o.h ?? o.r) + d.ground(o.x, o.z) > y)) break; }   // stop at walls and hills
+    const a = w.yaw + s.orbit, l = Math.max(-.5, Math.min(1.2, .16 - (w.pitch || 0) * .9 + s.lift)), want = 3.5 * s.zoom; t.set(w.x + Math.cos(w.yaw) * .35, w.y + 1.62, w.z - Math.sin(w.yaw) * .35); const room = d.inside?.(w.x, w.z) ?? null; let r = .5;
+    for (; r < want; r += .15) { const x = t.x + Math.sin(a) * Math.cos(l) * r, y = t.y + Math.sin(l) * r, z = t.z + Math.cos(a) * Math.cos(l) * r; if (y < d.ground(x, z) + .25 || (d.inside?.(x, z) ?? null) !== room || d.rocks(x, z, .22).some(o => (o.h ?? o.r) + d.ground(o.x, o.z) > y)) break; }   // stop at walls and hills
     r = Math.min(want, Math.max(.6, r - .1)); s.far = s.snap || r < s.far ? r : s.far + (r - s.far) * ease(dt, 4); cam.position.set(t.x + Math.sin(a) * Math.cos(l) * s.far, t.y + Math.sin(l) * s.far, t.z + Math.cos(a) * Math.cos(l) * s.far); cam.up.copy(UP); cam.lookAt(t); s.near = s.far; return { fov: 60, shift: 0 };
   }
   return { state: s, names: k => G.VIEWS[k === 'drone' ? 'drone' : k === 'walker' ? 'walker' : 'ground'], eyes: (d, w) => s.view === 1 || !!d.inside?.(w.x, w.z),
@@ -52,7 +56,7 @@ G.makeCameras = cam => {
     look(dx, dy) { s.orbit -= dx * .006; s.lift = Math.max(-.2, Math.min(1.1, s.lift + dy * .004)); },
     bump(k) { s.shake = Math.min(.25, s.shake + k); },
     update(dt, v, d, { calm = false, held = false, eye = null } = {}) {
-      if (s.snap) s.yaw = v.yaw; const o = v.kind === 'walker' ? walk(dt, v, d, eye) : v.kind === 'drone' ? fly(dt, v, d, calm, held) : drive(dt, v, d, calm, eye);
+      if (s.snap) s.yaw = v.yaw; const o = v.kind === 'walker' ? s.watch ? watch(dt, v, d) : walk(dt, v, d, eye) : v.kind === 'drone' ? fly(dt, v, d, calm, held) : drive(dt, v, d, calm, eye);
       if (Math.abs(cam.fov - o.fov) > .01) cam.fov = s.snap || v.kind === 'drone' || v.kind === 'walker' ? o.fov : cam.fov + (o.fov - cam.fov) * ease(dt, 4);
       if (o.shift) cam.setViewOffset(innerWidth, innerHeight, 0, innerHeight * o.shift, innerWidth, innerHeight); else cam.clearViewOffset();
       const nr = v.kind === 'walker' ? .05 : .12; if (cam.near !== nr) cam.near = nr; cam.updateProjectionMatrix(); s.snap = false; } };
