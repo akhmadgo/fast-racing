@@ -325,7 +325,7 @@ class Tour {
   }
   go() { const s = this.stops[this.i], n = this.stops[this.i + 1]; this.from = [s.x, s.z]; this.i++; delete this.fx.gap; this.state = 'walk'; this.s = 0; this.held = 0; this.chatT = 5; this.arrive = 0; this.track(n); this.slots(); }
   track(n) {
-    const a = this.from, b = [n.x, n.z], D = this.D; let q = G.walkRoute(D, a, b, 1, 0.75, 60000, 0.36) || G.walkRoute(D, a, b) || G.walkRoute(D, a, b, 0.5, 0.5, 250000); this.noRoute = !q; if (!q) q = [a, b];
+    const a = this.from, b = [n.x, n.z], D = this.D; let q = G.walkRoute(D, a, b, 1, 0.75, 400000, 0.36) || G.walkRoute(D, a, b, 1, 0.75, 400000) || G.walkRoute(D, a, b, 0.5, 0.5, 600000); this.noRoute = !q; if (!q) q = [a, b];
     for (let k = 0; k < 2; k++) q = q.map((c, i) => { if (!i || i === q.length - 1) return c; const x = (q[i - 1][0] + 2 * c[0] + q[i + 1][0]) / 4, z = (q[i - 1][1] + 2 * c[1] + q[i + 1][1]) / 4; return D.rocks(x, z, 0.6).length ? c : [x, z]; });   // smooth the corners, stay clear of walls
     this.path = q; this.len = [0]; for (let i = 1; i < q.length; i++) this.len.push(this.len[i - 1] + hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); this.leg = this.len[q.length - 1];
   }
