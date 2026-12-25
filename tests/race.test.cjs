@@ -13,7 +13,7 @@ function logic() {
   const race = { id: 'r', world: 't', kind: 'race', vehicle: 'quad', closed: true, laps: 2, points: ring, rivals: ['a', 'b'], unit: 'place', medals: place };
   const make = d => G.makeEvent(d, { data, env: G.WORLDS.t, seed: 3 }), stop = { gas: 0, brake: 0, steer: 0, handbrake: true };
   T('false start', () => { const ev = make(race), x = ev.player.x, z = ev.player.z; driveTo(ev)(2.9, { gas: 1 }); ok(ev.state === 'countdown' && Math.hypot(ev.player.x - x, ev.player.z - z) < .3, 'gas during the countdown must not move the vehicle'); ok(ev.clock === 0, 'clock must wait'); driveTo(ev)(1.5, { gas: 1 }); ok(ev.state === 'running' && Math.hypot(ev.player.x - x, ev.player.z - z) > .5, 'must drive after Go'); });
-  T('laps and gates', () => { const ev = make(race); let last = 1, order = true, laps = new Set(); for (let i = 0; i < 120 * 400 && ev.state !== 'done'; i++) { ev.step(1 / 120, ev.state === 'done' ? null : ev.autopilot(.97)); laps.add(ev.lap); if (ev.next !== last) { if (ev.next !== (last + 1) % ev.gates.length) order = false; last = ev.next; } } ok(order, 'gates must come in order'); ok(laps.has(1) && laps.has(2) && laps.size === 2, 'laps 1 and 2'); ok(ev.result && ev.result.medal === 'gold' && ev.result.place === 1, 'fast driver wins against slower ones'); ok(ev.result.table.length === 3 && ev.result.table.every((r, i, a) => r.place === i + 1 && (!i || r.time >= a[i - 1].time)), 'table sorted'); });
+  T('laps and gates', () => { [G.makeVehicle, G.collide] = real; const ev = make(race); let last = 1, order = true, laps = new Set(); for (let i = 0; i < 120 * 400 && ev.state !== 'done'; i++) { ev.step(1 / 120, ev.state === 'done' ? null : ev.autopilot(.97)); laps.add(ev.lap); if (ev.next !== last) { if (ev.next !== (last + 1) % ev.gates.length) order = false; last = ev.next; } } ok(order, 'gates must come in order'); ok(laps.has(1) && laps.has(2) && laps.size === 2, 'laps 1 and 2'); ok(ev.result && ev.result.medal === 'gold' && ev.result.place === 1, 'fast driver wins against slower ones'); G.makeVehicle = S.make; G.collide = null; ok(ev.result.table.length === 3 && ev.result.table.every((r, i, a) => r.place === i + 1 && (!i || r.time >= a[i - 1].time)), 'table sorted'); });
   T('wrong way', () => { const ev = make({ ...race, rivals: [] }); let seen = false; driveTo(ev)(3.01, stop); const v = ev.player; v.reset(v.x, v.z, v.yaw + Math.PI); driveTo(ev, e => { seen ||= e.wrongWay && /Wrong way/.test(e.message); })(8, { gas: 1 }); ok(seen, 'driving backwards must warn'); ok(ev.next === 1, 'no gate may count backwards'); });
   T('missed gate', () => { const ev = make({ ...race, rivals: [] }), g = ev.gates[1], out = 25; driveTo(ev)(3.01, stop); const f = [-Math.sin(g.yaw), -Math.cos(g.yaw)], r = [-f[1], f[0]]; const v = ev.player; let i = ev.units[0].i;
     // walk along the course to just before gate 1, then pass it 25 m to the side
@@ -38,7 +38,16 @@ function logic() {
   [G.makeVehicle, G.collide, G.WORLDS, G.EVENTS, G.DRIVERS] = real; console.log(`logic: ${n} checks, ${fails.length} failed`);
 }
 
-function catalogue() {                           // counts, texts, unlock order
+// every grid slot needs a lane with no rock or shrub for its first 40 m
+async function grids() {
+  for (const e of G.EVENTS.filter(e => e.medals && e.points.length && e.vehicle !== 'drone')) {
+    const { data } = await L.worldData(e.world).then(data => ({ data })), ev = G.makeEvent(e, { data, env: L.env(e.world), seed: 1 }), c = ev.course, half = G.raceTools.LIMITS[e.vehicle].r;
+    for (const u of ev.units) { const i0 = u.i, lat = (u.vehicle.x - c.pts[i0][0]) * c.nx[i0] + (u.vehicle.z - c.pts[i0][1]) * c.nz[i0];
+      for (let k = -1; k * c.ds < 40; k++) { const i = c.ix(i0 + k), [x, z] = c.at(i, lat), r = (data.rocks(x, z, 6) || []).find(r => (r.h ?? 1) > 0.1 && Math.hypot(r.x - x, r.z - z) < r.r + half + 0.4); if (r) { ok(false, `${e.id}: ${u.name} has a ${r.kind || 'rock'} ${k * c.ds} m ahead on the grid`); break; } } }
+  }
+}
+function catalogue() {
+  ok(G.formatValue({ unit: 's' }, 59.96) === '1:00.0' && G.formatValue({ unit: 's' }, 119.97) === '2:00.0' && G.formatValue({ unit: 's' }, 5.04) === '0:05.0', 'times round before minutes are split out');     // counts, texts, unlock order
   const E = G.EVENTS, real = E.filter(e => e.medals), at = w => real.filter(e => e.world === w).length;
   ok(real.length >= 17, 'at least 17 events'); for (const w of ['mars', 'moon', 'earth', 'titan']) { ok(at(w) >= 4, w + ' needs 4 events'); ok(E.some(e => e.kind === 'free' && e.world === w), w + ' needs free roam'); }
   ok(new Set(E.map(e => e.id)).size === E.length, 'ids unique'); ok(real[0].needs === 0, 'first event open'); for (const k of ['race', 'trial', 'jump', 'land', 'deliver', 'dronerace']) ok(real.some(e => e.kind === k), 'kind ' + k);
@@ -69,7 +78,7 @@ async function one(id) {
 (async () => {
   if (arg && arg !== '--logic') { const r = await one(arg); console.log(process.send ? JSON.stringify(r) : JSON.stringify(r, null, 1)); if (process.send) process.send(r); process.exitCode = r.fails.length ? 1 : 0; return; }
   const t0 = Date.now(); logic(); if (arg !== '--logic' && G.EVENTS) {
-    console.log('physics commits: ' + L.stamp()); catalogue(); const list = G.EVENTS.filter(e => e.medals).map(e => e.id), out = {}, queue = list.slice();
+    console.log('physics commits: ' + L.stamp()); catalogue(); await grids(); const list = G.EVENTS.filter(e => e.medals).map(e => e.id), out = {}, queue = list.slice();
     await Promise.all([...Array(Math.max(2, os.cpus().length - 2))].map(async () => { let id; while ((id = queue.shift())) await new Promise(done => { const p = cp.fork(__filename, [id], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }); let err = ''; p.stderr.on('data', d => { err += d; }); p.on('message', m => { out[id] = m; }); p.on('exit', () => { if (!out[id]) fails.push(id + ': ' + err.slice(0, 400)); done(); }); }); }));
     const v = r => r.unit === 'place' ? r => r.time?.toFixed(0) : r => r.value == null ? 'fail' : r.value.toFixed(1), M = { gold: 'G', silver: 'S', bronze: 'B', null: '-' };
     console.log('\nPlayer driven by the AI. Each cell: time in s (m for jump and land) and medal. auto = autopilot() on 3 seeds, weak = skill 0.3 on 3 seeds.');

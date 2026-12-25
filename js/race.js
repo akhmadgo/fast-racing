@@ -1,5 +1,12 @@
 // Race logic: courses, gates, timing, medals, NPC drivers and pilots, career save.
 // Pure: no THREE, no DOM. Every NPC only produces inputs for the same Vehicle physics the player uses.
+//
+// Beyond CONTRACT.md: def.unit is 'place' for races (medals 1, 2, 3), 's' for trials and deliveries, 'm' for jumps (more is better) and
+// landings (distance from the middle, less is better). G.formatValue(def, value) and G.medalText(def, medal) give ready text.
+// Event: laps, standings(), jump { now, best }, recover() (or input.recover for one step), auto(skill) = the driver behind autopilot().
+// Gate kinds: start, gate, finish, ramp, pad, pickup, drop. Drone race gates are rings: y is the centre, width the diameter.
+// result.table rows: { place, name, color, player, time, projected, bestLap }. projected = still driving, time estimated from its own pace.
+// Keep calling step() after state 'done': rivals finish and the player's vehicle rolls to a stop.
 {
 globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot;
@@ -13,12 +20,12 @@ const AI_HZ = 30;
 // land: touchdown speed into the ground it accepts, m/s, low: rocks up to this height are only a bump,
 // push, power: largest motor push and power per kg.
 const LIMITS = {
-  quad:  { r: 0.72, base: 1.27, lat: 0.58, brk: 0.50, tip: 0.80, lock: 0.63, land: 1.6, top: 31, low: 0.16, push: 9.5, power: 126 },
-  buggy: { r: 0.92, base: 2.29, lat: 0.58, brk: 0.50, tip: 1.00, lock: 0.56, land: 2.2, top: 34, low: 0.22, push: 9.4, power: 100 }
+  quad:  { r: 0.72, base: 1.27, lat: 0.58, brk: 0.50, tip: 0.80, lock: 0.63, land: 2, top: 31, low: 0.16, push: 9.5, power: 126 },
+  buggy: { r: 0.92, base: 2.29, lat: 0.58, brk: 0.50, tip: 1.00, lock: 0.56, land: 2.5, top: 34, low: 0.22, push: 9.4, power: 100 }
 };
 
 // Steering controller: soft = metres of error that use the full grip (larger is calmer), damp = damping, turn = yaw rate feedback, look = seconds ahead.
-const HANDS = { soft: 7, damp: 2, turn: 0.8, look: 0.28, calm: 0.1 };
+const HANDS = { soft: 4, damp: 2, turn: 0.6, look: 0.28, calm: 0.1, drift: 0.5, air: 1 };
 
 // ---------- courses ----------
 function spline(points, closed) {               // centripetal Catmull-Rom, resampled every DS metres
@@ -64,8 +71,8 @@ function makeCourse(def, data) {
   };
   if (!drone) { c.rocks = courseRocks(c, data, lim); racingLine(c, lim); }
   // points of the racing line, its curvature, and the height profile along it
-  c.lx = new Float64Array(n); c.lz = new Float64Array(n); c.y = new Float64Array(n); c.k = new Float64Array(n); c.mu = new Float64Array(n);
-  for (let i = 0; i < n; i++) { c.lx[i] = pts[i][0] + nx[i] * c.off[i]; c.lz[i] = pts[i][1] + nz[i] * c.off[i]; c.y[i] = data.ground(c.lx[i], c.lz[i]); c.mu[i] = data.surface(c.lx[i], c.lz[i]).mu; }
+  c.lx = new Float64Array(n); c.lz = new Float64Array(n); c.y = new Float64Array(n); c.k = new Float64Array(n); c.mu = new Float64Array(n); c.roll = new Float64Array(n);
+  for (let i = 0; i < n; i++) { c.lx[i] = pts[i][0] + nx[i] * c.off[i]; c.lz[i] = pts[i][1] + nz[i] * c.off[i]; c.y[i] = data.ground(c.lx[i], c.lz[i]); const f = data.surface(c.lx[i], c.lz[i]); c.mu[i] = f.mu; c.roll[i] = f.roll || 0; }
   const kr = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const a = ix(i - 2), b = ix(i + 2), x1 = c.lx[i] - c.lx[a], z1 = c.lz[i] - c.lz[a], x2 = c.lx[b] - c.lx[i], z2 = c.lz[b] - c.lz[i], l1 = hyp(x1, z1), l2 = hyp(x2, z2);
@@ -155,7 +162,7 @@ function speedPlan(c, kind, env, b) {           // b: { pace, brave, brk } 0..1 
   for (let i = 0; i < n; i++) {
     const usable = Math.max(0.12 * mu[i], Math.min(mu[i] * lim.lat, lim.tip * 0.8) * b.brk + 0.9 * c.bank[i] * Math.sign(k[i]));
     let s = Math.min(lim.top * b.pace, Math.sqrt(usable * g / Math.max(Math.abs(k[i]), 1e-4)));
-    for (let q = 0; q < 14 && s > 2.5; q++) { if (landing(c, i, s, g) <= lim.land * b.brave) break; s *= 0.92; }
+    for (let q = 0; q < 14 && s > 2.5; q++) { if (landing(c, i, s, g) <= (b.land || lim.land) * b.brave) break; s *= 0.92; }
     v[i] = s;
   }
   for (let t = c.closed ? 2 * n : n - 1; t-- > 0;) {
@@ -174,7 +181,7 @@ function landing(c, i, v, g) {                  // fly off the line at station i
     if (gap <= 0) {
       if (high < 0.12) return 0;
       const s = (y[q] - y[ix(i + j - 1)]) / ds, into = (vx * s - (vy - g * t)) / Math.sqrt(1 + s * s);
-      return into + Math.abs(bend) * v * 0.5;    // the course bends while the wheels are in the air: worse
+      return into + Math.abs(bend) * (v * 0.5 + HANDS.drift * j * ds) + HANDS.air * Math.max(0, t - 0.6);    // worse when the course bends meanwhile, or when nothing can be steered for long
     }
     if (!c.closed && i + j >= c.n - 1) return 0;
   }
@@ -189,10 +196,12 @@ function droneTop(env) {                        // level speed where air drag eq
 // skill 0..1 sets how close to the limit the plan is, how steady the hands are and how fast it reacts. style: line, brave, push.
 function makeDriver(ev, unit, skill, style, seed) {
   const v = unit.vehicle, c = ev.course, kind = v.kind, lim = LIMITS[kind], env = ev.env, rng = G.rng(seed);
-  const p = { pace: 0.62 + 0.38 * skill, brave: clamp(0.55 + 0.45 * skill + (style.brave || 0) * 0.15, 0.4, 1.15), brk: clamp(0.5 + 0.5 * skill + (style.push || 0) * 0.04, 0.4, 1.02) };
+  const form = 1 + (rng() - 0.5) * 0.05;          // good and bad days, from the race seed
+  const p = { pace: (0.62 + 0.38 * skill) * form, brave: clamp(0.55 + 0.45 * skill + (style.brave || 0) * 0.15, 0.4, 1.15), brk: clamp((0.5 + 0.5 * skill) * form + (style.push || 0) * 0.04, 0.4, 1.02) };
+  if (ev.def.kind === 'jump') p.land = 6;         // a jump event is about flying: accept a harder landing
   const plan = speedPlan(c, kind, env, p), wob = (1 - skill) * 1.3;
   const d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: null };
-  let off = 0, drift = 0, aim = 0, still = 0, back = 0, backs = 0, down = 0, side = 1, lastS = 0, acc = 0, lastDelta = 0, was = v.state;
+  let off = 0, drift = 0, aim = 0, crawl = 0, still = 0, back = 0, backs = 0, down = 0, side = 1, lastS = 0, acc = 0, lastDelta = 0, was = v.state;
   const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0 };
   d.input = inp;
   const pick = (i, sp, lat) => {                // choose a lane near the racing line: clear of rocks and of other vehicles
@@ -202,7 +211,8 @@ function makeDriver(ev, unit, skill, style, seed) {
       for (let e = 0; e <= m; e++) {
         const j = c.ix(i + e), f = clamp(e * c.ds / Math.max(8, sp * 0.8), 0, 1), path = lat + (c.off[j] + o - lat) * f;
         if (e === m >> 1 && Math.abs(path) > c.hw - 1) cost += 6 * (Math.abs(path) - c.hw + 1);
-        for (const r of c.rocks[j]) { const gap = Math.abs(path - r.lat) - r.r - lim.r - 0.2; if (gap < 0) cost += (14 - 8 * gap) * (1.3 - e / m); else if (gap < 0.5) cost += 0.8 * (0.5 - gap); }
+        for (const r of c.rocks[j]) { const gap = Math.abs(path - r.lat) - r.r - lim.r - 0.2;
+          if (gap < 0) { cost += (30 - 12 * gap) * (1.3 - e / m); if (gap < -0.1) cap = Math.min(cap, Math.max(2, Math.sqrt(2 * 0.45 * c.mu[j] * env.g * Math.max(0, e * c.ds - 2)))); } else if (gap < 0.7) cost += 2 * (0.7 - gap); }
       }
       for (const u of ev.units) {
         if (u === unit) continue; const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 1600) continue;
@@ -230,7 +240,7 @@ function makeDriver(ev, unit, skill, style, seed) {
     inp.handbrake = false;
     // stuck: back out, turning the other way each time
     if (sp < 0.8 && back <= 0 && !v.airborne) { still += h; d.stuckTime += h; d.worstStuck = Math.max(d.worstStuck, d.stuckTime); } else { still = Math.max(0, still - h * 2); if (sp > 1.5 && Math.abs(moving) > 5) { d.stuckTime = 0; lastS = unit.s; if (moving > 12) backs = 0; } }
-    if (still > 1.2) { still = 0; back = 1.3 + 0.5 * Math.min(backs, 4); backs++; d.recoveries++; side = backs % 2 ? -Math.sign(aim || 1) : -side; }
+    if (still > 1.2) { still = 0; back = 1.3 + 0.6 * Math.min(backs, 6); backs++; d.recoveries++; side = backs % 2 ? -Math.sign(aim || 1) : -side; }
     if (back > 0) {
       back -= h; inp.gas = 0; inp.brake = 1; inp.steer = side * 0.8; inp.lean = 0;
       if (backs > 3 && back < 0.4) { inp.brake = 0; inp.gas = 1; }
@@ -243,13 +253,14 @@ function makeDriver(ev, unit, skill, style, seed) {
     const share = steer(i, fwd, h, miss);         // share of the grip the steering is using
     // speed: the plan a moment ahead, less when far off the line
     const t = c.ix(i + Math.round(Math.max(0, fwd) * (0.12 + 0.22 * (1 - skill)) / c.ds)); let vt = Math.min(plan[i], plan[t], d.cap ?? 1e9);
-    const lost = Math.abs(unit.lat - c.off[i] - off) - 1.5; if (lost > 0) vt = Math.min(vt, Math.max(d.turned > 0.5 ? 4.5 : 8, plan[i] * (1 - 0.09 * lost)));
-    if (miss) vt = Math.min(vt, d.turned > 0.5 ? 4.5 : unit.behind ? 6 : 8);
+    const lost = Math.abs(unit.lat - c.off[i] - off) - 1.5; if (lost > 0) vt = Math.min(vt, Math.max(Math.min(8, d.tight), plan[i] * (1 - 0.09 * lost)));
+    if (miss) vt = Math.min(vt, unit.behind ? 6 : 8);
+    vt = Math.min(vt, d.tight);
     const e = vt - fwd, grip = c.mu[i] * env.g * Math.sqrt(Math.max(0.12, 1 - share * share)), slope = (c.y[c.ix(i + 1)] - c.y[c.ix(i - 1)]) / (2 * c.ds) * env.g;
     if (v.airborne) { inp.gas = 0.1; inp.brake = 0; }
     else {
-      const want = e * (1.1 + 0.8 * skill) + slope + env.g * 0.05;
-      if (want >= 0) { inp.brake = 0; let gas = clamp(Math.min(want, share > 0.4 ? grip * (0.7 + 0.3 * skill) : 99) / Math.min(lim.push, lim.power / Math.max(fwd, 1)), 0, 1); if (fwd < 3 && e > 1) gas = Math.max(gas, 0.4); inp.gas += clamp(gas - inp.gas, -8 * h, 5 * h); }
+      const want = e * (1.1 + 0.8 * skill) + slope + env.g * c.roll[i];
+      if (want >= 0) { inp.brake = 0; let gas = clamp(Math.min(want, share > 0.4 ? grip * (0.7 + 0.3 * skill) : 99) / Math.min(lim.push, lim.power / Math.max(fwd, 1)), 0, 1); crawl = fwd < 2 && e > 1 ? crawl + h : 0; if (fwd < 3 && e > 1) gas = Math.max(gas, Math.min(clamp(1.6 * c.mu[i] * env.g / lim.push, 0.4, 1), 0.4 + 0.5 * crawl)); inp.gas += clamp(gas - inp.gas, -8 * h, 5 * h); }
       else { inp.gas = 0; inp.brake = fwd > 0.8 && e < -0.3 ? clamp(Math.min(-want, grip * 0.9) / 12.3, 0, 1) : 0; }
     }
     if (d.slide > 0) { inp.gas *= 1 - 0.8 * d.slide; if (lost > 3 && fwd > 5) inp.brake = 1; else inp.brake *= 1 - 0.8 * d.slide; }
@@ -262,7 +273,7 @@ function makeDriver(ev, unit, skill, style, seed) {
     const s = Math.max(fwd, 0), aMax = 0.85 * c.mu[i] * env.g; let ay, o = off;     // ay: wanted sideways acceleration, left is positive
     const hx = c.lx[c.ix(i + 1)] - c.lx[c.ix(i - 1)], hz = c.lz[c.ix(i + 1)] - c.lz[c.ix(i - 1)], hl = hyp(hx, hz) || 1, tx = hx / hl, tz = hz / hl;   // line direction
     const ex = v.x - c.lx[i] - c.nx[i] * o, ez = v.z - c.lz[i] - c.nz[i] * o, err = ex * -tz + ez * tx, slide = v.vx * -tz + v.vz * tx, face = -Math.sin(v.yaw) * tx - Math.cos(v.yaw) * tz;
-    aim = err; d.turned = 0;
+    aim = err; d.tight = 99;
     if (!miss && s > 3.5 && Math.abs(err) < 7 && face > 0.6) {     // hold the line: its own bend a moment ahead, plus a damped spring toward it
       const p = s * HANDS.look / c.ds, a = Math.floor(p), k = c.k[c.ix(i + a)] * (1 - p + a) + c.k[c.ix(i + a + 1)] * (p - a);
       const w = clamp(Math.sqrt(aMax / HANDS.soft), 0.4, 2.2) * (0.75 + 0.25 * skill), pull = clamp(w * w * err, -0.6 * aMax, 0.6 * aMax);
@@ -270,7 +281,7 @@ function makeDriver(ev, unit, skill, style, seed) {
     } else {                                        // far off, slow or turned around: drive toward a point on the course
       const L = clamp(3 + s * 1.1, 4.5, 20) + Math.max(0, Math.abs(err) - 6) * 0.6; let j = c.ix(i + Math.max(1, Math.round(L / c.ds)));
       if (miss) { const gi = ev.gates[unit.next].i, b = c.ix(gi - 6); o = 0; if (unit.behind) j = gi; else { j = b; if (hyp(c.lx[b] - v.x, c.lz[b] - v.z) < 7) unit.behind = true; } }
-      const qx = c.lx[j] + c.nx[j] * o - v.x, qz = c.lz[j] + c.nz[j] * o - v.z, al = wrap(Math.atan2(-qx, -qz) - v.yaw); d.turned = Math.abs(al);
+      const qx = c.lx[j] + c.nx[j] * o - v.x, qz = c.lz[j] + c.nz[j] * o - v.z, al = wrap(Math.atan2(-qx, -qz) - v.yaw); const R = Math.abs(al) > 1.4 ? 3.5 : hyp(qx, qz) / (2 * Math.abs(Math.sin(al)) + 0.01); d.tight = Math.max(1.8, Math.sqrt(0.5 * c.mu[i] * env.g * R));   // slow enough to make the turn
       const cur = Math.abs(al) > 1.5 ? Math.sign(al) * 0.35 : 2 * Math.sin(al) / Math.max(hyp(qx, qz), 2); ay = cur * Math.max(s, 2.5) ** 2;
     }
     ay = clamp(ay, -aMax, aMax); const vv = Math.max(s, 2.5), rate = v.oy ?? wrap(v.yaw - lastDelta) / h; lastDelta = v.yaw;
@@ -279,7 +290,7 @@ function makeDriver(ev, unit, skill, style, seed) {
     // sliding: stop chasing the line, let the vehicle's own counter-steer work and only calm the spin
     const slip = s > 3 ? Math.atan2(v.vx * Math.cos(v.yaw) - v.vz * Math.sin(v.yaw), s) : 0, z = clamp((Math.abs(slip) - 0.08) / 0.12, 0, 1); d.slide = z;
     const line = -(f + 0.35 * f * f * Math.sign(f) + (s > 2 ? HANDS.turn * (ay - rate * vv) / most : 0)), calm = clamp(HANDS.calm * rate * vv / most, -0.6, 0.6);
-    const cmd = v.airborne ? 0 : clamp(line * (1 - z) + calm * z, -1, 1);
+    const most1 = s < 1.5 && crawl > 0.6 ? 0.5 : 1, cmd = v.airborne ? 0 : clamp(line * (1 - z) + calm * z, -most1, most1);     // barely moving: full lock only digs the wheels in
     inp.steer += clamp(cmd - inp.steer, -(5 + 4 * skill) * h, (5 + 4 * skill) * h);
     return Math.abs(ay) / (c.mu[i] * env.g);
   }
@@ -289,7 +300,7 @@ function makeDriver(ev, unit, skill, style, seed) {
 // ---------- NPC pilot ----------
 function makePilot(ev, unit, skill, style, seed) {
   const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), aMax = env.g * Math.tan(tiltOf(env)), vTop = 10;
-  const plan = c && speedPlan(c, 'drone', env, { pace: skill, brave: 1, brk: 0.55 + 0.45 * skill });
+  const plan = c && speedPlan(c, 'drone', env, { pace: skill * (1 + (rng() - 0.5) * 0.06), brave: 1, brk: 0.55 + 0.45 * skill });
   const ang = rng() * 6.283, miss = (1 - skill) * 2.6;             // a weak pilot aims a little off the middle
   const d = { skill, plan, recoveries: 0, crashes: 0, stuckTime: 0, worstStuck: 0, input: { fwd: 0, right: 0, up: 0, turn: 0, manual: false } }, inp = d.input;
   let acc = 0, down = 0, wx = 0, wy = 0, was = v.state, park = false;
@@ -308,7 +319,7 @@ function makePilot(ev, unit, skill, style, seed) {
       const g = ev.gates[Math.min(unit.next, ev.gates.length - 1)];
       if (unit.landHold > 0 && !v.airborne) { Object.assign(inp, { fwd: 0, right: 0, up: 0, turn: 0 }); park = false; return inp; }
       const tx = g.x + Math.cos(ang) * miss - v.x, tz = g.z + Math.sin(ang) * miss - v.z, dist = hyp(tx, tz);
-      if (dist < 0.35 + miss * 0.5 && sp < 0.6) park = true; else if (dist > 2.5 + miss) park = false;
+      if (dist < (ev.def.kind === 'deliver' ? 1.2 : 0.35) + miss * 0.5 && sp < 0.7) park = true; else if (dist > 2.5 + miss) park = false;
       let top = -1e9; for (let q = 0; q <= 8; q++) { const f = Math.min(1, q * 6 / Math.max(dist, 1)); top = Math.max(top, ev.data.ground(v.x + tx * f, v.z + tz * f)); }
       const cruise = top + (dist < 12 ? 5 : 9), sq = Math.min(Math.sqrt(2 * 0.22 * aMax * (0.4 + 0.6 * skill) * dist), dist * 0.5, Math.min(vTop, droneTop(env)) * (0.6 + 0.4 * skill));
       const k = agl < 3 && !park ? Math.min(1, agl / 3) : 1; push(tx / Math.max(dist, .01) * sq * k, tz / Math.max(dist, .01) * sq * k, park ? -(0.6 + 1.6 * skill) : clamp((cruise - v.y) * 0.9, -2.4, 3));
@@ -350,7 +361,7 @@ G.makeEvent = (def, opts = {}) => {
     }
     for (let i = 0; i < c.n; i += 2) ev.line.push([c.lx[i], c.lz[i]]); if (c.closed) ev.line.push([c.lx[0], c.lz[0]]);
   } else if (pads) {
-    const p = def.points; ev.gates = p.map((q, i) => { const o = p[Math.max(0, i - 1)], e = i ? q : p[1]; return { x: q[0], z: q[1], y: data.ground(q[0], q[1]), yaw: Math.atan2(-(e[0] - o[0] || 0), -(e[1] - o[1] || -1)), width: (def.padR || 6) * 2, kind: i === 0 ? 'start' : def.kind === 'land' ? 'pad' : i === p.length - 1 ? 'drop' : i % 2 ? 'pickup' : 'drop' }; });
+    const p = def.points; ev.gates = p.map((q, i) => { const o = p[Math.max(0, i - 1)], e = i ? q : p[1]; return { x: q[0], z: q[1], y: data.ground(q[0], q[1]), yaw: Math.atan2(-(e[0] - o[0] || 0), -(e[1] - o[1] || -1)), width: (def.padR || 6) * 2, kind: i === 0 ? 'start' : def.kind === 'land' ? 'pad' : i === 1 || (i % 2 && def.loads !== 1) ? 'pickup' : 'drop' }; });
     if (def.kind === 'land') ev.gates[ev.gates.length - 1].kind = 'pad';
     for (let i = 1; i < p.length; i++) for (let q = 0; q <= 10; q++) ev.line.push([p[i - 1][0] + (p[i][0] - p[i - 1][0]) * q / 10, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * q / 10]);
   }
@@ -369,7 +380,9 @@ G.makeEvent = (def, opts = {}) => {
     if (!c) { const p = def.points ? def.points[0] : def.start || [0, 0], e = def.points && def.points[1]; return [p[0], p[1], e ? Math.atan2(-(e[0] - p[0]), -(e[1] - p[1])) : def.yaw || 0]; }
     const row = drone ? 5 : def.vehicle === 'buggy' ? 7.5 : 5.5, solo = ev.units.length === 1, back = solo ? 6 : 4 + q * row * 0.62;
     const i = c.ix(ev.gates[0].i - Math.round(back / c.ds)), base = solo ? 0 : (q % 2 ? 1 : -1) * (drone ? 2.8 : 2.4);
-    let best = [1e9, 0]; for (let e = 0; e < 14; e++) { const o = base + (e % 2 ? 1 : -1) * Math.ceil(e / 2) * 0.5, [x, z] = c.at(i, o); let k = Math.abs(o - base); for (const r of data.rocks(x, z, 4) || []) if (hyp(r.x - x, r.z - z) < r.r + 1.9) k += 20; if (k < best[0]) best = [k, o]; }
+    let best = [1e9, 0]; for (let e = 0; e < 20; e++) { const o = base + (e % 2 ? 1 : -1) * Math.ceil(e / 2) * 0.4, [x, z] = c.at(i, o); let k = Math.abs(o - base); const w = drone ? 1.2 : LIMITS[def.vehicle].r + 0.5, f = [c.nz[i], -c.nx[i]];
+      for (const r of data.rocks(x + f[0] * 7, z + f[1] * 7, 12) || []) { const dx = r.x - x, dz = r.z - z, a = dx * f[0] + dz * f[1], b = Math.abs(dx * c.nx[i] + dz * c.nz[i]); if ((r.h ?? 1) > 0.1 && a > -3 && a < 18 && b < r.r + w) k += 20 - Math.max(0, a); }   // free lane ahead
+      if (k < best[0]) best = [k, o]; }
     const [x, z] = c.at(i, best[1]); return [x, z, c.yawC[i]];
   }
   let note = '', noteT = 0, wrongT = 0, offT = 0, finishers = 0, jumpFrom = null, jumpOk = null, landed = null, wasAir = false, told = 0;
@@ -423,8 +436,11 @@ G.makeEvent = (def, opts = {}) => {
   const total = () => c ? gateS(need) - gateS(0) : need;
   function project(u) {                          // expected finish of a rival still driving: its own pace so far over what is left
     if (u.finished) return u.time;
-    const p = Math.max(u.progress, 1), left = Math.max(total() - p, 0), pace = clamp((p - (u.s0 - gateS(0))) / Math.max(ev.clock, 1), 1, 60);
-    return ev.clock + left / pace;
+    // time the driver planned for the rest of the course, scaled by how its run compares with that plan so far
+    const T = u.ai.eta ||= (() => { const t = [0]; for (let i = 0; i < c.n; i++) t.push(t[i] + c.ds / Math.max(u.ai.plan[i], 0.5)); return t; })();
+    const at = s => { const q = s / c.ds, k = Math.floor(q / c.n), i = q - k * c.n, j = Math.min(Math.floor(i), c.n - 1); return (c.closed ? k * T[c.n] : 0) + T[j] + (T[j + 1] - T[j]) * (i - j); };
+    const now = at(u.progress + gateS(0)), end = at(gateS(need)), start = at(u.s0);
+    return ev.clock + Math.max(end - now, 0) * clamp((ev.clock - 3) / Math.max(now - start, 1), 0.9, 1.5);
   }
   function done(fail) {
     const r = { medal: null, value: null, place: 1, time: ev.clock, table: [], why: fail || '' };
@@ -448,9 +464,9 @@ G.makeEvent = (def, opts = {}) => {
       u.landHold += dt; if (u.landHold > 1) {
         landed = d; u.flew = 0; u.landHold = 0; const kind = g.kind; u.passed++;
         if (u.passed >= need) { u.finished = true; u.time = ev.clock; finishers = 1; u.place = 1; done(); return; }
-        u.next = u.passed + 1; say(kind === 'pickup' ? 'Parcel loaded. Fly it to the next pad.' : 'Delivered. Fly to the next pad.', 4);
+        u.next = u.passed + 1; say(kind === 'pickup' ? 'Parcel loaded. Fly it to the next ring.' : 'Delivered. Fly to the next ring.', 4);
       }
-    } else if (told <= 0) { say(`You are ${Math.round(d)} m from the middle of the pad. Take off and land inside the ring.`, 4); told = 5; }
+    } else if (told <= 0) { say(`You are ${Math.round(d)} m from the middle of the ring. Take off and land inside it.`, 4); told = 5; }
   }
   function jumpStep(dt) {
     const v = me.vehicle, up = v.q ? 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2) : 1;
@@ -459,7 +475,7 @@ G.makeEvent = (def, opts = {}) => {
     if (!v.airborne && wasAir && jumpFrom) { const d = hyp(v.x - jumpFrom[0], v.z - jumpFrom[1]); if (d > 3) jumpOk = { d, t: 0, s: me.s }; }
     wasAir = v.airborne;
     if (jumpOk) {
-      const bad = v.state === 'crashed' || up < 0.5, big = jumpOk.s > gateS(1) && jumpOk.d >= Math.min(5, def.medals.bronze * 0.3);
+      const bad = v.state === 'crashed' || up < 0.5, big = jumpOk.s > gateS(1) && jumpOk.d >= def.medals.bronze * 0.6;
       if (bad) { const b = jumpOk; jumpOk = null; if (big) return done(`You did not land upright, so the ${b.d.toFixed(1)} m jump does not count. Try again.`); }
       else if ((jumpOk.t += dt) > 1) { ev.jump.count++; if (jumpOk.d > ev.jump.best) { ev.jump.best = landed = jumpOk.d; } say(`${jumpOk.d.toFixed(1)} m jump.`); jumpOk = null; if (big) { me.finished = true; me.time = ev.clock; finishers = 1; return done(); } }
     }
@@ -515,7 +531,10 @@ G.makeEvent = (def, opts = {}) => {
 // ---------- medals and career ----------
 const better = def => def.kind === 'jump' ? 1 : -1;   // jump: more is better, everything else: less is better
 G.medalFor = (def, value) => { if (value == null || !def.medals) return null; for (const m of ['gold', 'silver', 'bronze']) if (better(def) * (value - def.medals[m]) >= 0) return m; return null; };
-G.formatValue = (def, value) => value == null ? 'No result' : def.unit === 'place' ? ord(value) : def.unit === 'm' ? value.toFixed(1) + ' m' : `${Math.floor(value / 60)}:${(value % 60).toFixed(1).padStart(4, '0')}`;
+G.formatValue = (def, value) => {
+  if (value == null) return 'No result'; if (def.unit === 'place') return ord(value); if (def.unit === 'm') return value.toFixed(1) + ' m';
+  const t = Math.round(value * 10); return `${Math.floor(t / 600)}:${(t % 600 / 10).toFixed(1).padStart(4, '0')}`;     // round first, so 59.96 reads 1:00.0
+};
 G.medalText = (def, m) => { const t = def.medals && G.formatValue(def, def.medals[m]); return !t ? '' : def.unit === 'place' ? `Finish ${t}` + (def.medals[m] > 1 ? ' or better' : '') : def.kind === 'jump' ? `Jump ${t} or more` : def.kind === 'land' ? `Land within ${t} of the middle` : `Finish in ${t} or less`; };
 {
   const KEY = 'planetgame.v1'; let D = { v: 1, best: {} };

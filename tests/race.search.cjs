@@ -85,6 +85,6 @@ const deg = 180 / Math.PI, hyp = Math.hypot;
     out.push({ points: [[A[1], A[2]], [B[1], B[2]]], flat: [A[0], B[0]], dh: hB - hA, over: top - Math.max(hA, hB), under: Math.min(hA, hB) - low, score: -A[0] - B[0] + Math.min(20, Math.abs(hB - hA)) * .15 + Math.min(20, top - low) * .15 });
   }
   out.sort((a, b) => b.score - a.score);
-  for (const r of out.slice(0, 4)) { const { points, ...m } = r; console.log(Object.entries(m).map(([k, v]) => k + '=' + (Array.isArray(v) ? v.map(x => x.toFixed(1)) : v.toFixed(k === 'kmax' ? 3 : 1))).join(' ')); console.log('  ' + JSON.stringify(points)); }
+  for (const r of out.slice(0, +process.env.TOP || 4)) { const { points, ...m } = r; console.log(Object.entries(m).map(([k, v]) => k + '=' + (Array.isArray(v) ? v.map(x => x.toFixed(1)) : v.toFixed(k === 'kmax' ? 3 : 1))).join(' ')); console.log('  ' + JSON.stringify(points)); }
   if (!out.length) console.log('nothing found');
 })();
