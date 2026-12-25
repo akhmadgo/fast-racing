@@ -290,7 +290,7 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
     acc += dt; if (acc < 1 / 60 - 1e-9) return inp; const h = acc; acc = 0;
     const i = unit.i, sp = v.speed, up = 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2), fwd = -(v.vx * v.M[6] + v.vz * v.M[8]);
     if (v.state === 'crashed' && was !== 'crashed') d.crashes++; was = v.state; inp.handbrake = inp.boost = false;
-    if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; const jam = down < 6 && ev.units.some(u => u !== unit && u.sx > unit.sx && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 7); if (down > 1.8 && !jam) { v.recover(); d.recoveries++; down = still = back = 0; } return inp; }
+    if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; const jam = down < 6 && ev.units.some(u => u !== unit && u.s > unit.s && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 7); if (down > 1.8 && !jam) { v.recover(); d.recoveries++; down = still = back = 0; } return inp; }
     down = 0; if (ev.state === 'countdown') return inp;
     drift += -drift * 0.4 * h + (1 - skill) * 0.9 * sqrt(h) * (rng() - 0.5) * 2; mood += -mood * 0.25 * h + (1 - skill) * 0.05 * sqrt(h) * (rng() - 0.5) * 2;      // unsteady hands, early and late braking
     // stuck: back out, turning the other way each time
