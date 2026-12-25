@@ -56,6 +56,8 @@ G.STORY = {
     lamp: { title: 'The lamp stays lit', text: 'Tally keeps the lamp at Proxima b, as crew, with a return date on its card. A year later three more ships aim at the light and arrive where they meant to. The first one brings ink.' },
     home: { title: 'Nobody left behind', text: 'The whole crew comes home, all four tags. For four years nothing changes in the sky. Then a very faint light appears beside Proxima, stays for a day, and goes out. Tally watches it and says the count was right.' }
   },
+  // one more line for the ending, from the cargo chosen before the jump
+  cargo: { seeds: 'Quist left the seed box in the shade of the camp. Nobody expects much. He asks about it every week.', bulb: 'The spare bulb is on a shelf at the far lamp. Wick asked for the shelf number and wrote it down.', letters: 'The letters are in the camp tent, unopened. Vask will not say what hers was about.' },
   finds: [
     F('sand', 'earth', 447, 624, 'Sand from a lake', 'This sand blew here from the shores of an ancient lake. The dunes run for more than 40 miles and often stand 300 feet high.', 'blm'),
     F('bush', 'earth', -297, 14, 'A small old bush', 'A creosote bush only one foot tall may already be ten years old. Old ones spread into rings, all grown from a single seed.', 'creosote'),
@@ -102,7 +104,7 @@ G.Story = {
   complete(mission) {
     if (mission.state !== 'done') return null; const d = mission.def, was = new Set(this.available().map(m => m.id));
     st.done[d.id] = { time: Math.round(mission.time) }; Object.assign(st.flags, mission.flags); st.current = null; this.save();
-    return { unlocked: this.available().filter(m => !was.has(m.id)), chapterEnd: G.MISSIONS.filter(m => m.chapter === d.chapter && !m.optional).every(m => st.done[m.id]) ? G.STORY.chapters[d.chapter - 1] : null, ending: mission.flags.ending ? G.STORY.endings[mission.flags.ending] : null };
+    return { unlocked: this.available().filter(m => !was.has(m.id)), chapterEnd: G.MISSIONS.filter(m => m.chapter === d.chapter && !m.optional).every(m => st.done[m.id]) ? G.STORY.chapters[d.chapter - 1] : null, ending: mission.flags.ending ? this.ending() : null };
   },
   keep(mission) { if (mission.state === 'done') return; st.current = mission.save(); this.save(); },
   resume(ctx) { const o = st.current, d = o && this.mission(o.id); if (!d) return null; const m = G.makeMission(d, ctx); return m.load(o) ? m : null; },
@@ -115,7 +117,7 @@ G.Story = {
     return G.STORY.finds.filter(f => f.world === world);
   },
   found(world) { const a = G.STORY.finds.filter(f => !world || f.world === world); return { got: a.filter(f => st.finds[f.id]).length, of: a.length, next: a.find(f => !st.finds[f.id]) || null }; },
-  ending: () => G.STORY.endings[st.flags.ending] || null,
+  ending() { const e = G.STORY.endings[st.flags.ending]; return e ? { ...e, text: e.text + (st.flags.cargo ? ' ' + G.STORY.cargo[st.flags.cargo] : '') } : null; },
   reset() { st = fresh(); this.save(); }
 };
 }

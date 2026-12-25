@@ -50,6 +50,7 @@ const plain = m => { const { ctx, ...o } = m.save(); return JSON.stringify([o, m
   // ---- progress, save game, side finds
   const mem = {}; globalThis.localStorage ??= { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } }; G.Story.reset(); ok(G.Story.available()[0].id === 'e1' && G.Story.available().length === 1, 'fresh start');
   { const W = await world('earth'), ctx = { walker: { x: 0, z: 0 }, mode: 'walk', spots: W.s.spots, robots: {}, world: 'earth' }, m = G.makeMission('e1', ctx); G.Story.keep(m); G.Story.load(); ok(G.Story.resume(ctx)?.def.id === 'e1', 'resume'); m.state = 'done'; const r = G.Story.complete(m); ok(r.unlocked[0].id === 'e2' && !G.Story.resume(ctx), 'complete unlocks the next'); }
+  { const m = { def: G.Story.mission('p2'), state: 'done', time: 1, flags: { ending: 'home', cargo: 'seeds' } }, e = G.Story.complete(m).ending; ok(e.title === G.STORY.endings.home.title && e.text.includes('seed box'), 'ending remembers the cargo'); }
   const F = G.STORY.finds; ok(F.length >= 12 && new Set(F.map(f => f.id)).size === F.length, 'at least 12 finds');
   for (const w of new Set(F.map(f => f.world))) { const W = await world(w); G.Story.place(w, W.data, W.s); }
   for (const f of F) { ok(/^https:/.test(f.url) && f.text.length <= 220 && !BAN.test(f.text), 'find ' + f.id); const W = await world(f.world), D = W.data; ok(Math.abs(f.x) < 1300 && Math.abs(f.z) < 1300 && !D.rocks(f.x, f.z, 1).length && D.normal(f.x, f.z)[1] > 0.93, `find ${f.id} stands on open, walkable ground`);
