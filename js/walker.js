@@ -22,13 +22,14 @@ const SUITS = {
   // tap, full: how far the legs push in a short and in a full jump, m. cost: extra effort of moving the joints
   pressure: { name: 'Pressure suit', mass: 96, hours: 7, tap: 0.0884, full: 0.20, cost: 1.2, stride: 0.66 },
   cold: { name: 'Heated suit', mass: 35, hours: 7, tap: 0.09, full: 0.20, cost: 1.15, stride: 0.76 },
-  light: { name: 'Light training suit', mass: 25, hours: 7, tap: 0.18, full: 0.35, cost: 1, stride: 0.92 }
+  light: { name: 'Light training suit', mass: 25, hours: 7, tap: 0.18, full: 0.35, cost: 1, stride: 0.92 },
+  none: { name: 'Indoor clothes', mass: 2, hours: 7, tap: 0.18, full: 0.35, cost: 1, stride: 0.95, radius: 0.25 }   // env.suit = 'none', for pressurised rooms only
 };
 const BACKUP = 1800;                                     // s of emergency oxygen after the main supply
 
 // Speeds and jump for one world, in plain numbers. Everything the walker does follows from these.
 const walkFacts = env => {
-  const g = env.g, rho = env.rho || 0, breathable = env.breathable ?? abs(g - GE) < 0.06;
+  const g = env.g, rho = env.rho || 0, breathable = env.breathable ?? (env.suit === 'none' || abs(g - GE) < 0.06);
   const suit = SUITS[env.suit] || (rho < 0.6 ? SUITS.pressure : g < 6 ? SUITS.cold : SUITS.light), m = BODY + suit.mass;
   const walkRun = sqrt(FR * g * LEG), perMetre = 4 * m * g / GE * suit.cost;
   const run = max(walkRun * 1.15, min(sqrt(FR_TOP * g * LEG), (PMAX - PREST) / perMetre));
@@ -57,7 +58,7 @@ G.WALKER = {
 class Walker {
   constructor({ data, env, seed = 1 }) {
     Object.assign(this, { kind: 'walker', data, env, seed, radius: R, near: [], extra: [], vehicles: [], carrying: null });
-    this.f = walkFacts(env); this.suit = this.f.suit; this.mass = this.f.mass; this.lim = (data.HALF || 1536) - 56; this.reset(0, 0, 0);
+    this.f = walkFacts(env); this.suit = this.f.suit; this.radius = this.f.suit.radius || R; this.mass = this.f.mass; this.lim = (data.HALF || 1536) - 56; this.reset(0, 0, 0);
   }
   reset(x = 0, z = 0, yaw = 0) {
     Object.assign(this, { x: num(x), z: num(z), yaw: num(yaw), pitch: 0, vx: 0, vy: 0, vz: 0, grounded: true, gait: 0, cadence: 0, stance: 0.6, stepLength: 0, lift: 0, speed: 0, state: 'idle', why: '', hit: null,
@@ -75,10 +76,10 @@ class Walker {
       if (o.h <= STEP) { const r = o.r + 0.12, t = 1 - d2 / (r * r); if (t > 0) top = max(top, h + o.h * min(1, 2 * t)); } else if (d2 < o.r * o.r && y >= o.y - STEP) top = max(top, o.y); }
     return top; }
   *solids() { for (const o of this.near) if (o.h > STEP && this.y < o.y - STEP) yield o; yield* this.extra; for (const v of this.vehicles) if (v.kind !== 'drone' && abs(v.y - this.y) < 2.5) for (const c of G.vehicleSolid(v)) yield c; }
-  inSolid() { let w = 0; for (const o of this.solids()) w = max(w, o.r + R - hypot(this.x - o.x, this.z - o.z)); return w; }
+  inSolid() { let w = 0; for (const o of this.solids()) w = max(w, o.r + this.radius - hypot(this.x - o.x, this.z - o.z)); return w; }
   free() { for (let n = 0, y = this.y = this.data.ground(this.x, this.z); n < 24 && this.inSolid() > 1e-4; n++) { this.push(); this.nx = 1e9; this.look(); this.y = this.data.ground(this.x, this.z); if (n === 12) { this.x += 1.5; this.z += 0.7; } } }
   push() { let hitR = null; for (let k = 0; k < 4; k++) { let any = false;
-      for (const o of this.solids()) { let dx = this.x - o.x, dz = this.z - o.z, d = hypot(dx, dz); const m = o.r + R; if (d >= m) continue; any = true; if (d < 1e-6) { dx = 1; dz = 0; d = 1; this.x = o.x; this.z = o.z; }
+      for (const o of this.solids()) { let dx = this.x - o.x, dz = this.z - o.z, d = hypot(dx, dz); const m = o.r + this.radius; if (d >= m) continue; any = true; if (d < 1e-6) { dx = 1; dz = 0; d = 1; this.x = o.x; this.z = o.z; }
         dx /= d; dz /= d; this.x = o.x + dx * m; this.z = o.z + dz * m; const vn = (this.vx - (o.vx || 0)) * dx + (this.vz - (o.vz || 0)) * dz; if (vn < 0) { this.vx -= vn * dx; this.vz -= vn * dz; if (!hitR || -vn > hitR.speed) hitR = { x: o.x + dx * o.r, z: o.z + dz * o.r, speed: -vn, solid: o }; } }
       if (!any) break; } return hitR; }
   hurt(v, what) { this.impact = v; const { safe, fatal } = this.f; if (v <= safe) return; const d = (v - safe) / (fatal - safe); this.health = max(0, this.health - d); if (d > 0.12) this.stun = 0.8 + 1.6 * min(1, d);
@@ -97,7 +98,8 @@ class Walker {
       // speed wanted, by gait, direction, slope and softness of the ground
       let wx = -sy * f + cy * s, wz = -cy * f - sy * s; const w = hypot(wx, wz), back = f < 0 ? 0.6 : 1 - 0.3 * abs(s) * (1 - max(0, f)), grade = w > 0.01 ? -(n[0] * wx + n[2] * wz) / w / ny : 0;
       const top = (u.run && f > -0.1 ? F.run : F.walk) * back * (this.carrying ? 0.85 : 1) * (1 - 0.25 * clamp(sf.soft, 0, 1)) / (1 + (grade > 0 ? 3 * grade : -1.2 * grade)) * (0.55 + 0.45 * this.health);
-      this.grade = grade; let cx = (wx * top - this.vx) * 9, cz = (wz * top - this.vz) * 9; const cl = hypot(cx, cz), cm = 0.5 * g; if (cl > cm) { cx *= cm / cl; cz *= cm / cl; }   // legs push the body sideways by at most half its weight
+      this.grade = grade; let cx = (wx * top - this.vx) * 9, cz = (wz * top - this.vz) * 9; if (u.vel && act) { cx = (num(u.vel[0]) - this.vx) * 9; cz = (num(u.vel[1]) - this.vz) * 9; }   // u.vel: a wanted velocity [x, z] instead of keys, used by stepCrowd
+      const cl = hypot(cx, cz), cm = 0.5 * g; if (cl > cm) { cx *= cm / cl; cz *= cm / cl; }   // legs push the body sideways by at most half its weight
       // boot friction has to carry that push and the pull of the slope together
       const gx = g * n[0] * n[1], gz = g * n[2] * n[1]; let fx = cx - gx, fz = cz - gz; const len = (a, b) => hypot(a, b, (n[0] * a + n[2] * b) / ny), need = len(fx, fz), hold = sf.mu * g * ny;
       if (need > hold) {
@@ -203,6 +205,106 @@ G.dismountSpot = (v, data) => {
   for (let ring = 0; ring < 9; ring++) for (const a0 of base) { const a = v.yaw + a0, ux = -sin(a), uz = -cos(a); let r = 0.3; while (min(...own.map(o => hypot(ux * r + v.x - o.x, uz * r + v.z - o.z) - o.r)) < R + 0.2 && r < 6) r += 0.05; r += ring * 0.5;
       const x = v.x + ux * r, z = v.z + uz * r; if (ok(x, z)) return { x, z, y: data.ground(x, z), yaw: v.yaw }; }
   return null;
+};
+}
+
+// ---------- groups on foot ----------
+// G.stepCrowd(walkers, goals, data, dt) moves a group for one physics step. walkers: G.makeWalker results.
+// goals[i] = { x, z, speed (m/s, optional), face: {x,z} (optional, where to look on arrival) }, null = stay about here, undefined = moved by someone else (the player), only avoided.
+// Afterwards walker.arrived says whether the place was reached. Several people may be sent to one point; they gather around it.
+// How: a route on a 0.2 m grid, steering by reciprocal collision avoidance (van den Berg and others 2011, "Reciprocal n-body
+// collision avoidance"), and turns at narrow doors: whoever is going through first keeps the door until their side is through.
+{
+const { hypot, min, max, abs, sqrt, floor, PI, sin, cos, atan2 } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const CELL = 0.2, TILE = 32, FAR = 1.1;                   // grid cell, cells per tile side, distances are stored up to 1.1 m
+const store = new WeakMap();
+// Free distance to the nearest solid or ledge, on a grid built in tiles when needed and rebuilt after 6 s, so moved things are noticed.
+class Map2 {
+  constructor(data) { this.d = data; this.t = new Map(); this.now = 0; }
+  tile(i, j) { const k = i * 100003 + j, o = this.t.get(k); if (o && (this.now - o.at < 6 || this.fresh > 0)) return o.a; this.fresh = (this.fresh || 0) + (o ? 1 : 0); if (this.t.size > 400) this.t.clear();
+    const S = CELL * TILE, x0 = i * S, z0 = j * S, D = this.d, a = new Float32Array(TILE * TILE).fill(FAR), rocks = D.rocks ? D.rocks(x0 + S / 2, z0 + S / 2, S * 0.71 + FAR + 0.5) : [];
+    for (const o of rocks) { if ((o.h ?? o.r) <= G.WALKER.step) continue; const lo = (v, b) => max(0, floor((v - o.r - FAR - b) / CELL)), hi = (v, b) => min(TILE - 1, floor((v + o.r + FAR - b) / CELL)); for (let q = lo(o.z, z0); q <= hi(o.z, z0); q++) for (let p = lo(o.x, x0); p <= hi(o.x, x0); p++) { const c = hypot(x0 + (p + 0.5) * CELL - o.x, z0 + (q + 0.5) * CELL - o.z) - o.r; if (c < a[q * TILE + p]) a[q * TILE + p] = c; } }
+    const H = []; for (let q = 0; q <= TILE; q++) for (let p = 0; p <= TILE; p++) H.push(D.ground(x0 + (p + 0.5) * CELL, z0 + (q + 0.5) * CELL));   // steep ground and ledges are closed, with no extra margin
+    for (let q = 0; q < TILE; q++) for (let p = 0; p < TILE; p++) { const h = H[q * (TILE + 1) + p]; if (max(abs(H[q * (TILE + 1) + p + 1] - h), abs(H[(q + 1) * (TILE + 1) + p] - h)) > 0.3) a[q * TILE + p] = 0; else if (D.normal && !(p % 4) && !(q % 4)) { const n = D.normal(x0 + (p + 2) * CELL, z0 + (q + 2) * CELL); if (hypot(n[0], n[2]) > 0.45 * n[1]) for (let b = q; b < q + 4; b++) for (let c = p; c < p + 4; c++) a[b * TILE + c] = 0; } }
+    this.t.set(k, { a, at: this.now + ((i * 7 + j * 13) & 15) * 0.15 }); return a; }
+  at(i, j) { const u = floor(i / TILE), v = floor(j / TILE); return this.tile(u, v)[(j - v * TILE) * TILE + i - u * TILE]; }
+  clear(x, z) { const a = x / CELL - 0.5, b = z / CELL - 0.5, i = floor(a), j = floor(b), u = a - i, v = b - j; return (this.at(i, j) * (1 - u) + this.at(i + 1, j) * u) * (1 - v) + (this.at(i, j + 1) * (1 - u) + this.at(i + 1, j + 1) * u) * v; }
+  sees(ax, az, bx, bz, r) { const d = hypot(bx - ax, bz - az), n = Math.ceil(d / 0.1); for (let i = 1; i <= n; i++) if (this.clear(ax + (bx - ax) * i / n, az + (bz - az) * i / n) < r) return false; return true; }
+  // A* from a to b for a body of radius r. Returns points; ends at the closest reachable place when b is closed off.
+  route(ax, az, bx, bz, r) {
+    if (this.sees(ax, az, bx, bz, r + 0.06)) return [[bx, bz]];
+    const C = v => floor(v / CELL), si = C(ax), sj = C(az), ti = C(bx), tj = C(bz), K = (i, j) => (i + 50000) * 100001 + j + 50000, g = new Map(), from = new Map(), done = new Set(), heap = [], h = (i, j) => { const a = abs(i - ti), b = abs(j - tj); return max(a, b) + 0.414 * min(a, b); };
+    const add = n => { let c = heap.length; heap.push(n); while (c) { const p = c - 1 >> 1; if (heap[p][0] <= n[0]) break; heap[c] = heap[p]; c = p; } heap[c] = n; }, take = () => { const t = heap[0], n = heap.pop(); if (heap.length) { let c = 0; for (;;) { let m = 2 * c + 1; if (m >= heap.length) break; if (m + 1 < heap.length && heap[m + 1][0] < heap[m][0]) m++; if (heap[m][0] >= n[0]) break; heap[c] = heap[m]; c = m; } heap[c] = n; } return t; };
+    g.set(K(si, sj), 0); add([h(si, sj), si, sj]); let best = [si, sj], bh = h(si, sj), end = null;
+    for (let count = 0; heap.length && count < 30000; count++) { const [, i, j] = take(), k = K(i, j); if (done.has(k)) continue; done.add(k); const hh = h(i, j); if (hh < bh) { bh = hh; best = [i, j]; } if (i === ti && j === tj) { end = [i, j]; break; } const gk = g.get(k);
+      for (let p = -1; p < 2; p++) for (let q = -1; q < 2; q++) { if (!p && !q) continue; const u = i + p, v = j + q, c = this.at(u, v), near = gk < 4; if (c < r && !(near && c > this.at(i, j) + 0.02)) continue; const kk = K(u, v), n = gk + (p && q ? 1.414 : 1) * (1 + max(0, r + 0.4 - c) * 1.5); if (n < (g.get(kk) ?? 1e9)) { g.set(kk, n); from.set(kk, [i, j]); add([n + h(u, v), u, v]); } } }
+    const pts = []; for (let c = end || best; c; c = from.get(K(...c))) pts.push([(c[0] + 0.5) * CELL, (c[1] + 0.5) * CELL]); pts.reverse(); if (end) pts.push([bx, bz]); pts[0] = [ax, az]; return pts; }
+  // Places on a route too narrow for two people side by side: [{ in, out, mid, d (direction) }]
+  doors(pts, r) {
+    const out = []; let cur = null; const free = (x, z, ux, uz) => { let s = 0; while (s < 1.6 && this.clear(x + ux * s, z + uz * s) > 0.02) s += 0.1; return s; };
+    for (let i = 1; i < pts.length; i++) { const a = pts[max(0, i - 3)], b = pts[min(pts.length - 1, i + 3)], l = hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, [x, z] = pts[i]; const narrow = this.clear(x, z) < 2 * r + 0.1 && free(x, z, -uz, ux) + free(x, z, uz, -ux) < 4 * r + 0.25;
+      if (narrow) { if (!cur) out.push(cur = { in: [x, z], out: [x, z] }); cur.out = [x, z]; cur.gap = 0; } else if (cur && ++cur.gap > 3) cur = null; }
+    for (const o of out) { const i = pts.findIndex(p => p === o.in || (p[0] === o.in[0] && p[1] === o.in[1])), j = pts.findIndex(p => p[0] === o.out[0] && p[1] === o.out[1]), a = pts[max(0, i - 2)], b = pts[min(pts.length - 1, j + 2)], l = hypot(b[0] - a[0], b[1] - a[1]) || 1; o.d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; o.mid = [(o.in[0] + o.out[0]) / 2, (o.in[1] + o.out[1]) / 2]; o.half = hypot(o.out[0] - o.in[0], o.out[1] - o.in[1]) / 2; }
+    return out; }
+  shorten(pts, r) { const o = [pts[0]]; let i = 0; while (i < pts.length - 1) { let j = min(pts.length - 1, i + 60); while (j > i + 1 && !this.sees(pts[i][0], pts[i][1], pts[j][0], pts[j][1], r)) j--; o.push(pts[j]); i = j; } return o.length > 1 ? o.slice(1) : o; }
+}
+
+// Linear programs of the avoidance method: the velocity closest to the wanted one that respects every line { p (point), d (direction) }, left side allowed.
+const det = (a, b, c, d) => a * d - b * c;
+function lp1(L, n, R, ox, oz, dirOpt, out) { const q = L[n], dp = q.px * q.dx + q.pz * q.dz, D = dp * dp + R * R - q.px * q.px - q.pz * q.pz; if (D < 0) return false; const s = sqrt(D); let lo = -dp - s, hi = -dp + s;
+  for (let i = 0; i < n; i++) { const e = L[i], den = det(q.dx, q.dz, e.dx, e.dz), num = det(e.dx, e.dz, q.px - e.px, q.pz - e.pz); if (abs(den) < 1e-6) { if (num < 0) return false; continue; } const t = num / den; if (den >= 0) hi = min(hi, t); else lo = max(lo, t); if (lo > hi) return false; }
+  const t = dirOpt ? (ox * q.dx + oz * q.dz > 0 ? hi : lo) : clamp(q.dx * (ox - q.px) + q.dz * (oz - q.pz), lo, hi); out[0] = q.px + t * q.dx; out[1] = q.pz + t * q.dz; return true; }
+function lp2(L, R, ox, oz, dirOpt, out) { const l = hypot(ox, oz); if (dirOpt) { out[0] = ox * R; out[1] = oz * R; } else if (l > R) { out[0] = ox / l * R; out[1] = oz / l * R; } else { out[0] = ox; out[1] = oz; }
+  for (let i = 0; i < L.length; i++) if (det(L[i].dx, L[i].dz, L[i].px - out[0], L[i].pz - out[1]) > 0) { const a = out[0], b = out[1]; if (!lp1(L, i, R, ox, oz, dirOpt, out)) { out[0] = a; out[1] = b; return i; } } return L.length; }
+function lp3(L, start, R, out) { let dist = 0; for (let i = start; i < L.length; i++) { const q = L[i]; if (det(q.dx, q.dz, q.px - out[0], q.pz - out[1]) <= dist) continue; const P = [];
+    for (let j = 0; j < i; j++) { const e = L[j], dd = det(q.dx, q.dz, e.dx, e.dz); let px, pz; if (abs(dd) < 1e-6) { if (q.dx * e.dx + q.dz * e.dz > 0) continue; px = (q.px + e.px) / 2; pz = (q.pz + e.pz) / 2; } else { const t = det(e.dx, e.dz, q.px - e.px, q.pz - e.pz) / dd; px = q.px + t * q.dx; pz = q.pz + t * q.dz; } let x = e.dx - q.dx, z = e.dz - q.dz; const l = hypot(x, z) || 1; P.push({ px, pz, dx: x / l, dz: z / l }); }
+    const a = out[0], b = out[1]; if (lp2(P, R, -q.dz, q.dx, true, out) < P.length) { out[0] = a; out[1] = b; } dist = det(q.dx, q.dz, q.px - out[0], q.pz - out[1]); } }
+const lines = [];
+function avoid(w, others, wx, wz, top, dt, out) { lines.length = 0; const T = 1.6;
+  for (const o of others) { const px = o.x - w.x, pz = o.z - w.z, vx = w.vx - o.vx, vz = w.vz - o.vz, d2 = px * px + pz * pz, r = w.radius + o.radius + 0.07, share = o._c && !o._c.fixed ? clamp(0.5 + 0.4 * (o._c.rank - w._c.rank), 0.1, 0.9) : 1; let ux, uz, dx, dz;
+    if (d2 > r * r) { const a = vx - px / T, b = vz - pz / T, l2 = a * a + b * b, dot = a * px + b * pz; if (dot < 0 && dot * dot > r * r * l2) { const l = sqrt(l2) || 1e-6, nx = a / l, nz = b / l; dx = nz; dz = -nx; const k = r / T - l; ux = k * nx; uz = k * nz; }
+      else { const leg = sqrt(d2 - r * r); if (det(px, pz, a, b) > 0) { dx = (px * leg - pz * r) / d2; dz = (px * r + pz * leg) / d2; } else { dx = -(px * leg + pz * r) / d2; dz = -(-px * r + pz * leg) / d2; } const q = vx * dx + vz * dz; ux = q * dx - vx; uz = q * dz - vz; } }
+    else { const it = 4, a = vx - px * it, b = vz - pz * it, l = hypot(a, b) || 1e-6, nx = a / l, nz = b / l; dx = nz; dz = -nx; const k = r * it - l; ux = k * nx; uz = k * nz; }
+    lines.push({ px: w.vx + share * ux, pz: w.vz + share * uz, dx, dz }); }
+  const n = lp2(lines, top, wx, wz, false, out); if (n < lines.length) lp3(lines, n, top, out); }
+
+G.stepCrowd = (walkers, goals, data, dt) => {
+  let M = store.get(data); if (!M) store.set(data, M = new Map2(data)); M.now += dt; M.tick = (M.tick || 0) + 1; M.fresh = 0; let plans = 0; const N = walkers.length;
+  for (let i = 0; i < N; i++) { const w = walkers[i], c = w._c ||= { t: 1e9, wait: 0, still: 0, slow: 0, vx: 0, vz: 0, rank: 0, path: [], doors: [], i, home: null }; c.fixed = goals[i] === undefined; c.i = i; }
+  // routes and doors
+  for (let i = 0; i < N; i++) { const w = walkers[i], c = w._c, g = goals[i]; if (c.fixed) { w.arrived = true; continue; }
+    if (g) c.home = null; else if (!c.home) c.home = { x: w.x, z: w.z }; const t = c.goal = g || c.home, moved = hypot(t.x - (c.tx ?? 1e9), t.z - (c.tz ?? 1e9)); if (moved > 0.25) { c.near = false; c.slow = 0; c.best = 1e9; }
+    c.t += dt; const left = c.left = hypot(t.x - w.x, t.z - w.z); if (left < (c.best ?? 1e9) - 0.1 || c.hold === 2) { c.best = left; c.idle = 0; } else c.idle = (c.idle || 0) + dt;
+    // there, or as near as the people already standing there allow
+    if (!c.near) { let crowded = false; if (left < 2.6) for (const o of walkers) if (o !== w && o._c.near !== false && (o._c.near || o._c.fixed) && hypot(o.x - t.x, o.z - t.z) < 0.9 + w.radius * 1.2) crowded = true; c.slow = crowded && w.speed < 0.35 ? c.slow + dt : 0; if (left < 0.18 || (left < 0.5 && w.speed < 0.05 && c.t > 1) || ((c.slow > 0.7 || (left < 3 && c.idle > 4)) && M.sees(w.x, w.z, t.x, t.z, 0.05))) { c.near = true; c.at = left; c.off = 0; } } else if (left > (c.at || 0) + 0.9 && (c.off = (c.off || 0) + dt) > 0.5) { c.near = false; c.t = 1e9; }
+    w.arrived = c.near; if (c.near) { c.doors.length = 0; c.path.length = 0; c.rank = -1; continue; }
+    if (moved > 0.25 ? c.t > 0.3 : c.t > 3.5 + (i % 7) * 0.2 || !c.path.length) { if (plans++ && c.path.length) continue; if (plans > 1) { c.path = []; continue; } const r = w.radius + 0.02, raw = M.route(w.x, w.z, t.x, t.z, r); c.doors = raw.length > 2 ? M.doors(raw, w.radius) : []; c.path = raw.length > 2 ? M.shorten(raw, r) : raw; c.t = 0; c.tx = t.x; c.tz = t.z; }
+    while (c.path.length > 1 && (hypot(c.path[0][0] - w.x, c.path[0][1] - w.z) < 0.22 || M.sees(w.x, w.z, c.path[1][0], c.path[1][1], w.radius + 0.01))) c.path.shift();
+    while (c.doors.length) { const o = c.doors[0], s = (w.x - o.mid[0]) * o.d[0] + (w.z - o.mid[1]) * o.d[1]; if (s < o.half + 0.35 || hypot(w.x - o.mid[0], w.z - o.mid[1]) > o.half + 6) break; c.doors.shift(); }
+    const o = c.doors[0]; c.s = o ? (w.x - o.mid[0]) * o.d[0] + (w.z - o.mid[1]) * o.d[1] + o.half : -99; c.side = o ? -(w.x - o.mid[0]) * o.d[1] + (w.z - o.mid[1]) * o.d[0] : 0;   // metres past the door's entrance, and sideways of its axis
+    c.inside = o && c.s > -0.25 && abs(c.side) < 1.2; c.rank = o ? 1 + clamp((c.s + 5) / 10, 0, 0.9) : 0.5 - 0.3 * clamp(1 - left / 5, 0, 1); }
+  // who may pass a door
+  for (let i = 0; i < N; i++) { const w = walkers[i], c = w._c; c.hold = 0; if (c.fixed || c.near || !c.doors.length || c.inside || c.s < -5) continue; const o = c.doors[0]; let behind = 0, ahead = 9;
+    for (let j = 0; j < N; j++) { if (j === i) continue; const u = walkers[j], e = u._c, q = e.doors[0]; if (e.fixed || e.near || !q || hypot(q.mid[0] - o.mid[0], q.mid[1] - o.mid[1]) > 0.7 + o.half) continue; const same = q.d[0] * o.d[0] + q.d[1] * o.d[1] > 0;
+      if (same) { if (e.s > c.s || (e.s === c.s && j < i)) { behind++; ahead = min(ahead, e.s - c.s); } } else if (e.inside || (e.claim && !c.claim) || (!c.claim && !e.claim && e.s > -2.5 && (e.s > c.s + 0.01 || (abs(e.s - c.s) <= 0.01 && j < i)))) c.hold = 2; }
+    if (c.hold !== 2 && c.s > -1.6) c.claim = true; if (c.hold === 2) c.claim = false; if (!c.hold && c.s > -1.1 && ahead < 0.45 + w.radius) c.hold = 1; c.line = behind; }
+  for (const w of walkers) if (!w._c.doors.length || w._c.near) w._c.claim = false;
+  // steering, 30 times a second
+  for (let i = 0; i < N; i++) { const w = walkers[i], c = w._c; if (c.fixed || ((M.tick + i) % 4 && c.go)) continue; c.go = true;
+    const g = goals[i], F = w.f, top = min(F.walk, 1.45), pace = min(top, g?.speed ?? min(top, 1.2)); let wx = 0, wz = 0;
+    if (!c.near) { let p = c.path[0] || [c.goal.x, c.goal.z], v = pace; if (c.hold === 2) { const o = c.doors[0], k = 1.5 + 0.35 * floor(c.line / 2), s = c.sideOf ||= abs(c.side) > 0.3 ? Math.sign(c.side) : i % 2 ? 1 : -1; let q = null; for (const [a, b] of [[k, 1.15 * s], [k, -1.15 * s], [k + 1, 0.9 * s], [k + 1.6, 0]]) { const x = o.in[0] - o.d[0] * a - o.d[1] * b, z = o.in[1] - o.d[1] * a + o.d[0] * b; if (M.clear(x, z) > w.radius + 0.05) { q = [x, z]; break; } } if (q) p = q; } else c.sideOf = 0;
+      const dx = p[0] - w.x, dz = p[1] - w.z, d = hypot(dx, dz) || 1, last = c.path.length < 2 || c.hold === 2; if (last) v = min(v, sqrt(2 * 0.22 * F.g * d) * 0.8, d * 1.6); if (c.hold === 1) v *= 0.25; if (c.hold === 2 && d < 0.3) v = 0; wx = dx / d * v; wz = dz / d * v;
+      // blocked by people: bear right, as on a footpath, so that everybody goes round the same way
+      c.stall = clamp((c.stall || 0) + (v > 0.4 && !c.hold && !c.inside && w.speed < v * 0.45 && M.clear(w.x, w.z) > w.radius + 0.3 ? 4 : -2.5) * dt, 0, 1.5); if (c.stall > 0.3) { const a = min(1.35, (c.stall - 0.3) * 1.3), x = wx; wx = x * cos(a) - wz * sin(a); wz = x * sin(a) + wz * cos(a); } }
+    const near = []; for (const o of walkers) if (o !== w && abs(o.y - w.y) < 1.6) { const d = hypot(o.x - w.x, o.z - w.z); if (d < 3.6) near.push([d, o]); } near.sort((a, b) => a[0] - b[0]); const out = [0, 0]; avoid(w, near.slice(0, 8).map(a => a[1]), wx, wz, top, dt, out);
+    if (c.near && hypot(...out) < 0.12) out[0] = out[1] = 0; c.vx += (out[0] - c.vx) * 0.55; c.vz += (out[1] - c.vz) * 0.55; if (hypot(c.vx, c.vz) < 0.03) c.vx = c.vz = 0; }
+  // move, turning at a human rate
+  for (let i = 0; i < N; i++) { const w = walkers[i], c = w._c; if (c.fixed) continue; const v = hypot(w.vx, w.vz), g = goals[i], at = w.lookAt || g?.face; let want = null; if (v > 0.28 && hypot(c.vx, c.vz) > 0.2) want = atan2(-w.vx, -w.vz); else if (at && v < 0.2) want = atan2(-(at.x - w.x), -(at.z - w.z));
+    let turn = 0; if (want !== null) { const e = atan2(sin(want - w.yaw), cos(want - w.yaw)); if (abs(e) > (c.turning ? 0.04 : v > 0.28 ? 0.08 : 0.35)) { c.turning = true; turn = clamp(e * 3.5, -2.6, 2.6); } else c.turning = false; } c.w = (c.w || 0) + (turn - (c.w || 0)) * min(1, dt * 8); w.step(dt, { vel: [c.vx, c.vz], look: [abs(c.w) < 1e-3 ? 0 : c.w * dt, 0] }); }
+  // bodies never overlap, whatever the steering did
+  for (let k = 0; k < 6; k++) { let any = false; for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) { const a = walkers[i], b = walkers[j]; let dx = b.x - a.x, dz = b.z - a.z, d = hypot(dx, dz); const m = a.radius + b.radius + 0.004; if (d >= m || abs(a.y - b.y) > 1.7) continue; any = true; if (d < 1e-5) { dx = 1; dz = 0; d = 1; } else { dx /= d; dz /= d; } const o = m - (d === 1 && dx === 1 ? 0 : d), fa = a._c.fixed ? 0 : b._c.fixed ? 1 : 0.5, fb = b._c.fixed ? 0 : 1 - fa;
+      a.x -= dx * o * fa; a.z -= dz * o * fa; b.x += dx * o * fb; b.z += dz * o * fb; const vn = (b.vx - a.vx) * dx + (b.vz - a.vz) * dz; if (vn < 0) { a.vx += vn * dx * fa; a.vz += vn * dz * fa; b.vx -= vn * dx * fb; b.vz -= vn * dz * fb; } for (const w of [a, b]) if (!w._c.fixed) { w.push(); if (w.grounded) w.y = max(w.y - 0.02, w.floor(w.x, w.z, w.y + 0.02)); } }
+    if (!any) break; }
 };
 }
 
