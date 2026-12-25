@@ -12,7 +12,7 @@ const BODY = G.SHIP_BODIES = {
   moon: { name: 'the Moon', gm: 4.9028e12, r: 1.7374e6, g: 1.62, alt: 1e5, sun: 1.00000261 * AU, host: { id: 'earth', gm: 3.986004e14, d: 3.844e8 }, loss: 140, land: null },
   mars: { name: 'Mars', gm: 4.28284e13, r: 3.3895e6, g: 3.71, alt: 2.5e5, sun: 1.52371034 * AU, loss: 430, land: 650 },
   titan: { name: 'Titan', gm: 8.978e12, r: 2.5747e6, g: 1.352, alt: 1.2e6, sun: 9.53667594 * AU, host: { id: 'saturn', gm: 3.7931e16, d: 1.22187e9 }, loss: 500, land: 150 },
-  proxima: { name: 'Proxima b', far: true, ly: 4.246 },
+  proxima: { name: 'Proxima b', far: true, ly: 4.246, gm: 10.05 * 6.46e6 ** 2, r: 6.46e6, g: 10.05, alt: 4e5, loss: 1500, land: 500 }, // size, gravity and air are the game's invented ones
 };
 // weight on screen must match the ground the player stands on, so g comes from G.WORLDS once that is loaded
 for (const id in BODY) { const own = BODY[id].g; if (own) Object.defineProperty(BODY[id], 'g', { get: () => G.WORLDS?.[id]?.g ?? own, enumerable: true }); }
@@ -45,9 +45,10 @@ const S = G.SHIPS = {
   dabchick: { id: 'dabchick', name: 'Dabchick', role: 'Lunar hopper: people and small loads between Moon bases and lunar orbit', length: 8.6, dryMass: 3200, propMass: 6500, thrust: 36000, isp: 445, crew: 2, maxCargo: 2000, power: 3000, use: 'surface', label: 'plausible', shield: false, worlds: ['moon'], engines: 3, mix: 5.5,
     tanks: [{ holds: 'liquid hydrogen', rho: RHO.lh2, mass: 1000, n: 2, r: 1.22, shape: 'sphere' }, { holds: 'liquid oxygen', rho: RHO.lox, mass: 5500, n: 2, r: .85, shape: 'sphere' }], axis: 'y', size: { w: 8.6, h: 8.6, d: 8.6 }, feet: { n: 4, r: 3.9, pad: .5 }, door: { x: 0, y: 4.1, z: 2.6 },
     facts: [{ text: 'Engines of this kind burn hydrogen and oxygen. Flown ones reach 444 to 465 seconds of specific impulse; this small one is set at 445.', label: 'measured', url: U.rl10 }, { text: 'Hydrogen and oxygen can be split from water ice found near the lunar poles, so the hopper refuels without help from Earth.', label: 'plausible' }] },
-  stonecurlew: { id: 'stonecurlew', name: 'Stonecurlew', role: 'Methane lander: carries people and 50 t loads down to Mars and back up', length: 50, dryMass: 95000, propMass: 700000, thrust: 6300000, isp: 372, crew: 8, maxCargo: 80000, power: 40000, use: 'planetary', label: 'plausible', shield: true, worlds: ['moon', 'mars', 'earth'], engines: 7, mix: 3.6,
+  stonecurlew: { id: 'stonecurlew', name: 'Stonecurlew', role: 'Methane lander: carries people and 50 t loads down to Mars and back up', length: 50, dryMass: 95000, propMass: 700000, thrust: 6300000, isp: 372, crew: 8, maxCargo: 80000, power: 40000, use: 'planetary', label: 'plausible', shield: true, worlds: ['moon', 'mars', 'earth', 'proxima'], engines: 7,
+    variants: { proxima: { thrust: 11e6, isp: 520, label: 'fiction', note: 'The Stonecurlew at Proxima b is fiction: the standard ship has 7.7 km/s and could not climb back to orbit there, so this one has a stronger engine that is invented.' } }, mix: 3.6,
     tanks: [{ holds: 'liquid methane', rho: RHO.ch4, mass: 700000 / 4.6, n: 1, r: 3.6, cyl: 7.0 }, { holds: 'liquid oxygen', rho: RHO.lox, mass: 700000 * 3.6 / 4.6, n: 4, r: 1.8, cyl: 11.2 }], axis: 'y', size: { w: 23, h: 50, d: 23 }, feet: { n: 6, r: 10.5, pad: 1.1 }, door: { x: 0, y: 0, z: 8.4 },
-    facts: [{ text: 'Methane with oxygen gives about 3,615 m/s of exhaust speed in vacuum with a mid-size nozzle. The larger nozzle here is taken as 3,648 m/s (372 s).', label: 'plausible', url: U.liquids }, { text: 'On Mars, methane and oxygen can be made from carbon dioxide in the air and water ice in the ground.', label: 'plausible' }, { text: 'It enters the air base first behind a folding heat shield 22 m across, then lands on its engines.', label: 'plausible' }] },
+    facts: [{ text: 'Methane with oxygen gives about 3,615 m/s of exhaust speed in vacuum with a mid-size nozzle. The larger nozzle here is taken as 3,648 m/s (372 s).', label: 'plausible', url: U.liquids }, { text: 'On Mars, methane and oxygen can be made from carbon dioxide in the air and water ice in the ground.', label: 'plausible' }, { text: 'It enters the air base first behind a folding heat shield 22 m across, then lands on its engines.', label: 'plausible' }, { text: 'The Stonecurlew at Proxima b is fiction: the standard ship has 7.7 km/s and could not climb back to orbit there, so this one has a stronger engine that is invented.', label: 'fiction' }] },
   eider: { id: 'eider', name: 'Eider', role: 'Cargo tug: slow electric hauler that stays in space and carries no people', length: 92, dryMass: 75000, propMass: 90000, thrust: 106, isp: 5000, crew: 0, maxCargo: 150000, power: 4e6, use: 'planetary', label: 'plausible', shield: false, worlds: [], engines: 20, electric: true, eff: .65,
     reactor: { thermal: 20e6, electric: 4e6, T: 600, area: 1300 }, tanks: [{ holds: 'liquid argon', rho: RHO.argon, mass: 90000, n: 4, r: 1.6, shape: 'sphere' }], axis: 'z', size: { w: 37, h: 12, d: 92 },
     facts: [{ text: 'A 200 kW argon plasma thruster has been run in a ground vacuum chamber at about 4,900 s and 72% efficiency. This tug uses twenty, with 65% overall.', label: 'measured', url: U.argon }, { text: 'A flight reactor of 4 MW electric has never been built. Its mass here, with the radiators, is an estimate.', label: 'plausible' }] },
@@ -62,8 +63,9 @@ const S = G.SHIPS = {
     facts: [{ text: 'Nothing can cross 4.2 light-years quickly by any known physics. The fold drive is invented for this game.', label: 'fiction' }, { text: 'No fusion rocket exists. The engine numbers obey the rocket equation and energy balance but are assumptions.', label: 'fiction' }, { text: 'Proxima b is known only from the pull on its star. Its surface has never been seen.', label: 'measured', url: U.prox }] },
 };
 const Sof = id => { const s = S[id]; if (!s) throw new Error('Unknown ship: ' + id); return s; }, km = v => (v / 1000).toFixed(1) + ' km/s', t = kg => (kg / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1 }) + ' t';
-G.shipDeltaV = (id, cargoKg = 0) => { const s = Sof(id); return M.dv(s.isp, s.dryMass + s.propMass + cargoKg, s.dryMass + cargoKg); };
-G.shipTwr = (id, world, cargoKg = 0) => { const s = Sof(id); return s.thrust / ((s.dryMass + s.propMass + cargoKg) * BODY[world].g); };
+const At = (id, world) => { const s = Sof(id), v = s.variants?.[world]; return v ? { ...s, ...v } : s; }; G.shipAt = At;   // the ship as it is on one world: a variant if there is one
+G.shipDeltaV = (id, cargoKg = 0, world) => { const s = At(id, world); return M.dv(s.isp, s.dryMass + s.propMass + cargoKg, s.dryMass + cargoKg); };
+G.shipTwr = (id, world, cargoKg = 0) => { const s = At(id, world); return s.thrust / ((s.dryMass + s.propMass + cargoKg) * BODY[world].g); };
 G.shipTankVolume = id => { const s = Sof(id); return s.tanks.map(k => ({ holds: k.holds, need: k.mass / k.rho, have: .97 * k.n * (k.shape === 'sphere' ? M.sphere(k.r) : M.tank(k.r, k.cyl)) })); };
 G.shipRadiator = id => { const r = Sof(id).reactor; return r && { heat: r.thermal - r.electric, need: M.radiator(r.thermal - r.electric, r.T), have: r.area }; };
 G.shipHover = (cargoKg = 0) => { const s = S.dipper, m = s.dryMass + s.propMass + cargoKg, N = m * BODY.titan.g, A = s.fans.n * Math.PI * s.fans.r ** 2, power = M.hover(N, 5.4, A, s.fans.fom), v = sq(2 * N / (5.4 * s.wing.area * s.wing.cl)), cruise = N / s.wing.ld * v / s.fans.fom; return { mass: m, power, cruiseSpeed: v, cruisePower: cruise, hoverMin: s.battWh / power * 60, cruiseHours: s.battWh / cruise }; };
@@ -73,20 +75,20 @@ const FERRY = { moon: 'dabchick', mars: 'stonecurlew', earth: 'stonecurlew', tit
 /* Places are world ids (the ground) or '<world>-orbit'. opts: { people = 1 (0 for robots only), hopKm (Moon to Moon) }.
    Ships start with full tanks. Ships that never land are met by a ferry (another ship) at each ground end. */
 G.shipCanFly = (id, from, to, cargoKg = 0, opts = {}) => {
-  const s = Sof(id), a = parse(from), b = parse(to), A = BODY[a.id], B = BODY[b.id], people = opts.people ?? (s.crew ? 1 : 0), legs = [], notes = [];
+  const a = parse(from), b = parse(to), s = a.id === b.id ? At(id, a.id) : Sof(id), A = BODY[a.id], B = BODY[b.id], people = opts.people ?? (s.crew ? 1 : 0), legs = [], notes = [];
   const out = { ok: false, need: 0, have: 0, days: 0, why: '', ship: id, from, to, cargo: cargoKg, people, food: 0, legs, notes, ferry: {}, label: s.label }, no = why => { out.ok = false; out.why = why; return out; };
   if (!(cargoKg >= 0)) return no('Cargo mass must be zero or more.');
   if (people > s.crew) return no(s.crew ? `${s.name} has room for ${s.crew} people, not ${people}.` : `${s.name} has no cabin. It can carry cargo and robots, not people.`);
   if (cargoKg > s.maxCargo) return no(`${s.name} can carry at most ${t(s.maxCargo)}. This load is ${t(cargoKg)}.`);
   const same = a.id === b.id, far = A.far || B.far, ground = !!s.worlds.length, hop = same && !a.orbit && !b.orbit;
   if (same && a.orbit === b.orbit && !(id === 'dabchick' && hop && a.id === 'moon')) return no(`You are already at ${A.name}.`);
-  if (far && same) return no('No ship is stationed there.');
-  if (far && s.use !== 'interstellar') { const yrs = 4.246 * C / G.shipDeltaV(id, cargoKg); return no(`Proxima b is 4.2 light-years away. Even with every tank used for speed, ${s.name} would need about ${(Math.round(yrs / 1000) * 1000).toLocaleString('en-GB')} years.`); }
+  if (far && same && !s.worlds.includes(a.id)) return no(`${s.name} is not stationed at ${A.name}.`); if (far && same) notes.push(s.note);
+  if (far && !same && s.use !== 'interstellar') { const yrs = 4.246 * C / G.shipDeltaV(id, cargoKg); return no(`Proxima b is 4.2 light-years away. Even with every tank used for speed, ${s.name} would need about ${(Math.round(yrs / 1000) * 1000).toLocaleString('en-GB')} years.`); }
   if (s.use === 'surface' && !(same && s.worlds.includes(a.id))) return no(s.worlds.includes(a.id) || s.worlds.includes(b.id) ? `${s.name} only works between the ground and orbit of ${nameOf(s.worlds[0])}. It has no fuel or supplies for a trip between worlds.` : `${s.name} is built for ${nameOf(s.worlds[0])} only.`);
   if (same && !ground) return no(`${s.name} cannot land or take off. It stays in space.`);
   const add = (name, dv) => { legs.push({ name, dv }); return dv; };
   for (const [e, w, side] of [[a, A, 'up'], [b, B, 'down']]) { if (e.orbit || ground) continue;
-    if (w.far) { out.ferry[side] = 'boat'; notes.push('A landing boat carried on board takes you between orbit and the ground. It is fiction.'); continue; }
+    if (w.far) { out.ferry[side] = 'stonecurlew'; if (!notes.includes(S.stonecurlew.variants.proxima.note)) notes.push('A Stonecurlew takes you between orbit and the ground.', S.stonecurlew.variants.proxima.note); continue; }
     const f = FERRY[e.id]; out.ferry[side] = f; notes.push(e.id === 'earth' && side === 'up' ? `${S[f].name}, on a separate booster stage, takes you up from Earth.` : `${S[f].name} takes you ${side === 'up' ? 'up from' : 'down to'} ${w.name}.`);
     if (people > S[f].crew || cargoKg > S[f].maxCargo) notes.push(`${S[f].name} needs ${Math.max(Math.ceil(people / S[f].crew), Math.ceil(cargoKg / S[f].maxCargo))} trips for this load.`); }
   if (ground && !a.orbit) {
@@ -109,7 +111,7 @@ G.shipCanFly = (id, from, to, cargoKg = 0, opts = {}) => {
   out.need = legs.reduce((q, l) => q + l.dv, 0);
   if (s.electric) { const flow = s.thrust / (s.isp * G0), burn = dv => M.propFor(s.isp, dv, s.dryMass + cargoKg) / flow / DAY, sun = legs[1]?.dv || 0; out.days = burn(legs[0].dv) + (sun ? Math.max(burn(sun), M.hohmann(A.sun, B.sun).days) : 0); }
   out.food = Math.round(people * out.days * FOOD); const load = cargoKg + out.food;
-  out.have = G.shipDeltaV(id, load);
+  out.have = G.shipDeltaV(id, load, same ? a.id : undefined);
   if (load > s.maxCargo) return no(`The crew needs ${t(out.food)} of food. With it the load is over the ${t(s.maxCargo)} limit.`);
   if (out.have < out.need) { const max = s.propMass / (Math.exp(out.need / (s.isp * G0)) - 1) - s.dryMass - out.food;
     return no(`${s.name} is short of fuel. The trip needs ${km(out.need)} and it has ${km(out.have)} with this load.${max >= 100 ? ` It could carry ${t(Math.floor(max / 100) * 100)}.` : ' It could not make it with an empty hold either.'}`); }
@@ -121,7 +123,7 @@ G.shipFeet = id => { const f = Sof(id).feet; return !f ? [] : id === 'dipper' ? 
 G.shipSolids = (id, x = 0, z = 0, yaw = 0) => { const c = Math.cos(yaw), n = Math.sin(yaw); return G.shipFeet(id).map(([px, pz]) => ({ x: x + px * c + pz * n, z: z - px * n + pz * c, r: S[id].feet.pad, h: 1.2 })); };
 const n0 = v => Math.round(v).toLocaleString('en-GB');
 for (const s of Object.values(S)) Object.defineProperty(s, 'specs', { enumerable: true, get: () => {
-  const twr = s.worlds.filter(w => w !== 'earth').map(w => `${G.shipTwr(s.id, w).toFixed(1)} on ${nameOf(w)}`).join(', '), r = G.shipRadiator(s.id);
+  const twr = s.worlds.filter(w => w !== 'earth' && !s.variants?.[w]).map(w => `${G.shipTwr(s.id, w).toFixed(1)} on ${nameOf(w)}`).join(', '), r = G.shipRadiator(s.id);
   const o = [['Length', s.length + ' m'], ['Empty mass', t(s.dryMass)], ['Propellant', `${t(s.propMass)} (${s.tanks.map(k => k.holds.replace('liquid ', '')).filter((q, i, l) => l.indexOf(q) === i).join(' and ')})`], ['Thrust', s.thrust < 1000 ? s.thrust + ' N' : n0(s.thrust / 1000) + ' kN'], ['Specific impulse', n0(s.isp) + ' s'],
     ['Speed change, empty hold', km(G.shipDeltaV(s.id))], ['Largest load', t(s.maxCargo)], ['Crew', s.crew ? String(s.crew) : 'none']];
   if (twr) o.push(['Push against weight, full tanks', twr]);
@@ -333,7 +335,7 @@ const BUILD = {
       for (let i = 0; i < 6; i++) q.at([0, 0, 0], [0, 0, i / 6 * TAU], () => { q.cyl(1.5, 1.5, 45, { p: [0, 28.2, 0], c: C.bone }); q.rod([0, 7, 3.4], [6, 50.4, 1], .22); q.rod([0, 7, -3.4], [-6, 50.4, -1], .22); q.box(9, 3.4, 11, { p: [0, 55, 0], c: C.grey, m: 'hull' }); });
       const n = q.lo ? 36 : 108; for (let i = 0; i < n; i++) if (i % 9) q.at([0, 0, 0], [0, 0, (i + .5) / n * TAU], () => { q.box(1.4, .8, .4, { p: [0, 54, 4.5], r: [.2, 0, 0], m: 'light', c: i % 5 ? '#e9c488' : '#6b5638' }); if (!q.lo) q.box(1.4, .8, .4, { p: [0, 54, -4.5], r: [-.2, 0, 0], m: 'light', c: i % 7 ? '#e9c488' : '#6b5638' }); }); });
     k.at([0, 0, -118], [Y, 0, 0], () => { k.cyl(8, 8, 14, { c: C.white }); k.cyl(8.05, 8.05, 2, { p: [0, 4, 0], c: C.navy, m: 'plain', open: true }); k.label('WHIMBREL', { R: 8.1, h: 3.6, w: 17, a: Y, c: '#1f2b3a' }); k.label('WHIMBREL', { R: 8.1, h: 3.6, w: 17, a: -Y, c: '#1f2b3a' }); });
-    // two landing boats on the keel
+    // two small work craft on the keel
     for (const s of [1, -1]) k.at([s * 9, 0, -52], null, () => { k.loft([{ z: -11, w: .6, h: .6, y: 0 }, { z: -8, w: 4, h: 2.6, y: 0 }, { z: 6, w: 5.6, h: 3.6, y: 0, e: 3 }, { z: 10, w: 4.4, h: 3, y: 0, e: 3 }], { c: C.ochre, m: 'hull', seg: 20 }); k.rod([-s * 5.5, 0, 0], [-s * 2.6, 0, 0], .6); });
     for (let i = 0; i < 6; i++) { const a = (i % 3) / 3 * TAU + (i > 2 ? TAU / 6 : 0), z = i > 2 ? 34 : 14; k.at([Math.cos(a) * 13.6, Math.sin(a) * 13.6, z], null, () => { k.sph(9.2, { m: 'foil', c: '#cfc9bc', seg: 32 }); k.tor(9.25, .25, { r: [0, 0, 0], m: 'metal' }); k.tor(9.25, .25, { m: 'metal' }); }); k.rod([Math.cos(a) * 3, Math.sin(a) * 3, z], [Math.cos(a) * 5, Math.sin(a) * 5, z], .8); }
     for (let i = 0; i < 4; i++) k.at([0, 0, 97], [0, 0, i * Y], () => { k.box(12, .4, 21.9, { p: [11, 0, 0], m: 'radiator', c: '#8a3d22' }); k.box(12, .5, .5, { p: [11, 0, 11], m: 'light', c: '#c2441a' }); k.box(12, .5, .5, { p: [11, 0, -11], m: 'light', c: '#c2441a' }); k.rod([3, 0, 9], [16, 0, 9], .3); k.rod([3, 0, -9], [16, 0, -9], .3); });
@@ -374,7 +376,7 @@ G.LAUNCH_SOURCES = [{ label: 'Speed of sound waves in lunar soil, 104 m/s (Apoll
 G.LAUNCH_ESTIMATES = ['Drag, engine throttling and the steering plan', 'Loudness: 0.5% of the jet power becomes sound', 'How strongly the ground shakes', 'Blast distance: 16 m for each cube root of a kilogram of explosive, with fuel counted at 20%'];
 /* world: 'moon' | 'mars' | 'titan' | 'earth'. t < 0 is the countdown, t = 0 engines on. fill: part of the fuel on board (Earth: a quarter, for a short test hop). */
 G.makeLaunch = (shipId, { world = 'moon', x = 0, z = 0, y = 0, heading = PI / 2, cargo = 0, count = 20, fill } = {}) => {
-  const s = G.SHIPS[shipId], B = G.SHIP_BODIES[world], W = G.WORLDS?.[world] || {}, A = { ...AIR[world] }; if (!s || !B || !AIR[world]) throw new Error('No launch for ' + shipId + ' from ' + world);
+  const s = G.SHIPS[shipId] && G.shipAt(shipId, world), B = G.SHIP_BODIES[world], W = G.WORLDS?.[world] || {}, A = { ...AIR[world] }; if (!s || !B || !AIR[world]) throw new Error('No launch for ' + shipId + ' from ' + world);
   if (W.rho !== undefined) A.rho = W.rho; if (W.a !== undefined) A.a = W.a; fill = fill ?? (world === 'earth' ? .25 : 1);
   const g = B.g, fans = shipId === 'dipper', re = { dabchick: .36, stonecurlew: 1.05, dipper: .6 }[shipId] || 1, n = s.engines, Ae = n * PI * re * re, area = { dabchick: 30, stonecurlew: 175, dipper: 60 }[shipId] || 100, m0 = s.dryMass + cargo + s.propMass * fill, flow = s.thrust / (s.isp * G0), turn = world === 'moon' ? 30000 : world === 'mars' ? 45000 : 60000, F0 = s.thrust - A.p * Ae;
   const L = { ship: shipId, world, x, z, y, heading, g, count, fill, ok: true, why: '', notes: [] }, twr = fans ? 1.15 : F0 / (m0 * g); L.twr = twr;
