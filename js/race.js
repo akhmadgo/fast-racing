@@ -205,11 +205,11 @@ function makeDriver(ev, unit, skill, style, seed) {
   const slowG = clamp(Math.sqrt(3.7 / env.g), 1, 1.7), inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0 };
   d.input = inp;
   const pick = (i, sp, lat) => {                // choose a lane near the racing line: clear of rocks and of other vehicles
-    const far = Math.max(12, sp * 1.7), m = Math.ceil(far / c.ds); let best = 1e18, bo = 0, slow = 1e9;
+    const far = Math.max(12, sp * 1.7 * slowG), m = Math.ceil(far / c.ds); let best = 1e18, bo = 0, slow = 1e9;
     for (let q = -7; q <= 7; q++) {
       const o = q * 0.9 + drift; let cost = 0.22 * Math.abs(q * 0.9) ** 1.5 + 0.25 * Math.abs(o - off), cap = 1e9;
       for (let e = 0; e <= m; e++) {
-        const j = c.ix(i + e), f = clamp(e * c.ds / Math.max(8, sp * 0.8), 0, 1), path = lat + (c.off[j] + o - lat) * f;
+        const j = c.ix(i + e), f = clamp(e * c.ds / Math.max(8, sp * 0.8 * slowG * slowG), 0, 1), path = lat + (c.off[j] + o - lat) * f;
         if (e === m >> 1 && Math.abs(path) > c.hw - 1) cost += 6 * (Math.abs(path) - c.hw + 1);
         for (const r of c.rocks[j]) { const gap = Math.abs(path - r.lat) - r.r - lim.r - 0.2;
           if (gap < 0) { cost += (30 - 12 * gap) * (1.3 - e / m); if (gap < -0.1) cap = Math.min(cap, Math.max(2, Math.sqrt(2 * 0.45 * c.mu[j] * env.g * Math.max(0, e * c.ds - 2)))); } else if (gap < 0.7) cost += 2 * (0.7 - gap); }
