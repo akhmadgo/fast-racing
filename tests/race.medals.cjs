@@ -10,10 +10,10 @@ else (async () => {
     const mid = s => q[s].filter(isFinite).sort((a, b) => a - b)[Math.floor(q[s].filter(isFinite).length / 2)], r5 = v => Math.round(v / 5) * 5;
     out[e.id] = e.kind === 'jump' ? { gold: Math.floor(mid(0.8) * 0.88), silver: Math.floor((mid(0.6) + mid(0.45)) / 2), bronze: Math.floor(Math.min(...q[0.3].filter(isFinite)) * 0.8) } : { gold: r5((mid(0.8) + mid(0.6)) / 2), silver: r5((mid(0.45) + mid(0.3)) / 2 + 2), bronze: r5(mid(0.3) * 1.4) };
     const m = out[e.id], up = e.kind === 'jump'; if (up) { m.silver = Math.min(m.silver, m.gold - 2); m.bronze = Math.min(m.bronze, m.silver - 2); } else { m.silver = Math.max(m.silver, m.gold + 5); m.bronze = Math.max(m.bronze, m.silver + 10); }   // always strictly ordered
-    // slack: within a few percent, take the value furthest from any AI run, so small physics changes do not flip a medal
+    // slack: within a few percent, mostly on the easier side, take the value furthest from any AI run, so small physics changes do not flip a medal
     const step = up ? 0.5 : 1, cap = up ? 0.5 : 2, reach = up ? 0.12 : 0.05, all = Object.values(q).flat().filter(isFinite);
     for (const k of ['gold', 'silver', 'bronze']) {
-      let best = [-1e9, m[k]]; for (let v = Math.ceil(m[k] * (1 - reach) / step) * step; v <= m[k] * (1 + reach); v += step) { const score = Math.min(cap, ...all.map(a => Math.abs(a - v))) / cap - 0.3 * Math.abs(v - m[k]) / (m[k] * reach); if (score > best[0]) best = [score, v]; }
+      let best = [-1e9, m[k]]; for (let v = Math.ceil(m[k] * (1 - (up ? reach : 0.01)) / step) * step; v <= m[k] * (1 + (up ? 0.02 : reach)); v += step) { const score = Math.min(cap, ...all.map(a => Math.abs(a - v))) / cap - 0.3 * Math.abs(v - m[k]) / (m[k] * reach); if (score > best[0]) best = [score, v]; }
       m[k] = best[1];
     }
     console.error(e.id.padEnd(16), Object.entries(q).sort((a, b) => b[0] - a[0]).map(([s, v]) => s + ': ' + v.map(x => x.toFixed(e.kind === 'jump' ? 1 : 0)).join(' ')).join(' | '), JSON.stringify(out[e.id]));
