@@ -12,8 +12,8 @@ G.WORLDS = {
     ground: { mu: .6, roll: .07, soft: .4 }, hard: [.72, .035], deep: [.5, .15], rock: { cell: 30, p: .5, min: .25, max: 1.1, k: 1.5 },
     data: { y0: -2550, base: -2582.8, step: 0.005, nf: 320, sf: 48, fbase: -2700, fstep: .02, R: 3389500 },
     sources: [
-      { label: 'Height: USGS Jezero Crater HiRISE elevation mosaic, 1 m, resampled to 2 m', url: 'https://planetarymaps.usgs.gov/mosaic/mars2020_trn/HiRISE/' },
-      { label: 'Ground photo: USGS Jezero Crater HiRISE image mosaic, 25 cm, resampled to 75 cm', url: 'https://planetarymaps.usgs.gov/mosaic/mars2020_trn/HiRISE/' },
+      { label: 'Height: USGS Jezero Crater HiRISE elevation mosaic, 1 m, resampled to 2 m', url: 'https://doi.org/10.5066/P9REJ9JN' },
+      { label: 'Ground photo: USGS Jezero Crater HiRISE image mosaic, 25 cm, resampled to 75 cm', url: 'https://doi.org/10.5066/P9QJDP48' },
       { label: 'Gravity (worked out for this latitude and height) and air: NASA Mars fact sheet', url: 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html' }],
     estimates: ['Air density is worked out for 6.8 hPa and -50 °C. It changes with season and time of day.', 'Tyre grip, rolling drag and softness are estimates. They follow the brightness and texture of the ground photo.', 'Rocks are placed at random with a natural mix of sizes. They are not mapped rocks.', 'Colour comes from a grey photo tinted to match rover pictures.'] },
   moon: { id: 'moon', name: 'Moon', place: 'Taurus-Littrow valley', measured: true, drone: false,
@@ -23,9 +23,11 @@ G.WORLDS = {
     data: { y0: -2640, base: -2800, step: .01, nf: 512, sf: 60, fbase: -3400, fstep: .08, R: 1737400 },
     sources: [
       { label: 'Height nearby: LROC NAC elevation model, Apollo 17, 2 m (NASA, GSFC, Arizona State University)', url: 'https://data.lroc.im-ldi.com/lroc/view_rdr_product/NAC_DTM_APOLLO17_2M' },
+      { label: 'Ground photo nearby: LROC NAC image mosaic, 1.2 m (NASA, GSFC, Arizona State University)', url: 'https://data.lroc.im-ldi.com/lroc/view_rdr_product/NAC_DTM_APOLLO17_MOSAIC_120CM' },
       { label: 'Height far away: SLDEM2015, 59 m (LRO LOLA and Kaguya teams)', url: 'https://imbrium.mit.edu/DATA/SLDEM2015/' },
+      { label: 'Ground photo far away: LROC WAC global mosaic, 100 m, from USGS (NASA, GSFC, Arizona State University)', url: 'https://astrogeology.usgs.gov/search/map/moon_lro_lroc_wac_global_morphology_mosaic_100m' },
       { label: 'Gravity 1.627 m/s2, measured at this landing site by the Apollo 17 traverse gravimeter', url: 'https://data.nasa.gov/dataset/apollo-17-traverse-gravimeter-data-v1-0' }],
-    estimates: ['Tyre grip, rolling drag and softness are estimates.', 'Rocks are placed at random with a natural mix of sizes. They are not mapped rocks.', 'Stars are drawn brighter than a camera or a visor would show them in sunlight.', 'Surface temperature is worked out from the height of the sun.'] },
+    estimates: ['Tyre grip, rolling drag and softness are estimates.', 'Rocks are placed at random with a natural mix of sizes. They are not mapped rocks.', 'Stars are drawn brighter than a camera or a visor would show them in sunlight.', 'Surface temperature is worked out from the height of the sun.', 'The sunlight already in the photos was divided out, so brightness differences on steep slopes are approximate.'] },
   earth: { id: 'earth', name: 'Earth', place: 'Imperial Sand Dunes, California', measured: true, drone: true,
     blurb: 'The Algodones dune field near Glamis, a real off-road riding area. Steep sand ridges up to 70 m high, with flat firm ground between them.',
     g: 9.795, rho: earthAir.rho, a: earthAir.a, tempC: 30, wind: 3.5, sun: { az: 248, el: 30 }, palette: { ink: '#2b2115', accent: '#e2b566' },
