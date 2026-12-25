@@ -304,3 +304,5 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--hot)}
 @media(max-height:480px){.hud .mid{top:76px}.count{font-size:80px}.touch .mini{width:104px;height:104px}.touch .dash{top:76px;width:150px}.touch .dash .v{font-size:38px}.title .copy{padding-top:60px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media(max-width:560px){#ui .layer:has(.world:not([hidden]))+.toasts{top:300px}}
+
+.title .copy{z-index:3}.title .hero{bottom:clamp(190px,34%,290px);width:min(38%,500px)}
