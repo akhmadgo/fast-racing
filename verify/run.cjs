@@ -1,0 +1,14 @@
+// node verify/run.cjs [git ref, default HEAD] [--all] : independent physics check. Prints a table; exit code 1 when something fails.
+const L = require('./lib.cjs'), { spawn } = require('child_process'), path = require('path'), fs = require('fs');
+const args = process.argv.slice(2), all = args.includes('--all'), only = args.find(a => a.startsWith('--only='))?.slice(7), ref = args.find(a => !a.startsWith('--')) || 'HEAD', { sha, dir } = L.snapshot(ref), t0 = Date.now();
+const jobs = [['constants'], ['frames'], ['terrain'], ['drone'], ['vehicles', 'air'], ['vehicles', 'ground'], ['vehicles', 'ground2'], ['vehicles', 'books'], ['vehicles', 'numerics'], ['soil'], ['others'], ['mining']].filter(j => fs.existsSync(path.join(__dirname, j[0] + '.cjs')) && (!only || only.split(',').includes(j.join('.')) || only.split(',').includes(j[0])));
+const rows = [], res = {}; let live = 0;
+const next = () => { const j = jobs.find(q => !(q in res) && !q.on); if (!j) return live || finish(); j.on = 1; live++; const p = spawn(process.execPath, [path.join(__dirname, j[0] + '.cjs'), dir, j[1] || ''], { stdio: ['ignore', 'pipe', 'pipe'] }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d);
+  p.on('close', c => { live--; const i = o.lastIndexOf('\n@@'); if (i < 0) j.rows = [{ world: '-', surface: '-', q: 'PART DID NOT FINISH: ' + j.join(' '), exp: 0, sim: 0, err: 100, kind: 'num', pass: false, note: e.slice(0, 600) }]; else j.rows = JSON.parse(o.slice(i + 3)); next(); }); };
+const f = v => v === null || v === undefined ? '' : typeof v === 'string' ? v : !Number.isFinite(v) ? String(v) : v === 0 ? '0' : Math.abs(v) >= 1000 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(3) : v.toPrecision(3);
+function finish() { for (const j of jobs) rows.push(...j.rows); const bad = rows.filter(r => !r.pass);
+  const print = l => { const T = [['world', 'surface', 'quantity', 'expected', 'simulated', 'unit', 'error %', 'source ±%', 'kind', '', 'note'], ...l.map(r => [r.world, r.surface, r.q, f(r.exp), f(r.sim), r.unit || '', f(r.err), r.su === undefined ? '-' : f(r.su), r.kind, r.pass ? 'pass' : 'FAIL', r.note])], w = T[0].map((_, i) => Math.min(62, Math.max(...T.map(r => String(r[i]).length)))); for (const r of T) console.log(r.map((c, i) => i === 10 ? c : String(c).padEnd(w[i])).join(' ')); };
+  if (all || !bad.length) print(rows); else { console.log('Failures (use --all for every row)'); print(bad); }
+  fs.mkdirSync(path.join(L.SCR, 'out'), { recursive: true }); fs.writeFileSync(path.join(L.SCR, 'out', sha + '.json'), JSON.stringify(rows));
+  const n = k => rows.filter(r => r.kind === k), s = k => `${n(k).filter(r => r.pass).length}/${n(k).length}`; console.log(`\ncommit ${sha}: numerical ${s('num')}, model against measurements ${s('model')}, estimates in range ${s('unknown')}, other ${s('info')}. ${bad.length} failed. ${((Date.now() - t0) / 1000).toFixed(0)} s`); process.exit(bad.length ? 1 : 0); }
+next(); next();
