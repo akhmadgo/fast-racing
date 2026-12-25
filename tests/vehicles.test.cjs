@@ -10,35 +10,57 @@ const W = { mars: { g: 3.71, rho: 0.016, a: 235 }, moon: { g: 1.62, rho: 0, a: 0
 const data = (o = {}) => { const { h = () => 0, mu = 0.6, roll = 0.05, soft = 0.3, rocks = [] } = o; return { ground: h, normal: () => [0, 1, 0], surface: () => ({ mu, roll, soft }), rocks: (x, z, r) => rocks.filter(q => Math.hypot(q.x - x, q.z - z) < r + q.r), HALF: 1e9 }; };
 const make = (k, w, o) => G.makeVehicle(k, { data: data(o), env: { wind: 0, ...W[w] }, seed: 3 });
 const run = (v, t, u = {}) => { for (let i = 0; i < Math.round(t / D); i++) v.step(D, u); return v; };
-const KINDS = ['quad', 'buggy'], WS = Object.keys(W), Vq = G.SPEC;
+const KINDS = ['quad', 'buggy'], WS = Object.keys(W), spec = (k, w) => G.vehicleSpec(k, W[w]);
+
+// 75 kg person plus suit: 96 kg on Mars and the Moon, 35 on Titan, 25 on Earth. Vehicles alone: 184 and 749 kg.
+test('mass', () => { const want = { mars: 171, moon: 171, titan: 110, earth: 100 }, all = f => { for (const k of KINDS) for (const w of WS) { const v = make(k, w); near(`${k} ${w} mass ${f}`, v.mass, (k === 'quad' ? 184 : 749) + want[w], 0.01, 'kg'); } };
+  // quad on Mars: (184 * 0.40 + 171 * 0.92) / 355 = 0.650 m; roll inertia 22 + 184 * 171 / 355 * 0.52^2 + 171 * (0.9^2 + 0.5^2) / 12 = 61.1 kg m2
+  all('without walker.js'); near('quad mars centre of mass', make('quad', 'mars').V.cg, 0.650, 0.001, 'm'); near('quad mars roll inertia', make('quad', 'mars').V.I[2], 61.1, 0.2, 'kg m2'); const old = G.WALKER; try { require(path.join(root, 'js', 'walker.js')); } catch (e) { console.log('skip: walker.js ' + e.message); } if (G.WALKER?.facts) all('as on foot'); G.WALKER = old; });
 
 test('rest', () => { for (const k of KINDS) for (const w of WS) { const v = make(k, w); run(v, 6);
   // each spring carries its share: x = sag * g / 9.81, so the body stands sag * (1 - g / 9.81) higher than on Earth
-  const V = Vq[k], f = -V.zf / V.base, sag = V.sag[0] * (1 - f) + V.sag[1] * f; near(`${k} ${w} height`, v.y, sag * (1 - W[w].g / 9.81), 0.002, 'm');
+  const V = spec(k, w), f = -V.zf / V.base, sag = V.sag[0] * (1 - f) + V.sag[1] * f; near(`${k} ${w} height`, v.y, sag * (1 - W[w].g / 9.81 * V.m / V.mRef), 0.002, 'm');
   let lo = 1e9, hi = -1e9, s = 0; for (let i = 0; i < 600; i++) { v.step(D, {}); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); s = Math.max(s, v.speed); } ok(`${k} ${w} no jitter`, hi - lo < 1e-4 && s < 1e-3, `moves ${((hi - lo) * 1e6).toFixed(1)} um, ${(s * 1000).toFixed(3)} mm/s`);
   near(`${k} ${w} wheel load`, v.wheels.reduce((a, b) => a + b.load, 0), V.m * W[w].g, 0.01 * V.m * W[w].g, 'N'); } });
 
 test('park', () => { for (const k of KINDS) for (const w of WS) { const v = make(k, w, { h: (x, z) => -0.36 * z }); v.reset(0, 0, 0); run(v, 1); const x = v.x, z = v.z; run(v, 20); near(`${k} ${w} holds on a 20 degree slope`, Math.hypot(v.x - x, v.z - z), 0, 0.02, 'm in 20 s'); } });
 
+// stop with the brake while driving uphill, then let go of everything: the hill hold must carry it. The slope takes 0.5 or 0.75 of
+// the grip. The braked tyres spring back: at most the peak deflection each way, 0.3 m * 0.3 * 1.12 = 0.10 m, twice = 0.20 m, and
+// the body swings from nose-down to nose-up: about 5 degrees at 0.58 m height on Earth, 0.05 m more.
+const slope = a => ({ h: (x, z) => -Math.tan(a) * z }), uphill = (v, a, s) => { v.vz = -s * Math.cos(a); v.vy = s * Math.sin(a); for (const w of v.wheels) w.omega = s / w.r; };
+const SOILS = [[0.72, 0.03, 0], [0.6, 0.09, 0.5], [0.52, 0.16, 1]];
+test('hill', () => { for (const k of KINDS) for (const w of WS) for (const [mu, roll, soft] of SOILS) for (const part of [0.5, 0.75]) { const a = Math.atan(mu) * part, v = make(k, w, { ...slope(a), mu, roll, soft }); run(v, 1); uphill(v, a, 5); for (let i = 0; -v.vz > 0.1 && i < 9999; i++) v.step(D, { brake: 1 }); const z = v.cz; let far = 0; for (let i = 0; i < 8 / D; i++) { v.step(D, {}); far = Math.max(far, Math.abs(v.cz - z)); }
+  ok(`${k} ${w} stops uphill at ${(a * 57.3).toFixed(0)} degrees, mu ${mu}`, far < 0.25 && v.speed < 0.01, `rolls back ${far.toFixed(2)} m, then ${(v.speed * 1000).toFixed(1)} mm/s`); }
+  for (const k of KINDS) { const a = Math.atan(0.6) * 1.15, v = make(k, 'mars', slope(a)); run(v, 4); ok(`${k} slides on a slope 15% past the limit`, v.speed > 1, `${v.speed.toFixed(1)} m/s after 4 s`); } });
+
+// steepest slope on which full power still gains speed: net pull = grip minus soil drag (rolling drag above 0.03), tan(a) = mu - (roll - 0.03)
+test('climb', () => { for (const k of KINDS) for (const w of ['mars', 'moon', 'earth']) for (const [mu, roll, soft] of SOILS) { let lo = 0.02, hi = 1; for (let n = 0; n < 9; n++) { const a = (lo + hi) / 2, v = make(k, w, { ...slope(a), mu, roll, soft }); run(v, 0.5); uphill(v, a, 6); run(v, 1, { gas: 1 }); const s = v.vf; run(v, 2, { gas: 1 }); v.vf > s ? lo = a : hi = a; }
+  near(`${k} ${w} steepest climb, mu ${mu}, rolling drag ${roll}`, lo * 57.3, Math.atan(mu - roll + 0.03) * 57.3, 1, 'degrees'); } });
+
+// y = g t^2 / 2 without air; a placed vehicle stands still
+test('fall', () => { for (const k of ['quad', 'buggy', 'drone']) for (const [w, e] of Object.entries(W)) { const v = G.makeVehicle(k, { data: data(), env: { ...e, rho: k === 'drone' ? 1e-5 : 0, wind: 0 }, seed: 1 }); run(v, 0.5); if (k === 'drone') { v.craft.state = 'flying'; v.craft.y = 500; } else v.cy = 500; const y = () => k === 'drone' ? v.craft.y : v.cy; run(v, 2); near(`${k} ${w} drop in 2 s`, 500 - y(), 2 * e.g, 0.001 * 2 * e.g, 'm'); }
+  for (const k of KINDS) for (const w of WS) for (const a of [0, 0.2]) { const v = make(k, w, slope(a)), y = v.cy; let m = 0; for (let i = 0; i < 6 / D; i++) { v.step(D, {}); m = Math.max(m, Math.abs(v.cy - y)); } ok(`${k} ${w} placed on ${(a * 57.3).toFixed(0)} degrees`, m < (a ? 0.02 : 0.002), `moves ${(m * 1000).toFixed(1)} mm up or down`); } });
+
 test('sprint', () => { for (const k of KINDS) for (const w of ['mars', 'moon', 'earth']) { const v = make(k, w); run(v, 2); let t = 0; while (v.speed * KMH < 50 && t < 60) { v.step(D, { gas: 1 }); t += D; }
   // grip limited: a = mu g, so t = 13.89 / (0.6 g); the motor could push harder than that at every speed below 50 km/h
   const T = 50 / KMH / (0.6 * W[w].g); near(`${k} ${w} 0 to 50 km/h`, t, T * 1.06, T * 0.1 + 0.1, 's'); } });
 
-test('top', () => { for (const k of KINDS) for (const w of WS) { const v = make(k, w); run(v, 100, { gas: 1 }); const V = Vq[k], e = W[w];
+test('top', () => { for (const k of KINDS) for (const w of WS) { const v = make(k, w); run(v, 100, { gas: 1 }); const V = spec(k, w), e = W[w];
   // speed where motor force (or grip, if smaller) equals drag plus rolling resistance
   let a = 0, b = V.vmax; for (let i = 0; i < 50; i++) { const s = (a + b) / 2, F = Math.min(V.F0, V.P / s) * Math.min(1, (V.vmax - s) / (0.06 * V.vmax)), roll = 0.05 * V.m * e.g; (Math.min(F - roll, 0.6 * V.m * e.g) > 0.5 * e.rho * V.CdA * s * s ? a = s : b = s); }
   near(`${k} ${w} top speed`, v.speed * KMH, a * KMH, a * KMH * 0.04, 'km/h'); } });
 
 test('brake', () => { for (const k of KINDS) for (const w of WS) { const v0 = w === 'titan' ? 8 : 10, v = make(k, w); for (let i = 0; v.speed < v0 + 0.4 && i < 9999; i++) v.step(D, { gas: 1 }); while (v.speed > v0) v.step(D, {}); const z = v.z, s = v.speed; while (v.vf > 0.02) v.step(D, { brake: 1 });
-  // grip plus air drag c v^2: L = m / 2c * ln(1 + c v^2 / (mu m g)), which is v^2 / (2 mu g) without air; add 0.05 s for the pedal filter
-  const V = Vq[k], L0 = s * s / (2 * 0.6 * W[w].g), c = Math.max(1e-6, 0.5 * W[w].rho * V.CdA), L = V.m / 2 / c * Math.log(1 + c * s * s / (0.6 * V.m * W[w].g)); near(`${k} ${w} stop from ${v0} m/s`, Math.abs(v.z - z), L + 0.05 * s, L * 0.06, `m (v^2/2 mu g = ${L0.toFixed(1)})`); } });
+  // grip, soil drag (0.05 - 0.03 = 0.02 of the weight) and air drag c v^2: with b = mu + 0.02, L = m / 2c * ln(1 + c v^2 / (b m g)), which is v^2 / (2 mu g) without air; add 0.05 s for the pedal filter
+  const V = spec(k, w), L0 = s * s / (2 * 0.6 * W[w].g), c = Math.max(1e-6, 0.5 * W[w].rho * V.CdA), L = V.m / 2 / c * Math.log(1 + c * s * s / (0.62 * V.m * W[w].g)); near(`${k} ${w} stop from ${v0} m/s`, Math.abs(v.z - z), L + 0.05 * s, L * 0.06, `m (v^2/2 mu g = ${L0.toFixed(1)})`); } });
 
 test('corner', () => { for (const k of KINDS) for (const w of WS) { const v0 = w === 'earth' ? 9 : 5, v = make(k, w); let a = 0, m = 0, s = 0; for (let i = 0; i < 40 / D; i++) { const X = v.vx, Z = v.vz; v.step(D, { gas: Math.max(0, Math.min(1, (v0 - v.speed) * 0.6)), steer: 1 }); if (i > 25 / D) { const c = Math.abs(X * v.vz - Z * v.vx) / Math.max(v.speed, 1) / D; a += c; s += v.speed; m++; } } a /= m; s /= m;
   const g = W[w].g; ok(`${k} ${w} turn at ${s.toFixed(1)} m/s`, a <= 0.6 * g * 1.01 && a > 0.72 * 0.6 * g && v.state === 'moving', `sideways ${(a / 0.6 / g).toFixed(2)} of mu g, radius ${(s * s / a).toFixed(1)} m, speed / sqrt(mu g r) = ${Math.sqrt(a / 0.6 / g).toFixed(2)}`); } });
 
 // a yaw kick at speed, hands off. The most the front tyres can do is a torque of mu m g / 2 * (axle to centre), so the time to stop
 // 1 rad/s is at least t = I / that torque: 0.94 s for the quad and 1.41 s for the buggy on the Moon at mu 0.7. Target: 3 t + 0.5 s.
-test('settle', () => { for (const k of KINDS) for (const w of WS) for (const sp of w === 'titan' ? [8] : [10, 15]) for (const gas of [0, 1]) { const V = Vq[k], T = 3 * V.I[1] / (0.7 * V.m * W[w].g / 2 * -V.zf) + 0.5, v = make(k, w, { mu: 0.7 }); run(v, 1); v.vz = -sp; for (const q of v.wheels) q.omega = sp / q.r; run(v, 0.5); v.oy = 1; let last = 0, i = 0; for (; i < 10 / D; i++) { v.step(D, { gas }); if (Math.abs(v.oy) > 0.1) last = i * D; } ok(`${k} ${w} ${sp} m/s ${gas ? 'full power' : 'hands off'}, 1 rad/s kick`, last < T, `below 0.1 rad/s for good after ${last.toFixed(2)} s, target ${T.toFixed(2)}`); }
+test('settle', () => { for (const k of KINDS) for (const w of WS) for (const sp of w === 'titan' ? [8] : [10, 15]) for (const gas of [0, 1]) { const V = spec(k, w), T = 3 * V.I[1] / (0.7 * V.m * W[w].g / 2 * -V.zf) + 0.5, v = make(k, w, { mu: 0.7 }); run(v, 1); v.vz = -sp; for (const q of v.wheels) q.omega = sp / q.r; run(v, 0.5); v.oy = 1; let last = 0, i = 0; for (; i < 10 / D; i++) { v.step(D, { gas }); if (Math.abs(v.oy) > 0.1) last = i * D; } ok(`${k} ${w} ${sp} m/s ${gas ? 'full power' : 'hands off'}, 1 rad/s kick`, last < T, `below 0.1 rad/s for good after ${last.toFixed(2)} s, target ${T.toFixed(2)}`); }
   for (const k of KINDS) for (const [w, vy] of [['mars', 2.8], ['moon', 1.3], ['titan', 1.1]]) for (const off of [5, 15]) { const v = make(k, w, { mu: 0.7, soft: 0.5 }), sp = w === 'titan' ? 8 : 17; v.reset(0, 0, off * Math.PI / 180); run(v, 1); v.vz = -sp; v.vy = vy; v.cy += 0.3; for (const q of v.wheels) q.omega = sp / q.r; let air = 0, kick = 0, at = 0, seen = false; for (let i = 0; i < 6 / D; i++) { v.step(D, {}); if (v.airborne && !seen) { air = v.airTime; at = Math.abs(G.wrapAngle(v.yaw - Math.atan2(-v.vx, -v.vz))); } else if (air > 0.3) seen = true; if (seen) kick = Math.max(kick, Math.abs(v.oy)); }
     ok(`${k} ${w} hop of ${air.toFixed(1)} s with the nose ${off} degrees off`, seen && at * 57.3 < 4 && kick < 0.5, `lands ${(at * 57.3).toFixed(1)} degrees off, largest yaw rate after contact ${kick.toFixed(2)} rad/s`); } });
 
@@ -50,9 +72,9 @@ test('jump', () => { for (const k of KINDS) for (const w of WS) { const v = make
   const g = W[w].g; if (!s || !p) { ok(`${k} ${w} jump`, false, `no flight, ended ${v.state} ${v.why} z ${v.z.toFixed(1)}`); continue; }
   const y = s.y + s.vy * t - 0.5 * g * t * t, drag = W[w].rho > 0.5; near(`${k} ${w} centre of mass on a ballistic arc after ${t.toFixed(2)} s`, p.y, y, drag ? (w === 'titan' ? 0.6 : 0.12) : 0.02, 'm');
   // from launch height above flat ground h: T = (vy + sqrt(vy^2 + 2 g h)) / g, h down to where the lower axle touches, wheels hanging
-  const h = s.y - (Vq[k].cg + Vq[k].sag[1] + Math.sin(p.a) * Vq[k].base / 2), T = (s.vy + Math.sqrt(s.vy ** 2 + 2 * g * h)) / g; near(`${k} ${w} air time`, t, T, T * (w === 'titan' ? 0.2 : 0.09) + 0.04, 's'); ok(`${k} ${w} lands upright`, v.M[4] > 0.85 && v.state !== 'crashed', `up ${v.M[4].toFixed(2)} ${v.state} landing ${v.touch.toFixed(1)} m/s`); run(v, 3); ok(`${k} ${w} drives on`, v.state !== 'crashed' && v.M[4] > 0.9, v.state + ' ' + v.why); } });
+  const h = s.y - (spec(k, w).cg + spec(k, w).sag[1] + Math.sin(p.a) * spec(k, w).base / 2), T = (s.vy + Math.sqrt(s.vy ** 2 + 2 * g * h)) / g; near(`${k} ${w} air time`, t, T, T * (w === 'titan' ? 0.2 : 0.09) + 0.04, 's'); ok(`${k} ${w} lands upright`, v.M[4] > 0.85 && v.state !== 'crashed', `up ${v.M[4].toFixed(2)} ${v.state} landing ${v.touch.toFixed(1)} m/s`); run(v, 3); ok(`${k} ${w} drives on`, v.state !== 'crashed' && v.M[4] > 0.9, v.state + ' ' + v.why); } });
 
-test('rollover', () => { for (const k of KINDS) { const V = Vq[k], T = V.tw[1] / 2, lean = V.shift[0];
+test('rollover', () => { for (const k of KINDS) { const V = spec(k, 'earth'), T = V.tw[1] / 2, lean = V.shift[0];
   // tips when tan(slope) > (half track + rider shift) / centre height; spring lean makes it tip somewhat earlier
   const crit = Math.atan((T + lean) / V.cg) * 180 / Math.PI; const tips = d => { const s = Math.tan(d * Math.PI / 180), v = make(k, 'earth', { h: x => -s * x, mu: 3, soft: 0 }); v.reset(0, 0, 0); let m = 1; for (let i = 0; i < 6 / D; i++) { v.step(D, {}); m = Math.min(m, (v.M[4] + s * v.M[3]) / Math.hypot(1, s)); } return m < 0.5; };
   ok(`${k} stands on a side slope of ${(crit - 12).toFixed(0)} degrees`, !tips(crit - 12), `limit by hand ${crit.toFixed(0)}`); ok(`${k} rolls over at ${(crit + 5).toFixed(0)} degrees`, tips(crit + 5), ''); }
@@ -63,7 +85,7 @@ test('energy', () => { for (const k of KINDS) for (const w of ['moon', 'mars', '
   ok(`${k} ${w} coasting over bumps`, up < 0.01 * Math.abs(E0), `largest rise ${up.toFixed(1)} J of ${E0.toFixed(0)} J`); }
   for (const w of WS) { const v = make('quad', w); v.reset(0, 0, 0); v.cy += 4; v.ox = 5; v.oz = 3; v.vx = 6; let lo = 1e18, up = 0; const E0 = v.mechanical(); v.crash('test'); for (let i = 0; i < 20 / D; i++) { v.step(D, {}); const E = v.mechanical(); lo = Math.min(lo, E); up = Math.max(up, E - lo); } ok(`quad ${w} tumbling wreck`, up < 0.02 * E0, `largest rise ${up.toFixed(1)} J of ${E0.toFixed(0)} J, ends at ${v.speed.toFixed(3)} m/s`); } });
 
-test('drop', () => { for (const k of KINDS) for (const [h, die] of k === 'quad' ? [[1, 0], [3, 0], [9, 1]] : [[1, 0], [4, 0], [12, 1]]) { const v = make(k, 'earth'); v.cy += h; let low = 9; for (let i = 0; i < 5 / D; i++) { v.step(D, {}); low = Math.min(low, v.y); } ok(`${k} dropped ${h} m on Earth (${Math.sqrt(2 * 9.81 * h).toFixed(1)} m/s)`, (v.state === 'crashed') === !!die && low > -0.45, `${v.state}, damage ${v.damage.toFixed(2)}, lowest ${low.toFixed(2)} m, wheels never pass the ground by more than ${Math.max(0, -low - Vq[k].travel[0] + Vq[k].sag[0]).toFixed(2)} m`); }
+test('drop', () => { for (const k of KINDS) for (const [h, die] of k === 'quad' ? [[1, 0], [3, 0], [9, 1]] : [[1, 0], [4, 0], [12, 1]]) { const v = make(k, 'earth'); v.cy += h; let low = 9; for (let i = 0; i < 5 / D; i++) { v.step(D, {}); low = Math.min(low, v.y); } ok(`${k} dropped ${h} m on Earth (${Math.sqrt(2 * 9.81 * h).toFixed(1)} m/s)`, (v.state === 'crashed') === !!die && low > -0.45, `${v.state}, damage ${v.damage.toFixed(2)}, lowest ${low.toFixed(2)} m, wheels never pass the ground by more than ${Math.max(0, -low - spec(k, 'earth').travel[0] + spec(k, 'earth').sag[0]).toFixed(2)} m`); }
   const v = make('buggy', 'moon'); v.cy += 12; run(v, 12); ok('buggy dropped 12 m on the Moon (6.2 m/s)', v.state !== 'crashed', v.state); });
 
 test('rocks', () => { const R = [{ x: 0, z: -30, r: 1, h: 1.2 }];

@@ -8,7 +8,7 @@
 // Tyres: brush-type model with a relaxation length. Each contact patch keeps a deflection (ux, uy); the force is
 // surface.mu * load * f(slip), always inside the friction circle. Nothing in this file ever raises mu.
 // Driver aids act only on the inputs: steering smoothing, steering range that narrows with speed, counter-steer,
-// wheelspin and brake-lock control (both off with the handbrake), hill hold. In flight a gyro unit turns the body.
+// wheelspin, wheelie and brake-lock control (all off with the handbrake), hill hold. In flight a gyro unit turns the body.
 {
 globalThis.G ??= {};
 const { sqrt, abs, min, max, hypot, sin, cos, atan, atan2, asin, exp, PI, sign } = Math;
@@ -19,35 +19,44 @@ const LRV = S('NASA: Apollo Lunar Roving Vehicle', 'https://nssdc.gsfc.nasa.gov/
 const LRV2 = S('NASA: Lunar Rover performance, pilot reports', 'https://www.nasa.gov/wp-content/uploads/static/history/alsj/WOTM/WOTM-LRVPerformance.html');
 
 // ---------- vehicle data ----------
+// The driver: a 75 kg person plus the suit for that world, the same figure as on foot (G.WALKER.facts). Without walker.js the same rule is used here.
+const riderMass = e => e && G.WALKER?.facts ? G.WALKER.facts({ g: e.g, rho: e.rho }).mass : 75 + (!e ? 25 : (e.rho || 0) < 0.6 ? 96 : e.g < 6 ? 35 : 25);
+// m0, cg0 and I0 are the vehicle without its driver. ride: height of the driver's centre of mass. reach: how far the driver's own weight moves.
+// m, cg, I and shift are worked out from them for each world by specFor.
 const SPEC = {
   quad: {
-    m: 285, cg: 0.58, I: [100, 100, 48],               // kg, m, kg m2 as [pitch, yaw, roll]
+    m0: 184, cg0: 0.40, I0: [73, 95, 22], ride: 0.92, reach: [0.28, 0.25],   // kg, m, kg m2 as [pitch, yaw, roll]
     base: 50 * IN, zf: -0.66, tw: [1.062, 0.986],      // wheelbase; tread = 48.8 in overall minus tyre width
     R: [10.5 * IN, 10 * IN], wid: [7 * IN, 10 * IN], travel: [9.8 * IN, 11 * IN], sag: [0.075, 0.085],
     Iw: [0.42, 0.5], P: 36000, F0: 2700, vmax: 33, split: 0.42, brake: 1.25, bf: 0.58,
-    CdA: 0.65, steer: 36 * PI / 180, rate: 2.6, shift: [0.1, 0.09], gyro: 130, arb: 0.35,
+    CdA: 0.65, steer: 36 * PI / 180, rate: 2.6, gyro: 130, arb: 0.35,
     hard: 11, bump: 9, headHard: 4.5, batt: 9000 * 3600, radius: 1.0, circ: [0.6, 0.3], ch: 0.5,
     body: [[-.22, .25, -.35], [.22, .25, -.35], [-.22, .25, .35], [.22, .25, .35], [-.2, .42, -.84], [.2, .42, -.84], [-.2, .62, .8], [.2, .62, .8],
       [-.52, .3, 0], [.52, .3, 0], [-.42, 1.02, -.3], [.42, 1.02, -.3], [-.27, 1.25, .05], [.27, 1.25, .05], [0, 1.7, -.08]], head: 14,
     solid: [[0, .45, -.72, .16], [0, .5, .66, .18], [0, .45, 0, .24]]
   },
   buggy: {
-    m: 850, cg: 0.62, I: [780, 830, 330],
+    m0: 749, cg0: 0.60, I0: [768, 825, 319], ride: 0.75, reach: [0, 0],
     base: 90 * IN, zf: -1.22, tw: [1.397, 1.346],
     R: [14.5 * IN, 14.5 * IN], wid: [9 * IN, 11 * IN], travel: [16 * IN, 18 * IN], sag: [0.12, 0.13],
     Iw: [1.9, 2.2], P: 85000, F0: 8000, vmax: 36, split: 0.42, brake: 1.25, bf: 0.56,
-    CdA: 1.25, steer: 32 * PI / 180, rate: 2.2, shift: [0, 0], gyro: 900, arb: 0.35,
+    CdA: 1.25, steer: 32 * PI / 180, rate: 2.2, gyro: 900, arb: 0.35,
     hard: 13, bump: 11, headHard: 7, batt: 28000 * 3600, radius: 1.6, circ: [0.78, 0.68], ch: 0.6,
     body: [[-.5, .34, -.8], [.5, .34, -.8], [-.5, .34, .8], [.5, .34, .8], [-.35, .46, -1.45], [.35, .46, -1.45], [-.5, .62, 1.4], [.5, .62, 1.4],
       [-.76, .55, -.2], [.76, .55, -.2], [-.76, .6, .5], [.76, .6, .5], [-.5, 1.72, -.1], [.5, 1.72, -.1], [-.5, 1.72, .6], [.5, 1.72, .6]], head: 99,
     solid: [[-.3, .55, -1.2, .24], [.3, .55, -1.2, .24], [0, .65, 1.15, .3], [-.5, .6, 0, .26], [.5, .6, 0, .26]]
   }
 };
-for (const V of Object.values(SPEC)) {
+const loaded = (B, e) => { const r = riderMass(e), m = B.m0 + r, cg = (B.m0 * B.cg0 + r * B.ride) / m, far = B.m0 * r / m * (B.ride - B.cg0) ** 2;   // far: parallel-axis part of pitch and roll
+  // driver as a seated box 0.9 m tall, 0.5 m wide, 0.6 m deep: I = m (a^2 + b^2) / 12
+  return { m, cg, rider: r, I: [B.I0[0] + far + r * 1.17 / 12, B.I0[1] + r * 0.61 / 12, B.I0[2] + far + r * 1.06 / 12], shift: B.reach.map(v => v * r / m) }; };
+for (const V of Object.values(SPEC)) {                    // springs, dampers and sag are set for the driver in the light suit on Earth
+  Object.assign(V, loaded(V)); V.mRef = V.m;
   V.zr = V.zf + V.base; const Nf = V.m * 9.81 * V.zr / V.base / 2, Nr = V.m * 9.81 / 2 - Nf; V.N0 = [Nf, Nr];
   V.k = [Nf / V.sag[0], Nr / V.sag[1]];
   V.c = [2 * sqrt(V.k[0] * Nf / 9.81), 2 * sqrt(V.k[1] * Nr / 9.81)];   // critical damping of one corner
 }
+const specFor = (kind, env) => ({ ...SPEC[kind], ...loaded(SPEC[kind], env) });
 
 G.VEHICLES = {
   drone: { name: 'Drone', blurb: 'A 1.8 kg helicopter with two rotors, sized like the Mars helicopter Ingenuity.', mass: 1.8,
@@ -55,21 +64,24 @@ G.VEHICLES = {
     sources: [S('NASA: Ingenuity landing press kit', 'https://www.jpl.nasa.gov/news/press_kits/ingenuity/')],
     estimates: ['Body and rotor drag', 'Largest tilt angle, 25 degrees, and up to 55 in the thick air of Titan', 'Induced power factor and motor efficiency', 'Rotor speed outside Mars'] },
   quad: { name: 'Quad bike', blurb: 'A light sport quad with a rider who leans. Electric motors, one per wheel.', mass: SPEC.quad.m,
-    specs: [['Mass with rider', '285 kg'], ['Wheelbase', '1.27 m'], ['Width', '1.24 m'], ['Tyres', '21 x 7 front, 20 x 10 rear, inches'], ['Suspension travel', '25 cm front, 28 cm rear'], ['Power', '36 kW']],
+    specs: [['Mass without rider', '184 kg'], ['Rider and suit', '171 kg on Mars and the Moon, 110 kg on Titan, 100 kg on Earth and Proxima b'], ['Wheelbase', '1.27 m'], ['Width', '1.24 m'], ['Tyres', '21 x 7 front, 20 x 10 rear, inches'], ['Suspension travel', '25 cm front, 28 cm rear'], ['Power', '36 kW']],
     sources: [S('Yamaha YFZ450R specifications: 405 lb, 50.0 in wheelbase, 48.8 in width, 9.8 and 11.0 in travel, tyre sizes', 'https://yamahamotorsports.com/models/26-yfz450r/specs'),
       S('Dirt Rider dyno test of a Yamaha 450 engine: 48.9 hp', 'https://dirtrider.com/story/tests/2021-yamaha-wr450f-dyno-test'), LRV, LRV2],
-    estimates: ['Rider and suit, 101 kg together', 'Centre of mass height, 0.58 m', 'Moments of inertia, from box shapes', 'Electric drive to all four wheels: the real quad has a petrol engine and rear drive', 'Air drag area, 0.65 m2', 'Spring and damper rates, from a 1.8 Hz ride', 'Top speed limit of the motors, 119 km/h', 'Driving aid: a gyro unit levels the quad in flight and turns the nose toward the direction of travel, 130 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] },
+    estimates: ['Rider, 75 kg, and the masses of the lighter suits', 'Centre of mass height: 0.40 m without the rider, whose own is at 0.92 m, so 0.58 m on Earth and 0.65 m on Mars and the Moon', 'Moments of inertia, from box shapes', 'Electric drive to all four wheels: the real quad has a petrol engine and rear drive', 'Air drag area, 0.65 m2', 'Rolling drag above 3% of the weight is counted as soil pushed aside, which uses up grip', 'Spring and damper rates, from a 1.8 Hz ride', 'Top speed limit of the motors, 119 km/h', 'Driving aid: a gyro unit levels the quad in flight and turns the nose toward the direction of travel, 130 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin, wheelie and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] },
   buggy: { name: 'Desert buggy', blurb: 'A heavier buggy with a roll cage and long suspension travel. More stable, slower to turn.', mass: SPEC.buggy.m,
-    specs: [['Mass with driver', '850 kg'], ['Wheelbase', '2.29 m'], ['Width', '1.63 m'], ['Tyres', '29 x 9 front, 29 x 11 rear, inches'], ['Suspension travel', '41 cm front, 46 cm rear'], ['Power', '85 kW']],
+    specs: [['Mass without driver', '749 kg'], ['Driver and suit', '171 kg on Mars and the Moon, 110 kg on Titan, 100 kg on Earth and Proxima b'], ['Wheelbase', '2.29 m'], ['Width', '1.63 m'], ['Tyres', '29 x 9 front, 29 x 11 rear, inches'], ['Suspension travel', '41 cm front, 46 cm rear'], ['Power', '85 kW']],
     sources: [S('Polaris RZR XP 1000 specifications: 114 hp, 1,586 lb dry, tyre sizes', 'https://www.polaris.com/en-us/off-road/rzr/2026/models/rzr-xp/rzr-xp-1000-sport-sand-dune-specs/'),
       S('Polaris RZR XP 1000 owner manual: 90 in wheelbase, 64 in width', 'https://publications.polaris.com/owner/owners-manuals/0000846960.xml'), LRV, LRV2],
-    estimates: ['Driver, suit and battery, 131 kg above the dry weight', 'Centre of mass height, 0.62 m', 'Moments of inertia, from box shapes', 'Air drag area, 1.25 m2', 'Spring and damper rates, from a 1.4 Hz ride', 'Top speed limit of the motors, 130 km/h', 'Driving aid: a gyro unit levels the buggy in flight and turns the nose toward the direction of travel, 900 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] }
+    estimates: ['Battery, 30 kg above the dry weight', 'Driver, 75 kg, and the masses of the lighter suits', 'Centre of mass height: 0.60 m without the driver, 0.62 to 0.63 m with one', 'Moments of inertia, from box shapes', 'Air drag area, 1.25 m2', 'Rolling drag above 3% of the weight is counted as soil pushed aside, which uses up grip', 'Spring and damper rates, from a 1.4 Hz ride', 'Top speed limit of the motors, 130 km/h', 'Driving aid: a gyro unit levels the buggy in flight and turns the nose toward the direction of travel, 900 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin, wheelie and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] }
 };
 
 // f(slip): rises to 1 at slip sp; a little is lost when sliding on hard ground, almost nothing in loose sand
 // The wider rear tyres reach their peak at a smaller slip than the front ones, as on the real vehicles; the peak itself is the same.
 const SPF = [1.12, 0.88], peak = (soft, rear) => (0.13 + 0.17 * soft) * (rear === undefined ? 1 : SPF[rear]);
 const shape = (s, sp, soft) => s < sp ? s / sp * (2 - s / sp) : 1 - 0.22 * (1 - 0.8 * soft) * (s - sp) / (1 - sp);
+// Rolling drag has two parts. Up to HYST (estimate, a tyre on hard ground) it is flexing rubber, a torque on the wheel. The rest is
+// the wheel pressing a rut (Bekker: net pull = grip minus compaction resistance), a push of the ground that motor torque cannot cancel.
+const HYST = 0.03;
 const RELAX = 0.3;                                       // relaxation length, m, estimate (about one tyre radius)
 
 const LX = [-1, 1, -1, 1], AX = [0, 0, 1, 1];            // wheels: front left, front right, rear left, rear right
@@ -78,7 +90,7 @@ const T3 = [0, 0, 0];
 
 class Ground {
   constructor(kind, { data, env, seed = 1 }) {
-    Object.assign(this, { kind, data, env, V: SPEC[kind], rand: G.rng ? G.rng(seed) : Math.random });
+    Object.assign(this, { kind, data, env, V: specFor(kind, env), rand: G.rng ? G.rng(seed) : Math.random });
     const V = this.V; this.radius = V.radius; this.mass = V.m; this.q = [0, 0, 0, 1]; this.near = []; this.input = {};
     this.wheels = LX.map((s, i) => ({ x: s * V.tw[AX[i]] / 2, y: V.R[AX[i]], z: AX[i] ? V.zr : V.zf, r: V.R[AX[i]], w: V.wid[AX[i]], front: !AX[i], spin: 0, omega: 0, steer: 0,
       travel: 0, contact: false, load: 0, slip: 0, comp: 0, ux: 0, uy: 0, mu: 0.6, roll: 0.05, soft: 0.5, gx: 0, gy: 0, gz: 0, vs: 0 }));
@@ -95,11 +107,11 @@ class Ground {
     let uf = [2 * e * s, g(e, 0) - g(-e, 0), 2 * e * c], ur = [-2 * f * c, g(0, f) - g(0, -f), 2 * f * s];
     let n = [ur[1] * uf[2] - ur[2] * uf[1], ur[2] * uf[0] - ur[0] * uf[2], ur[0] * uf[1] - ur[1] * uf[0]], L = hypot(...n); n = n.map(v => v / L);
     L = hypot(...uf); const b = uf.map(v => -v / L), r = [n[1] * b[2] - n[2] * b[1], n[2] * b[0] - n[0] * b[2], n[0] * b[1] - n[1] * b[0]];
-    this.q = quat(r, n, b); this.basis();
-    const y = (g(e, f) + g(e, -f) + g(-e, f) + g(-e, -f)) / 4, up = V.sag[0] * (1 - this.env.g * n[1] / 9.81);
+    const y = (g(e, f) + g(e, -f) + g(-e, f) + g(-e, -f)) / 4, k = 1 - this.env.g * n[1] / 9.81 * V.m / V.mRef, tilt = (V.sag[1] - V.sag[0]) * k / V.base, up = V.sag[0] * k - tilt * V.zf;   // each axle at its own spring height
+    L = hypot(1, tilt); this.q = quat(r, n.map((v, i) => (v - b[i] * tilt) / L), b.map((v, i) => (v + n[i] * tilt) / L)); this.basis();
     this.cx = x + n[0] * (V.cg + up); this.cz = z + n[2] * (V.cg + up); this.cy = max(y, g(0, 0) - 0.15) + n[1] * (V.cg + up);
     this.vx = this.vy = this.vz = this.ox = this.oy = this.oz = 0;
-    for (const w of this.wheels) { w.omega = w.ux = w.uy = w.slip = 0; w.comp = V.sag[w.front ? 0 : 1] * this.env.g / 9.81; w.contact = true; }
+    for (const w of this.wheels) { w.omega = w.ux = w.uy = w.slip = 0; w.comp = V.sag[w.front ? 0 : 1] * this.env.g * n[1] / 9.81 * V.m / V.mRef; w.contact = true; }
     this.pose();
   }
   recover() {                                             // upright on the same spot, or beside the rock it landed on
@@ -161,9 +173,9 @@ class Ground {
     // Steering range: narrows with speed to the tightest turn the ground can hold. Then a spin guard: the front tyres may
     // slip no further than their peak, and less and less, down to opposite lock, as the rear tyres slide. Off with the handbrake.
     const v2 = max(ff * ff, 0.01), lim = min(V.steer, atan(V.base * 0.92 * mu * e.g / v2) + 0.3 * peak(soft)), yr = this.ox * m[3] + this.oy * m[4] + this.oz * m[5];
-    const beta = ff > 1 && !this.airborne ? atan2(side, ff) : 0; let want = st * lim;
+    const beta = ff > 1 && !this.airborne ? atan2(side, ff) : 0; let want = st * lim, off2 = 0;
     // Yaw damping by steering: compare the turn rate with the one the driver asks for and steer against the difference.
-    if (ff > 2 && !this.airborne && !this.hand) { const ask = -st * min(ff * Math.tan(lim) / V.base, 0.92 * mu * e.g / ff), k = 0.3 * sqrt(1.62 / max(e.g, 0.5)) * min(1, (ff - 2) / 4); want += k * (yr - ask); this.gas = min(this.gas, clamp(1 - (abs(yr - ask) - 0.08) * 4, 0, 1)); }
+    if (ff > 2 && !this.airborne && !this.hand) { const ask = -st * min(ff * Math.tan(lim) / V.base, 0.92 * mu * e.g / ff), k = 0.3 * sqrt(1.62 / max(e.g, 0.5)) * min(1, (ff - 2) / 4); want += k * (yr - ask); off2 = abs(yr - ask); this.gas = min(this.gas, clamp(1 - (abs(yr - ask) - 0.08) * 4, 0, 1)); }
     if (ff > 0.6 && !this.airborne && !this.hand) {
       const pf = atan2(side + yr * V.zf, ff), ar = -atan2(side + yr * V.zr, ff), F = peak(soft, 0), Q = peak(soft, 1), slack = max(0, 1.6 - ff) * 0.5;
       const A = F * clamp(0.85 - 1.6 * max(0, abs(ar) / Q - 0.75), -1.2, 0.85) + slack, B = F * 0.85 + slack; want = clamp(want, pf - (ar < 0 ? A : B), pf + (ar < 0 ? B : A));
@@ -172,14 +184,25 @@ class Ground {
     want = clamp(want, -V.steer, V.steer); const rate = V.rate * (abs(want) < abs(this.steer) ? 1.6 : 1) * dt * (0.45 + 0.55 / (1 + abs(ff) / 12));
     this.steer += clamp(want - this.steer, -rate, rate);                         // > 0 is right
     this.turnIn = ff > 1.5 ? abs(st) : 0;                                           // while turning, the motors leave grip for the corner
-    this.hold = !off && this.gas < 0.02 && abs(ff) < 0.35 && abs(side) < 0.35 && !this.airborne;   // hill hold
+    // Hill hold: comes on at a stop, and then stays on while the tyres spring back. Gas, flight or tyres that
+    // really slide end it, and so does a shove to over 1.5 m/s: the spring-back stays below 0.8 m/s.
+    let grip = false; for (const w of this.wheels) if (w.contact && hypot(w.ux, w.uy) < 0.9 * RELAX) grip = true;
+    const slow = abs(ff) < 0.35 && abs(side) < 0.35; this.hold = !off && this.gas < 0.02 && !this.airborne && (slow || this.hold && grip && hypot(ff, side) < 1.5);
     this.lean = off ? 0 : clamp(+u.lean || 0, -1, 1);
+    // Wheelie control: with the front wheels light, less motor torque as the nose rises from the ground (up: how far,
+    // turn: how fast), and while the turn rate is off (off2), because light front wheels cannot steer.
+    const [A, B, C, E4] = this.wheels, all = A.load + B.load + C.load + E4.load, light = 1 - clamp((A.load + B.load) / max(all, 1) / 0.12, 0, 1), n = C.contact ? C : E4;
+    const up = -(m[6] * (n.nx || 0) + m[7] * (n.ny ?? 1) + m[8] * (n.nz || 0)), turn = this.ox * m[0] + this.oy * m[1] + this.oz * m[2];
+    if (ff > -0.5 && this.gear > 0 && !this.hand && C.contact | E4.contact) this.gas = min(this.gas, 1 - light * clamp(5 * (up - 0.03) + 2.5 * turn + 8 * off2, 0, 1));
     // Rider weight goes toward the push of the ground: into turns and uphill on side slopes.
     const a = min(1, dt / 0.16), t = off ? 0 : clamp(1.5 * (this.loadX || 0) + 0.25 * st, -1, 1); this.leanX += (t - this.leanX) * a; this.leanZ += (this.lean - this.leanZ) * a;
     const E = max(0, this.energy); this.limp = E > 0 ? 1 : 0.15; if (this.damage > 0.5) this.limp *= 1 - 0.5 * (this.damage - 0.5) / 0.5;
   }
 
+  // One step: move half a step, take the forces there, change the speed, move the other half. Exact for constant gravity,
+  // second order for the springs.
   sub(dt) {
+    this.turn(dt / 2);
     const V = this.V, m = this.M, e = this.env, W = this.wheels, g = e.g, ux = m[3], uy = m[4], uz = m[5];
     // rider weight shift moves the point the ground forces act about
     const sx = this.leanX * V.shift[0], sz = -this.leanZ * V.shift[1], ex = m[0] * sx + m[6] * sz, ey = m[1] * sx + m[7] * sz, ez = m[2] * sx + m[8] * sz;
@@ -225,14 +248,19 @@ class Ground {
         let d = fxw * nx + fyw * ny + fzw * nz; fxw -= d * nx; fyw -= d * ny; fzw -= d * nz; d = 1 / max(hypot(fxw, fyw, fzw), 1e-6); fxw *= d; fyw *= d; fzw *= d;
         const lx = fyw * nz - fzw * ny, ly = fzw * nx - fxw * nz, lz = fxw * ny - fyw * nx;             // right
         const vl = vx * fxw + vy * fyw + vz * fzw, vs = vx * lx + vy * ly + vz * lz, sl = w.omega * R - vl, Vr = max(abs(vl), abs(w.omega * R));
-        const q = 1 / (1 + Vr * dt / RELAX), ox = w.ux, oy = w.uy; w.ux = (ox + sl * dt) * q; w.uy = (oy - vs * dt) * q;
+        // Rolling brings fresh rubber into the patch and wipes the deflection out. A locked wheel brings none: it stays elastic up to
+        // 70% of the peak and slides from there on (elasto-plastic friction, Dupont 2002), so a parked vehicle does not creep.
+        const sp = peak(w.soft, a), s0 = hypot(w.ux, w.uy) / RELAX, held = w.omega === 0;
+        const q = 1 / (1 + max(min(Vr, 2 * abs(w.omega * R)), Vr * clamp((s0 / sp - 0.7) / 0.3, 0, 1)) * dt / RELAX), ox = w.ux, oy = w.uy; w.ux = (ox + sl * dt) * q; w.uy = (oy - vs * dt) * q;
         let s = hypot(w.ux, w.uy) / RELAX; if (s > 1) { w.ux /= s; w.uy /= s; s = 1; }
-        const sp = peak(w.soft, a), lim = w.mu * N, f = s > 1e-9 ? lim * shape(s, sp, w.soft) / (s * RELAX) : lim * 2 / (sp * RELAX);
-        const slow = max(0, 1 - Vr / 1.5) * 0.9 * sqrt(lim * 2 / (sp * RELAX) * V.m / 4);                 // carcass damping, matters only near rest
-        fx = f * w.ux + slow * (w.ux - ox) / dt * 0.25; let fy = f * w.uy + slow * (w.uy - oy) / dt; const F = hypot(fx, fy); if (F > lim) { fx *= lim / F; fy *= lim / F; }
-        // rolling resistance, and digging in when a tyre slips in soft ground
-        Tr += N * R * (w.roll + 0.12 * w.soft * max(0, s - sp));
-        const X = fx * fxw + fy * lx + N * nx, Y = fx * fyw + fy * ly + N * ny, Z = fx * fzw + fy * lz + N * nz, qx = rx - ex, qy = ry - ey, qz = rz - ez;
+        const lim = w.mu * N, f = s > 1e-9 ? lim * shape(s, sp, w.soft) / (s * RELAX) : lim * 2 / (sp * RELAX);
+        const slow = (held ? 1.8 : max(0, 1 - Vr / 1.5) * 0.9) * sqrt(lim * 2 / (sp * RELAX) * V.m / 4);                 // carcass damping, matters only near rest
+        fx = f * w.ux + slow * (w.ux - ox) / dt * (held ? 1 : 0.25); let fy = f * w.uy + slow * (w.uy - oy) / dt; const F = hypot(fx, fy); if (F > lim) { fx *= lim / F; fy *= lim / F; }
+        Tr += N * R * min(w.roll, HYST);
+        // Soil drag against the travel, on top of the friction circle; more when a slipping tyre digs in. A locked wheel makes no rut
+        // by rolling: mu alone describes a dragged wheel. Near rest it fades, so that it can never push the vehicle backward.
+        const soil = N * (max(0, w.roll - HYST) + 0.12 * w.soft * max(0, s - sp)), av = abs(vl), fs = -sign(vl) * min(soil * min(1, abs(w.omega * R) / max(av, 1e-6)), 0.3 * V.m / 4 / dt * av);
+        const fl = fx + fs, X = fl * fxw + fy * lx + N * nx, Y = fl * fyw + fy * ly + N * ny, Z = fl * fzw + fy * lz + N * nz, qx = rx - ex, qy = ry - ey, qz = rz - ez;
         Fx += X; Fy += Y; Fz += Z; Tx += qy * Z - qz * Y; Ty += qz * X - qx * Z; Tz += qx * Y - qy * X; Cx += X; Cy += Y; Cz += Z;
         w.slip = clamp((s - 0.6 * sp) / (1.2 * sp), 0, 1); w.vs = hypot(sl, vs);
       } else { w.slip = 0; w.vs = 0; Tr += 0.4; }
@@ -254,7 +282,7 @@ class Ground {
     }
     this.vx += Fx / V.m * dt; this.vy += Fy / V.m * dt; this.vz += Fz / V.m * dt; this.spinBy(Tx * dt, Ty * dt, Tz * dt);
     this.contact(hard, dt); this.rock(dt);
-    this.turn(dt);
+    this.turn(dt / 2);
   }
   turn(dt) {                                              // move, turn, and keep angular momentum while turning
     let m = this.M; const I = this.V.I, s = hypot(this.ox, this.oy, this.oz); if (s > 14) { const k = 14 / s; this.ox *= k; this.oy *= k; this.oz *= k; }
@@ -371,5 +399,6 @@ G.collide = vs => {
       if (v > 0.5) { a.bang(v * 2 * b.mass / M, a.V?.bump * 1.3 || 1, say); b.bang(v * 2 * a.mass / M, b.V?.bump * 1.3 || 1, say); } }
     for (const c of [a, b]) if (c.pose) c.pose(); }
 };
-G.Ground = Ground; G.SPEC = SPEC;
+G.Ground = Ground; G.SPEC = SPEC;                        // SPEC: loaded for Earth
+G.vehicleSpec = specFor;                                // (kind, env): with the driver's mass for that world
 }

@@ -164,7 +164,7 @@ G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust } = {}) 
 
   // ---------- rider with arms and legs that follow the handlebar ----------
   let pilot = null;
-  if (rider && kind !== 'drone') { const B = lib[world === 'earth' ? 'earth' : 'space'], g = new T.Group(); root.add(g); pilot = { hip: kind === 'quad' ? V3(0, .895, .24) : V3(0, .54, .26), rest: kind === 'quad' ? .46 : -.2, neck: kind === 'quad' ? .32 : -.12, limbs: [] }; pilot.torso = mesh(B.torso, g); pilot.head = mesh(B.head, pilot.torso); pilot.head.position.set(0, .505, 0);
+  if (rider && kind !== 'drone') { const B = lib[world === 'earth' ? 'earth' : 'space'], g = new T.Group(); root.add(g); pilot = { g, hip: kind === 'quad' ? V3(0, .895, .24) : V3(0, .54, .26), rest: kind === 'quad' ? .46 : -.2, neck: kind === 'quad' ? .32 : -.12, limbs: [] }; pilot.torso = mesh(B.torso, g); pilot.head = mesh(B.head, pilot.torso); pilot.head.position.set(0, .505, 0);
     for (const k of [1, -1]) pilot.limbs.push({ k, ua: mesh(B.uarm, g), fa: mesh(B.farm, g), th: mesh(B.thigh, g), sh: mesh(B.shin, g), ft: mesh(B.foot, g) }); }
   const mt = new T.Matrix4(), zx = V3(), xx = V3(), aim = (o, A, B, front) => { const y = B.clone().sub(A).normalize(); zx.copy(front).negate().addScaledVector(y, y.dot(front)).normalize(); xx.crossVectors(y, zx); mt.makeBasis(xx, y, zx); o.position.copy(A); o.quaternion.setFromRotationMatrix(mt); };
   const reach = (o1, o2, A, C, l1, l2, pole) => {            // two-bone reach from A to C, joint pushed toward pole
@@ -214,20 +214,23 @@ G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust } = {}) 
       const out = at.clone().sub(root.position).setY(0).normalize(), s = h.v * spread * (.5 + random() * .7); debris.push({ g, scene, r, flat, rest: 0, v: V3(h.vx * .6 + out.x * s + rn() * s * .3, abs(h.vy) * .15 + 1 + s * .5 * random() + (h.into || 0) * .12, h.vz * .6 + out.z * s + rn() * s * .3), w: V3(rn(), rn(), rn()).multiplyScalar(spin * (.4 + k)) }); };
     if (kind === 'drone') { for (const r of rot) { r.d.material.opacity = 0; r.bl.forEach(m => throwOff([m], .012, .35, 14, 1)); } if (h.v > 3) { throwOff([part.panel], .02, .2, 7, 1); for (let i = 0; i < 4; i++) if (random() < .3 + k) throwOff([part['leg' + i]], .015, .25, 9, 1); throwOff([part.chassis, ...rot.map(r => r.g.children[0])], .09, .04, 2.5, 3); } return; }
     const wh = [0, 1, 2, 3].sort(() => random() - .5).slice(0, 1 + Math.round(k * 2)); for (const i of wh) throwOff([part['wheel' + i]], P.wid[i < 2 ? 0 : 1] / 2, .3, 8, 2);
-    if (kind === 'quad') { throwOff([part.nose], .16, .22, 5); for (const n of ['ff1', 'ff-1', 'rf1', 'rf-1']) if (random() < .35 + k * .6) throwOff([part[n]], .05, .3, 8, 1); if (k > .5) throwOff([part.seat], .08, .2, 5); if (pilot) throwOff([pilot.torso, pilot.head, ...pilot.limbs.flatMap(l => [l.ua, l.fa, l.th, l.sh, l.ft])], .24, .12, 2.2, 3); }
+    if (kind === 'quad') { throwOff([part.nose], .16, .22, 5); for (const n of ['ff1', 'ff-1', 'rf1', 'rf-1']) if (random() < .35 + k * .6) throwOff([part[n]], .05, .3, 8, 1); if (k > .5) throwOff([part.seat], .08, .2, 5); if (pilot && pilot.g.visible) { firstPerson(false, 1); throwOff([pilot.torso, pilot.head, ...pilot.limbs.flatMap(l => [l.ua, l.fa, l.th, l.sh, l.ft])], .24, .12, 2.2, 3); } }
     else { throwOff([part.nose], .2, .18, 4); for (const n of ['side1', 'side-1', 'rear1', 'rear-1', 'front1', 'front-1']) if (random() < .3 + k * .5) throwOff([part[n]], .08, .22, 6, 1); if (random() < .3 + k * .5) throwOff([part.roof], .05, .2, 4, 1); }
   }
   const nU = V3(), wq = new T.Quaternion();
   function fly(v, dt) {                                      // flat: which side a part comes to rest on. 1 its own flat side, 2 a wheel's face, 3 a rider's back or front
     const g = v.env.g, rho = v.env.rho || 0, f = v.data.ground; for (const d of debris) { if (d.rest > 1.2) continue; const o = d.g.position; d.v.y -= g * dt; d.v.multiplyScalar(Math.exp(-rho * .12 * dt)); o.addScaledVector(d.v, dt); const L0 = d.w.length(); if (L0 > .01) d.g.quaternion.premultiply(wq.setFromAxisAngle(a.copy(d.w).divideScalar(L0), L0 * dt)); const y = f(o.x, o.z) + d.r;
       if (o.y < y) { o.y = y; nU.set(f(o.x - .4, o.z) - f(o.x + .4, o.z), .8, f(o.x, o.z - .4) - f(o.x, o.z + .4)).normalize(); const vn = d.v.dot(nU); if (vn < 0) d.v.addScaledVector(nU, -vn * (d.flat === 2 ? 1.45 : 1.25)); const s = Math.exp(-dt * g * (d.flat === 2 ? .25 : .7)); d.v.multiplyScalar(s); d.w.multiplyScalar(Math.exp(-dt * 6)); if (d.flat) { b.set(d.flat === 2 ? 1 : 0, d.flat === 1 ? 1 : 0, d.flat === 3 ? 1 : 0).applyQuaternion(d.g.children[0].quaternion).applyQuaternion(d.g.quaternion); if (b.dot(nU) < 0) b.negate(); d.g.quaternion.premultiply(wq.identity().slerp(q.setFromUnitVectors(b, nU), 1 - Math.exp(-dt * 5))); } if (d.v.length() < .3) d.rest += dt; } } }
+  function firstPerson(on, force) { if (pilot && (!broken || force) && on !== shown) { shown = on; pilot.torso.visible = pilot.head.visible = !on; for (const l of pilot.limbs) l.ua.visible = l.th.visible = !on; } }
   function clear() { for (const d of debris) d.scene.remove(d.g); debris.length = 0; }
   function reset() { clear(); broken = false; shown = null; for (const o of all) o.visible = true; }
 
   return { root, kind, parts: part, material: mat, eye: kind === 'quad' ? [0, 1.44, .28] : kind === 'buggy' ? [0, 1.32, .1] : [0, .2, -.14],
     // world: 'earth' gives desert riding gear, anything else a space suit; it also sets the colour of the dirt. eye: driver's eye point in body axes.
     // hide what would block the driver's own view
-    firstPerson(on) { if (pilot && !broken && on !== shown) { shown = on; pilot.torso.visible = pilot.head.visible = !on; for (const l of pilot.limbs) l.ua.visible = l.th.visible = !on; } },
+    firstPerson,
+    // empty seat for a parked vehicle. Independent of firstPerson and kept through smash and reset: only a rider who is on board is thrown off.
+    showRider(on) { if (pilot) pilot.g.visible = !!on; },
     update(v, dt) { root.position.set(v.x, v.y, v.z); root.quaternion.set(v.q[0], v.q[1], v.q[2], v.q[3]); rig(v, dt); const u = mat.userData.u; u.uTail.value = v.brake > .05 || v.hand ? 4 : .7; u.uDirt.value = min(.55, .06 + (v.dist || 0) / 4000); if (broken) { fly(v, dt); if (v.state !== 'crashed') reset(); } },
     smash, reset, triangles() { let n = 0; for (const o of all) n += o.geometry.index.count / 3; return n; },
     dispose() { clear(); root.removeFromParent(); mat.dispose(); for (const r of rot) { r.d.geometry.dispose(); r.d.material.dispose(); r.tx.dispose(); } } };

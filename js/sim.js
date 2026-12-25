@@ -54,6 +54,11 @@ function power(T, rho, rpm, vh = 0, vc = 0, ge = 1) {   // motor input, W
 const rpmLimit = rho => !(rho > 0) ? Infinity : Math.cbrt(V.contW * V.eta / (V.kProf * rho * V.A)) / V.R * 30 / Math.PI;
 const groundEffect = z => 1 / (1 - Math.min((V.R / (4 * Math.max(z + 0.33, 0.33))) ** 2, 0.3));  // Cheeseman-Bennett
 
+// Exact answers for one time step t with a constant target. lag: first-order filter, returns [value, mean over the step].
+// ease: critically damped second-order filter of rate w, returns [value, rate].
+const lag = (x, to, tau, t) => { const k = Math.exp(-t / tau); return [to + (x - to) * k, to + (x - to) * tau / t * (1 - k)]; };
+const ease = (x, r, to, w, t) => { const A = x - to, B = r + w * A, k = Math.exp(-w * t); return [to + (A + B * t) * k, (B - w * (A + B * t)) * k]; };
+
 class Craft {
   constructor(ground, env = WORLDS.mars, rng = Math.random) { this.ground = ground; this.env = { ...env }; this.rng = rng; this.reset(0, 0, 0); }
   canFly() { const e = this.env; return e.rho > 0 && maxThrust(e.rho, Math.min(e.rpm, rpmLimit(e.rho))) > V.m * e.g; }
@@ -67,14 +72,22 @@ class Craft {
     return Math.atan(Math.hypot(g(x + e, z) - g(x - e, z), g(x, z + e) - g(x, z - e)) / (2 * e));
   }
   // u: {fwd, right, up, turn} each -1..1, manual: bool
-  step(dt, u) {
+  step(dt, u) {                                           // the autopilot acts at least 240 times a second
+    const n = Math.max(1, Math.ceil(dt * 240 - 1e-6)); let touch = 0;
+    for (let i = 0; i < n; i++) { this.sub(dt / n, u); touch = Math.max(touch, this.touch); }
+    this.touch = touch;
+  }
+  sub(dt, u) {
     const e = this.env, W = V.m * e.g, tilt = e.tilt || V.maxTilt, rnd = this.rng;
     if (this.state === 'crashed') { this.rpm *= Math.exp(-dt * 3); this.P = 0; this.T = 0; return; }
     // Manual: up/down moves a throttle lever that stays where you leave it, like a real transmitter.
     if (u.manual && this.E > 0) { this.thr = Math.max(0, Math.min(1, this.thr + u.up * 0.35 * dt)); if (u.up > 0.05) this.cut = false; this.on = this.thr > 0.02 && !this.cut; }
     else if (u.up > 0.05 && this.E > 0) { this.on = true; this.cut = false; }
     const target = this.on ? Math.min(e.rpm, rpmLimit(e.rho)) : 0;
-    this.rpm += (target - this.rpm) * Math.min(1, dt / 0.9);
+    this.rpm = lag(this.rpm, target, 0.9, dt)[0];
+    // Move half a step, take the forces there, change the speed, move the other half: exact for constant gravity.
+    const half = () => { this.x += this.vx * dt / 2; this.y += this.vy * dt / 2; this.z += this.vz * dt / 2; };
+    if (this.state === 'flying') half();
     // wind: steady part from the west plus a gust that wanders (Ornstein-Uhlenbeck, 2.5 s memory)
     const s = e.wind * 0.25, q = Math.sqrt(2 * dt / 2.5), n = () => (rnd() + rnd() + rnd() - 1.5) * 2;
     this.gx += -this.gx * dt / 2.5 + s * q * n(); this.gz += -this.gz * dt / 2.5 + s * q * n();
@@ -106,21 +119,21 @@ class Craft {
     }
     if (!spun && !flying) Tc = 0;
     Tc = Math.max(0, Math.min(Tc, this.Tmax));
-    this.T += (Tc - this.T) * Math.min(1, dt / 0.08);
-    this.T = Math.min(this.T, this.Tmax);
+    const [Tend, Tmean] = lag(this.T, Tc, 0.08, dt), T = Math.min(Tmean, this.Tmax);   // T: mean thrust over this step
+    this.T = Math.min(Tend, this.Tmax);
     // attitude: critically damped second-order response, 5 rad/s
     const w = 5;
-    this.pR += (w * w * (tp - this.pitch) - 2 * w * this.pR) * dt; this.pitch += this.pR * dt;
-    this.rR += (w * w * (tr - this.roll) - 2 * w * this.rR) * dt; this.roll += this.rR * dt;
-    this.yawR += ((flying ? -u.turn * 1.4 : 0) - this.yawR) * Math.min(1, dt / 0.25); this.yaw += this.yawR * dt;
+    const pm = ease(this.pitch, this.pR, tp, w, dt / 2)[0], rm = ease(this.roll, this.rR, tr, w, dt / 2)[0];   // half-way through the step
+    [this.pitch, this.pR] = ease(this.pitch, this.pR, tp, w, dt); [this.roll, this.rR] = ease(this.roll, this.rR, tr, w, dt);
+    const [yr, ym] = lag(this.yawR, flying ? -u.turn * 1.4 : 0, 0.25, dt); this.yawR = yr; this.yaw += ym * dt;
 
-    const a = Math.tan(this.pitch), b = Math.tan(this.roll), c = 1 / Math.sqrt(1 + a * a + b * b);
+    const a = Math.tan(pm), b = Math.tan(rm), c = 1 / Math.sqrt(1 + a * a + b * b);
     const ux = this.vx - this.wx, uz = this.vz - this.wz, us = Math.hypot(ux, this.vy, uz), uh = Math.hypot(ux, uz);
-    const body = 0.5 * e.rho * V.CdA * us, rot = uh > 0.01 ? 0.5 * this.T / Math.max(vt(this.rpm), 5) : 0; // rotor drag, estimate
-    const Fx = this.T * c * (fx * a + rx * b) - (body + rot) * ux, Fz = this.T * c * (fz * a + rz * b) - (body + rot) * uz;
+    const body = 0.5 * e.rho * V.CdA * us, rot = uh > 0.01 ? 0.5 * T / Math.max(vt(this.rpm), 5) : 0; // rotor drag, estimate
+    const Fx = T * c * (fx * a + rx * b) - (body + rot) * ux, Fz = T * c * (fz * a + rz * b) - (body + rot) * uz;
     this.dx = (body + rot) * ux / V.m; this.dz = (body + rot) * uz / V.m;
-    const Fy = this.T * c - W - body * this.vy;
-    this.P = this.rpm > 5 ? power(this.T, e.rho, this.rpm, uh, this.vy, ge) + V.avionics : 0;
+    const Fy = T * c - W - body * this.vy;
+    this.P = this.rpm > 5 ? power(T, e.rho, this.rpm, uh, this.vy, ge) + V.avionics : 0;
     this.E = Math.max(0, this.E - this.P * dt / 3600);
     this.touch = 0;
     if (!flying) {
@@ -132,7 +145,7 @@ class Craft {
     }
     this.idle = 0; this.t += dt;
     this.vx += Fx / V.m * dt; this.vy += Fy / V.m * dt; this.vz += Fz / V.m * dt;
-    this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
+    if (flying) half(); else { this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt; }
     const vh = Math.hypot(this.vx, this.vz); this.dist += vh * dt;
     const g = this.ground(this.x, this.z), h = this.y - g; this.top = Math.max(this.top, h);
     // rotor tips against rising ground
