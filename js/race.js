@@ -4,16 +4,21 @@
 globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot;
 const DS = 3, MEDAL_POINTS = { gold: 3, silver: 2, bronze: 1 };
-const DRONE_TILT = 25 * Math.PI / 180;
+const tiltOf = env => (globalThis.Sim?.envFor?.(env).tilt) || 25 * Math.PI / 180;
 const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const AI_HZ = 30;
 
 // Driving limits the AI plans with, per vehicle. r: half width it needs, base: wheelbase, lat/brk: share of tyre grip it can use,
-// tip: sideways g where it starts to lift a wheel, lock: largest steering angle, land: touchdown speed into the ground it accepts, m/s.
+// tip: sideways g where it starts to lift a wheel, lock: largest steering angle,
+// land: touchdown speed into the ground it accepts, m/s, low: rocks up to this height are only a bump,
+// push, power: largest motor push and power per kg.
 const LIMITS = {
-  quad:  { r: 0.75, base: 1.3, lat: 0.72, brk: 0.60, tip: 0.62, lock: 0.6, land: 3.2, top: 24 },
-  buggy: { r: 1.05, base: 2.6, lat: 0.74, brk: 0.60, tip: 0.80, lock: 0.55, land: 4.2, top: 38 }
+  quad:  { r: 0.72, base: 1.27, lat: 0.58, brk: 0.50, tip: 0.80, lock: 0.63, land: 1.6, top: 31, low: 0.16, push: 9.5, power: 126 },
+  buggy: { r: 0.92, base: 2.29, lat: 0.58, brk: 0.50, tip: 1.00, lock: 0.56, land: 2.2, top: 34, low: 0.22, push: 9.4, power: 100 }
 };
+
+// Steering controller: soft = metres of error that use the full grip (larger is calmer), damp = damping, turn = yaw rate feedback, look = seconds ahead.
+const HANDS = { soft: 7, damp: 2, turn: 0.8, look: 0.28, calm: 0.1 };
 
 // ---------- courses ----------
 function spline(points, closed) {               // centripetal Catmull-Rom, resampled every DS metres
@@ -57,7 +62,7 @@ function makeCourse(def, data) {
     for (let k = a; k <= b; k++) { const i = ix(base + k), d = (pts[i][0] - x) ** 2 + (pts[i][1] - z) ** 2; if (d < best) { best = d; bi = i; } }
     return bi;
   };
-  if (!drone) { c.rocks = courseRocks(c, data); racingLine(c, lim); }
+  if (!drone) { c.rocks = courseRocks(c, data, lim); racingLine(c, lim); }
   // points of the racing line, its curvature, and the height profile along it
   c.lx = new Float64Array(n); c.lz = new Float64Array(n); c.y = new Float64Array(n); c.k = new Float64Array(n); c.mu = new Float64Array(n);
   for (let i = 0; i < n; i++) { c.lx[i] = pts[i][0] + nx[i] * c.off[i]; c.lz[i] = pts[i][1] + nz[i] * c.off[i]; c.y[i] = data.ground(c.lx[i], c.lz[i]); c.mu[i] = data.surface(c.lx[i], c.lz[i]).mu; }
@@ -68,13 +73,16 @@ function makeCourse(def, data) {
   }
   for (let i = 0; i < n; i++) c.k[i] = (kr[ix(i - 1)] + 2 * kr[i] + kr[ix(i + 1)]) / 4;
   if (drone) dronePath(c, def, data);
+  c.bank = new Float64Array(n);                  // sideways slope of the ground, positive: falls to the right
+  for (let i = 0; i < n; i++) c.bank[i] = (data.ground(c.lx[i] - nx[i] * 2, c.lz[i] - nz[i] * 2) - data.ground(c.lx[i] + nx[i] * 2, c.lz[i] + nz[i] * 2)) / 4;
   c.at = (i, lat) => [pts[i][0] + nx[i] * lat, pts[i][1] + nz[i] * lat];
   return c;
 }
 
-function courseRocks(c, data) {                 // rocks beside the course, stored by station with their sideways position
+function courseRocks(c, data, lim) {                 // rocks beside the course, stored by station with their sideways position
   const out = Array.from({ length: c.n }, () => []), seen = new Set(), reach = c.hw + 5;
   for (let i = 0; i < c.n; i += 3) for (const r of data.rocks(c.pts[i][0], c.pts[i][1], reach + 6) || []) {
+    if ((r.h ?? r.r) <= lim.low) continue;
     const key = r.x.toFixed(2) + ',' + r.z.toFixed(2); if (seen.has(key)) continue; seen.add(key);
     const j = c.near(r.x, r.z, i, 8), lat = (r.x - c.pts[j][0]) * c.nx[j] + (r.z - c.pts[j][1]) * c.nz[j];
     if (Math.abs(lat) < reach) out[j].push({ x: r.x, z: r.z, r: r.r, lat });
@@ -136,7 +144,7 @@ function dronePath(c, def, data) {              // height of the flight line: a 
 function speedPlan(c, kind, env, b) {           // b: { pace, brave, brk } 0..1 style numbers
   const { n, ix, ds, k, y, mu } = c, g = env.g, v = new Float64Array(n), lim = LIMITS[kind];
   if (kind === 'drone') {
-    const a = g * Math.tan(DRONE_TILT), top = Math.min(10, droneTop(env)) * (0.62 + 0.38 * b.pace);
+    const a = g * Math.tan(tiltOf(env)), top = Math.min(10, droneTop(env)) * (0.62 + 0.38 * b.pace);
     for (let i = 0; i < n; i++) {
       const lat = Math.sqrt(0.45 * b.brk * a / Math.max(Math.abs(k[i]), 1e-4)), gr = Math.abs(y[ix(i + 1)] - y[ix(i - 1)]) / (2 * ds);
       v[i] = Math.min(top, lat, 2.2 / Math.max(gr, 1e-3));
@@ -145,7 +153,7 @@ function speedPlan(c, kind, env, b) {           // b: { pace, brave, brk } 0..1 
     return v;
   }
   for (let i = 0; i < n; i++) {
-    const usable = Math.min(mu[i] * lim.lat, lim.tip * 0.8) * b.brk;
+    const usable = Math.max(0.12 * mu[i], Math.min(mu[i] * lim.lat, lim.tip * 0.8) * b.brk + 0.9 * c.bank[i] * Math.sign(k[i]));
     let s = Math.min(lim.top * b.pace, Math.sqrt(usable * g / Math.max(Math.abs(k[i]), 1e-4)));
     for (let q = 0; q < 14 && s > 2.5; q++) { if (landing(c, i, s, g) <= lim.land * b.brave) break; s *= 0.92; }
     v[i] = s;
@@ -173,7 +181,7 @@ function landing(c, i, v, g) {                  // fly off the line at station i
   return 99;
 }
 function droneTop(env) {                        // level speed where air drag equals the push from full tilt
-  const m = 1.8, CdA = 0.05, a = env.g * Math.tan(DRONE_TILT) * m * 0.9;
+  const m = 1.8, CdA = 0.05, a = env.g * Math.tan(tiltOf(env)) * m * 0.9;
   return Math.max(1.5, Math.sqrt(a / (0.5 * env.rho * CdA + 1e-6)));
 }
 
@@ -185,7 +193,7 @@ function makeDriver(ev, unit, skill, style, seed) {
   const plan = speedPlan(c, kind, env, p), wob = (1 - skill) * 1.3;
   const d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: null };
   let off = 0, drift = 0, aim = 0, still = 0, back = 0, backs = 0, down = 0, side = 1, lastS = 0, acc = 0, lastDelta = 0, was = v.state;
-  const inp = kind === 'drone' ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0 };
+  const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0 };
   d.input = inp;
   const pick = (i, sp, lat) => {                // choose a lane near the racing line: clear of rocks and of other vehicles
     const far = Math.max(12, sp * 1.7), m = Math.ceil(far / c.ds); let best = 1e18, bo = 0, slow = 1e9;
@@ -216,8 +224,9 @@ function makeDriver(ev, unit, skill, style, seed) {
     // upside down or broken: wait a moment, then use the same recover() the player has
     if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; if (down > 1.6) { v.recover(); d.recoveries++; down = 0; still = 0; back = 0; } return inp; }
     down = 0;
+    if (ev.state === 'countdown') return inp;
     const cy = -Math.sin(v.yaw), cz = -Math.cos(v.yaw), fwd = v.vx * cy + v.vz * cz, moving = unit.s - lastS;
-    if (stop) { inp.gas = 0; inp.brake = fwd > 0.6 ? 0.5 : 0; inp.handbrake = fwd <= 0.6; inp.steer *= 0.9; if (c.closed) steer(i, fwd, h); return inp; }
+    if (stop) { inp.gas = 0; inp.brake = fwd > 0.6 ? 0.5 : 0; inp.handbrake = fwd <= 0.6; inp.steer *= 0.9; if (c.closed) steer(i, fwd, h); inp.gas = 0; return inp; }
     inp.handbrake = false;
     // stuck: back out, turning the other way each time
     if (sp < 0.8 && back <= 0 && !v.airborne) { still += h; d.stuckTime += h; d.worstStuck = Math.max(d.worstStuck, d.stuckTime); } else { still = Math.max(0, still - h * 2); if (sp > 1.5 && Math.abs(moving) > 5) { d.stuckTime = 0; lastS = unit.s; if (moving > 12) backs = 0; } }
@@ -231,39 +240,55 @@ function makeDriver(ev, unit, skill, style, seed) {
     // missed gate: go back to the line before it
     const miss = unit.missed;
     const want = pick(i, sp, unit.lat); off += clamp(want - off, -3.2 * h, 3.2 * h);
-    const curve = steer(i, fwd, h, miss);
-    // speed: the plan a moment ahead, less when far off the line or pointing the wrong way
+    const share = steer(i, fwd, h, miss);         // share of the grip the steering is using
+    // speed: the plan a moment ahead, less when far off the line
     const t = c.ix(i + Math.round(Math.max(0, fwd) * (0.12 + 0.22 * (1 - skill)) / c.ds)); let vt = Math.min(plan[i], plan[t], d.cap ?? 1e9);
-    const lost = Math.abs(unit.lat - c.off[i]) - 3; if (lost > 0) vt = Math.min(vt, Math.max(5, plan[i] - lost * 1.2));
-    vt = Math.min(vt, Math.max(2.5, Math.sqrt(0.55 * p.brk * Math.min(c.mu[i], lim.tip) * env.g / Math.max(Math.abs(curve), 1e-3)) * 1.25));
-    if (miss) vt = Math.min(vt, 6);
-    const e = vt - fwd;
-    if (v.airborne) { inp.gas = 0.25; inp.brake = 0; }
-    else if (e < -0.4 - 0.4 * (1 - skill)) { inp.gas = 0; inp.brake = fwd > 1 ? clamp((-e - 0.3) * 0.35, 0, 1) : 0; }
-    else { inp.brake = 0; let gas = clamp(0.25 + e * 0.6, 0, 1); if (v.slip > 0.35) gas *= clamp(1.35 - v.slip, 0.3, 1); inp.gas += clamp(gas - inp.gas, -8 * h, 5 * h); }
-    // lean: level the vehicle with the ground ahead while in the air, forward on climbs
+    const lost = Math.abs(unit.lat - c.off[i] - off) - 1.5; if (lost > 0) vt = Math.min(vt, Math.max(d.turned > 0.5 ? 4.5 : 8, plan[i] * (1 - 0.09 * lost)));
+    if (miss) vt = Math.min(vt, d.turned > 0.5 ? 4.5 : unit.behind ? 6 : 8);
+    const e = vt - fwd, grip = c.mu[i] * env.g * Math.sqrt(Math.max(0.12, 1 - share * share)), slope = (c.y[c.ix(i + 1)] - c.y[c.ix(i - 1)]) / (2 * c.ds) * env.g;
+    if (v.airborne) { inp.gas = 0.1; inp.brake = 0; }
+    else {
+      const want = e * (1.1 + 0.8 * skill) + slope + env.g * 0.05;
+      if (want >= 0) { inp.brake = 0; let gas = clamp(Math.min(want, share > 0.4 ? grip * (0.7 + 0.3 * skill) : 99) / Math.min(lim.push, lim.power / Math.max(fwd, 1)), 0, 1); if (fwd < 3 && e > 1) gas = Math.max(gas, 0.4); inp.gas += clamp(gas - inp.gas, -8 * h, 5 * h); }
+      else { inp.gas = 0; inp.brake = fwd > 0.8 && e < -0.3 ? clamp(Math.min(-want, grip * 0.9) / 12.3, 0, 1) : 0; }
+    }
+    if (d.slide > 0) { inp.gas *= 1 - 0.8 * d.slide; if (lost > 3 && fwd > 5) inp.brake = 1; else inp.brake *= 1 - 0.8 * d.slide; }
+    // lean forward on climbs, back on descents; in flight the gyro unit levels the vehicle
     const gA = c.y[c.ix(i + 3)] - c.y[i], slopeA = Math.atan2(gA, 3 * c.ds);
-    inp.lean = clamp(v.airborne ? (v.pitchUp ?? 0) - slopeA : slopeA * 1.5, -1, 1);
+    inp.lean = v.airborne ? 0 : clamp(slopeA * 1.5, -1, 1);
     return inp;
   };
-  function steer(i, fwd, h, miss) {
-    const s = Math.max(fwd, 0), L = clamp(3.5 + (0.42 + 0.2 * (1 - skill)) * s, 4.5, 22); let j = c.ix(i + Math.max(1, Math.round(L / c.ds))), o = off;
-    if (miss) { const gi = ev.gates[unit.next].i, b = c.ix(gi - 6); const db = hyp(c.lx[b] - v.x, c.lz[b] - v.z); if (unit.behind) { j = gi; o = 0; } else { j = b; o = 0; if (db < 7) unit.behind = true; } }
-    const tx = c.lx[j] + c.nx[j] * o - v.x, tz = c.lz[j] + c.nz[j] * o - v.z, dist = Math.max(hyp(tx, tz), 2);
-    const al = wrap(Math.atan2(-tx, -tz) - v.yaw);                 // positive: target is to the left
-    aim = -al; let cur = 2 * Math.sin(clamp(al, -1.5, 1.5)) / dist; if (Math.abs(al) > 1.5) cur = Math.sign(al) * 0.35;
-    const rate = v.yawRate ?? wrap(v.yaw - lastDelta) / h; lastDelta = v.yaw;
-    const react = 0.10 + 0.06 * skill, del = Math.atan(cur * lim.base) + (s > 2 ? react * (cur * s - rate) : 0);
-    const cmd = clamp(-del / (v.maxSteer || lim.lock), -1, 1);
+  function steer(i, fwd, h, miss) {               // returns the share of tyre grip the turn needs, 0..1
+    const s = Math.max(fwd, 0), aMax = 0.85 * c.mu[i] * env.g; let ay, o = off;     // ay: wanted sideways acceleration, left is positive
+    const hx = c.lx[c.ix(i + 1)] - c.lx[c.ix(i - 1)], hz = c.lz[c.ix(i + 1)] - c.lz[c.ix(i - 1)], hl = hyp(hx, hz) || 1, tx = hx / hl, tz = hz / hl;   // line direction
+    const ex = v.x - c.lx[i] - c.nx[i] * o, ez = v.z - c.lz[i] - c.nz[i] * o, err = ex * -tz + ez * tx, slide = v.vx * -tz + v.vz * tx, face = -Math.sin(v.yaw) * tx - Math.cos(v.yaw) * tz;
+    aim = err; d.turned = 0;
+    if (!miss && s > 3.5 && Math.abs(err) < 7 && face > 0.6) {     // hold the line: its own bend a moment ahead, plus a damped spring toward it
+      const p = s * HANDS.look / c.ds, a = Math.floor(p), k = c.k[c.ix(i + a)] * (1 - p + a) + c.k[c.ix(i + a + 1)] * (p - a);
+      const w = clamp(Math.sqrt(aMax / HANDS.soft), 0.4, 2.2) * (0.75 + 0.25 * skill), pull = clamp(w * w * err, -0.6 * aMax, 0.6 * aMax);
+      ay = -k * s * s + pull + HANDS.damp * w * slide + 0.8 * env.g * c.bank[i];
+    } else {                                        // far off, slow or turned around: drive toward a point on the course
+      const L = clamp(3 + s * 1.1, 4.5, 20) + Math.max(0, Math.abs(err) - 6) * 0.6; let j = c.ix(i + Math.max(1, Math.round(L / c.ds)));
+      if (miss) { const gi = ev.gates[unit.next].i, b = c.ix(gi - 6); o = 0; if (unit.behind) j = gi; else { j = b; if (hyp(c.lx[b] - v.x, c.lz[b] - v.z) < 7) unit.behind = true; } }
+      const qx = c.lx[j] + c.nx[j] * o - v.x, qz = c.lz[j] + c.nz[j] * o - v.z, al = wrap(Math.atan2(-qx, -qz) - v.yaw); d.turned = Math.abs(al);
+      const cur = Math.abs(al) > 1.5 ? Math.sign(al) * 0.35 : 2 * Math.sin(al) / Math.max(hyp(qx, qz), 2); ay = cur * Math.max(s, 2.5) ** 2;
+    }
+    ay = clamp(ay, -aMax, aMax); const vv = Math.max(s, 2.5), rate = v.oy ?? wrap(v.yaw - lastDelta) / h; lastDelta = v.yaw;
+    // steering input is close to a share of the tightest turn: grip limit at speed, steering lock when slow
+    const most = Math.min(c.mu[i] * env.g, vv * vv * Math.tan(lim.lock) / lim.base), f = ay / most;
+    // sliding: stop chasing the line, let the vehicle's own counter-steer work and only calm the spin
+    const slip = s > 3 ? Math.atan2(v.vx * Math.cos(v.yaw) - v.vz * Math.sin(v.yaw), s) : 0, z = clamp((Math.abs(slip) - 0.08) / 0.12, 0, 1); d.slide = z;
+    const line = -(f + 0.35 * f * f * Math.sign(f) + (s > 2 ? HANDS.turn * (ay - rate * vv) / most : 0)), calm = clamp(HANDS.calm * rate * vv / most, -0.6, 0.6);
+    const cmd = v.airborne ? 0 : clamp(line * (1 - z) + calm * z, -1, 1);
     inp.steer += clamp(cmd - inp.steer, -(5 + 4 * skill) * h, (5 + 4 * skill) * h);
-    return cur;
+    return Math.abs(ay) / (c.mu[i] * env.g);
   }
   return d;
 }
 
 // ---------- NPC pilot ----------
 function makePilot(ev, unit, skill, style, seed) {
-  const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), aMax = env.g * Math.tan(DRONE_TILT), vTop = 10;
+  const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), aMax = env.g * Math.tan(tiltOf(env)), vTop = 10;
   const plan = c && speedPlan(c, 'drone', env, { pace: skill, brave: 1, brk: 0.55 + 0.45 * skill });
   const ang = rng() * 6.283, miss = (1 - skill) * 2.6;             // a weak pilot aims a little off the middle
   const d = { skill, plan, recoveries: 0, crashes: 0, stuckTime: 0, worstStuck: 0, input: { fwd: 0, right: 0, up: 0, turn: 0, manual: false } }, inp = d.input;
@@ -311,7 +336,7 @@ function makePilot(ev, unit, skill, style, seed) {
 G.makeEvent = (def, opts = {}) => {
   const data = opts.data, seed = opts.seed ?? 1, W = (G.WORLDS || {})[def.world] || {}, env = opts.env || { g: W.g, rho: W.rho, a: W.a, wind: W.wind };
   const free = def.kind === 'free', pads = def.kind === 'land' || def.kind === 'deliver', isRace = def.kind === 'race' || def.kind === 'dronerace', drone = def.vehicle === 'drone';
-  const ev = { def, data, env, state: 'countdown', clock: 0, countdown: 3, next: 0, lap: 1, laps: def.laps || 1, place: 1, wrongWay: false, message: '', result: null, gates: [], line: [], jump: { best: 0, now: 0, count: 0 }, course: null, units: [] };
+  const ev = { def, data, env, state: 'countdown', clock: 0, total: 0, countdown: 3, next: 0, lap: 1, laps: def.laps || 1, place: 1, wrongWay: false, message: '', result: null, gates: [], line: [], jump: { best: 0, now: 0, count: 0 }, course: null, units: [] };
   const c = ev.course = free || pads ? null : makeCourse(def, data), laps = ev.laps;
 
   // gates
@@ -351,7 +376,7 @@ G.makeEvent = (def, opts = {}) => {
   const say = (t, s = 2.5) => { note = t; noteT = s; };
 
   function restart() {
-    Object.assign(ev, { state: free ? 'running' : 'countdown', clock: 0, countdown: free ? 0 : 3, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: 1, wrongWay: false, message: '', result: null, jump: { best: 0, now: 0, count: 0 } });
+    Object.assign(ev, { state: free ? 'running' : 'countdown', clock: 0, total: 0, countdown: free ? 0 : 3, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: 1, wrongWay: false, message: '', result: null, jump: { best: 0, now: 0, count: 0 } });
     note = ''; noteT = wrongT = offT = finishers = told = 0; jumpFrom = landed = jumpOk = null; wasAir = false; auto = {};
     ev.units.forEach((u, q) => {
       const [x, z, yaw] = gridSpot(q); u.vehicle.reset(x, z, yaw);
@@ -386,7 +411,7 @@ G.makeEvent = (def, opts = {}) => {
     if (u.passed >= need) { finish(u); return; }
     u.lap = lap; u.next = c && c.closed ? (u.passed + 1) % G0 : u.passed + 1;
   }
-  function finish(u) { u.finished = true; u.time = ev.clock; u.lap = laps; u.passed = need; u.place = ++finishers; if (u.player) done(); }
+  function finish(u) { u.finished = true; u.time = ev.total; u.lap = laps; u.passed = need; u.place = ++finishers; if (u.player) done(); }
 
   function progressOf(u) { if (!c) return u.passed; return clamp(u.s - gateS(0), u.s0 - gateS(0), gateS(Math.min(u.passed + 1, need)) - gateS(0)); }
   function rank() {
@@ -444,7 +469,7 @@ G.makeEvent = (def, opts = {}) => {
   ev.step = (dt, input) => {
     const hold = ev.state === 'countdown', over = ev.state === 'done';
     if (hold) { ev.countdown -= dt; if (ev.countdown <= 0) { ev.countdown = 0; ev.state = 'running'; say(def.kind === 'jump' ? 'Go. Build up speed and stay straight.' : pads ? 'Go. Climb first, then fly to the ring.' : 'Go.', pads || def.kind === 'jump' ? 4 : 1.5); } }
-    else if (!over) ev.clock += dt;
+    else { ev.total += dt; if (!over) ev.clock = ev.total; }                // total keeps running for rivals still driving
     if (input && input.recover && !hold && !over) ev.recover();
     for (const u of ev.units) {
       u.px = u.vehicle.x; u.py = u.vehicle.y; u.pz = u.vehicle.z; let w;
@@ -514,5 +539,5 @@ G.medalText = (def, m) => { const t = def.medals && G.formatValue(def, def.medal
     reset() { D = { v: 1, best: {} }; C.save(); }
   };
 }
-G.raceTools = { spline, makeCourse, speedPlan, landing, LIMITS, droneTop };   // for the offline course search and tests
+G.raceTools = { spline, makeCourse, speedPlan, landing, LIMITS, HANDS, droneTop };   // for the offline course search and tests
 }
