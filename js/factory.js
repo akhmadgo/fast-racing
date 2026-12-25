@@ -57,7 +57,7 @@ G.ROBOT_FACTS = [{ text: 'Digging in low gravity is hard because the robot is li
 
 // ---------- duties: an ordered list, the first one that applies decides ----------
 const near = c => c.person && !c.person.gone && abs(c.person.x - c.x) < 2;
-const D = G.DUTIES = {
+const D = G.DUTY_RULES = {
   people: { name: 'Keep clear of people', text: 'I stand still while a person is within 2 metres.', when: near, act: c => { c.say('A person is within 2 metres. I wait.'); } },
   home: { name: 'Keep charge to get home', text: 'I go to the charger before my battery is too low to reach it.', when: c => c.charging || c.wh < c.reserve, act: c => { c.charging = true; if (c.holding) { c.holding = false; c.dropped = c.t; c.say('Battery at my limit. I let go and drive to the charger.'); } else c.say('Battery low. I drive to the charger.'); if (c.go(0)) { c.wh += c.full * c.dt / 40; if (c.wh > .9 * c.full) c.charging = false; } } },
   orders: { name: 'Do what a person asks', text: 'I do what a person has asked me to do.', when: c => c.order && !c.order.done, act: c => c.order.act(c) },
@@ -113,7 +113,7 @@ const SPOTS = [['design', 26, 6.6, 1.6, 'Design bench', 'Design a robot'], ['hel
   line(-HW - .3, -HL - .3, HW + .3, -HL - .3, W, H); line(-HW - .3, HL + .3, HW + .3, HL + .3, W, H, [[DX, HL + .3, 1.35 + W]]); line(-HW - .3, -HL, -HW - .3, HL, W, H); line(HW + .3, -HL, HW + .3, HL, W, H);
   for (const e of [1, -1]) line(DX + e * 1.75, HL + .5, DX + e * 1.75, 21.6, W, 3);
   // visitor rails, open at the lobby and at the design bench
-  line(-22.6, RW + .1, 19.6, RW + .1, .16, 1.1); line(-30.5, -RW - .1, HW, -RW - .1, .16, 1.1); line(-22.6, RW + .1, -22.6, 14.6, .16, 1.1); line(19.6, RW + .1, 19.6, 14.6, .16, 1.1);
+  line(-22.6, RW + .1, 19.6, RW + .1, .16, 1.1, [[16, RW + .1, 1.2]]); line(-30.5, -RW - .1, HW, -RW - .1, .16, 1.1); line(-22.6, RW + .1, -22.6, 14.6, .16, 1.1); line(19.6, RW + .1, 19.6, 14.6, .16, 1.1);
   for (const [x, z, r, h] of [[-27, -9, 2.2, 3], [-20.4, -9.5, 1.2, 2.4], [-16, -11, 1, 2.5], [-11, -10.6, 1.1, 2], [-7, -10.6, 1.1, 2], [0, -11, 1.4, 2], [2, -11, 1.2, 2], [9, -9, 2.2, 3], [26, 9.2, 1.0, 1], [24.6, 9.2, 1.0, 1], [27.4, 9.2, 1.0, 1]]) s.push([x, z, r, h]); for (let i = 0; i < 4; i++) s.push([-31.1, 4 + i * 3, .8, 2]);
   F.layout = { hw: HW, hl: HL, H, solids: s, rooms: [{ id: 'hall', x: 0, z: 0, hw: HW, hl: HL, H }, { id: 'lock', x: DX, z: 18.4, hw: 1.45, hl: 3.2, H: 2.6, lock: true }], doors: [{ id: 'lock.outer', kind: 'outer', x: DX, z: 21.6, yaw: 0 }, { id: 'lock.inner', kind: 'inner', x: DX, z: 15.3, yaw: 0 }], spots: SPOTS.map(([id, x, z, r, label, action]) => ({ id, x, z, r, label, action })) }; }
 // read the site position once places has set it
@@ -121,7 +121,7 @@ G.placeFactory = (at = (G.SITES?.moon || []).find(q => q.id === F.siteId)) => { 
   const W = (x, z) => { const q = F.toWorld(x, z); return { x: q[0], z: q[1] }; };
   F.stations = localStations.map(s => ({ ...s, ...W(s.lx, s.lz) })); F.spots = SPOTS.map(([id, x, z, r, label, action]) => ({ id: F.siteId + '.' + id, siteId: F.siteId, ...W(x, z), r, label, action }));
   F.route = STOPS.map(([id, x, z, text]) => ({ id, ...W(x, 0), look: F.toWorld(x, z), lx: x, lz: 0, r: 2.1, text, watch: id })); F.path = [[DX, 25], [DX, 21.6], [DX, 15.3], [DX, 8], [-24.6, 3.4], [-24, 0], ...STOPS.map(s => [s[1], 0]), [22, 0], [22, 5], [26, 6]].map(q => F.toWorld(...q)); F.pathWidth = RW * 2;
-  F.crate = { ...W(16, 8.4), r: 2.6 }; return F; };
+  F.crate = { ...W(16, 8.4), r: 2.6 }; F.gate = { ...W(16, RW + .1), w: 2, look: F.toWorld(16, 8.4) }; return F; };
 G.placeFactory();
 // circles and inside test in world metres, for anyone who does not go through G.sitesData
 G.factorySolids = (x, z, r) => { const [a, b] = F.toLocal(x, z), o = []; if (abs(a) > HW + 8 + r || abs(b) > HL + 10 + r) return o; for (const s of F.layout.solids) if (hypot(s[0] - a, s[1] - b) < r + s[2]) { const w = F.toWorld(s[0], s[1]); o.push({ x: w[0], z: w[1], r: s[2], h: s[3] }); } return o; };
