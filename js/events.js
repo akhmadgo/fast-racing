@@ -66,4 +66,11 @@ G.EVENTS = [
   { id: 'titan-free', world: 'titan', kind: 'free', vehicle: 'quad', vehicles: ['quad', 'buggy', 'drone'], name: 'Free roam', brief: 'Drive wherever you like, with no clock and no rivals.', needs: 0, laps: 0, rivals: [], unit: null, medals: null, start: [520,690], yaw: 0,
     points: [] }
 ];
+// The asphalt circuit (js/circuit.js). Its points are the painted centre line. The single-seater races appear once that car exists (G.SPEC.formula).
+// flying: metres before the line where the car starts; the clock starts at the line. gates: timing lines, no posts are drawn on this world.
+if (G.Circuit) { const base = { world: 'circuit', closed: true, points: G.Circuit.points, width: 13, gates: 20, needs: 0 }; G.EVENTS.push(
+  ...(G.SPEC?.formula ? [
+    { ...base, id: 'circuit-gp', kind: 'race', vehicle: 'formula', name: 'Fallowmere Grand Prix', brief: 'Race five laps in the single-seater against five rivals.', laps: 5, rivals: [['mira',0.9],['kesi',0.72],['nadia',0.55],['rafa',0.38],['ilya',0.2]], unit: 'place', medals: {gold: 1, silver: 2, bronze: 3}, limit: 1200, grid: 3 },
+    { ...base, id: 'circuit-trial', kind: 'trial', vehicle: 'formula', name: 'One fast lap', brief: 'Drive one lap in the single-seater as fast as you can, from a rolling start.', laps: 1, rivals: [], unit: 's', medals: {gold: 95, silver: 106, bronze: 140}, limit: 420, flying: 380 }] : []),
+  { ...base, id: 'circuit-buggy', kind: 'race', vehicle: 'buggy', name: 'Fallowmere buggy race', brief: 'Race one lap of the asphalt circuit in the buggy against four rivals.', laps: 1, rivals: [['kesi',0.7],['rafa',0.5],['tova',0.25],['otto',0.05]], unit: 'place', medals: {gold: 1, silver: 2, bronze: 3}, limit: 900, grid: 2 }); }
 }

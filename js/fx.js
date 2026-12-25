@@ -3,7 +3,7 @@
 // Without air there are only grains: they are not slowed, do not spread into clouds, and leave clean arcs.
 {
 globalThis.G ??= {};
-const TINT = { mars: 0xdba676, moon: 0xa3a19b, earth: 0xe3d3b0, titan: 0xb0622c }, { min, max, hypot, abs, exp, random, PI, sin, cos, sqrt } = Math;
+const TINT = { mars: 0xdba676, moon: 0xa3a19b, earth: 0xe3d3b0, titan: 0xb0622c, circuit: 0xb9aa88 }, { min, max, hypot, abs, exp, random, PI, sin, cos, sqrt } = Math;
 G.makeFx = (scene, world) => {
   const T = G.THREE, env = world.cfg || world.env || world, g = env.g || 3.71, rho = env.rho || 0, wind = (env.wind || 0) * .5, air = rho > 1e-4, thick = min(1, rho / 1), id = world.id || env.id, rn = () => random() * 2 - 1;
   const N = air ? 2600 : 5000, pos = new Float32Array(N * 3), dat = new Float32Array(N * 4), vel = new Float32Array(N * 3), age = new Float32Array(N), life = new Float32Array(N).fill(-1), size = new Float32Array(N), grow = new Float32Array(N), alpha = new Float32Array(N), grain = new Uint8Array(N); let at = 0, live = 0;
@@ -30,7 +30,7 @@ G.makeFx = (scene, world) => {
 
   const mem = new WeakMap(); let far = null;
   function wheelDust(v, w, m, dt, q) {
-    if (!w.contact || v.speed < .3 && w.vs < .5) return; const s2 = w.soft ?? .5, R = w.r, tread = w.omega * R, F = v.M, fx = -F[6], fy = -F[7], fz = -F[8], hv = hypot(v.vx, v.vz);
+    if (!w.contact || v.speed < .3 && w.vs < .5 || w.soft === 0) return; const s2 = w.soft ?? .5, R = w.r, tread = w.omega * R, F = v.M, fx = -F[6], fy = -F[7], fz = -F[8], hv = hypot(v.vx, v.vz);
     const spray = min(22, w.vs) * (.35 + s2) + hv * .42 * (.25 + s2), rate = spray * min(1.6, .4 + w.load / max(1, v.mass * g / 4) * .6) * q; m.acc = (m.acc || 0) + rate * dt * (air ? 11 : 62); let n = min(air ? 14 : 24, m.acc | 0); m.acc -= n; const H = w.w * .5;
     while (n-- > 0) { const u = rn() * H, x = w.gx + F[0] * u + v.vx * dt * random(), z = w.gz + F[2] * u + v.vz * dt * random(), y = world.ground(x, z) + .04, back = -(tread - v.vf) * (.35 + .5 * random()), base = .45 + .3 * random();   // grains leave with part of the tread's speed
       const lift = (.35 + 1.1 * random()) * (.5 + .16 * min(14, abs(tread) + w.vs)), sd = rn() * (.3 + .07 * hv);

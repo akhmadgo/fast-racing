@@ -353,7 +353,7 @@ G.makeEvent = (def, opts = {}) => {
 
   // gates
   if (c) {
-    const mk = (s, kind) => { const i = c.ix(Math.round(s / c.ds)); return { i, s: i * c.ds, x: c.pts[i][0], z: c.pts[i][1], y: drone ? c.y[i] : data.ground(c.pts[i][0], c.pts[i][1]), yaw: c.yawC[i], width: c.hw * 2, kind }; };
+    const mk = (s, kind) => { const i = c.ix(Math.round(s / c.ds)); return { i, s: i * c.ds, x: c.pts[i][0], z: c.pts[i][1], y: drone ? c.y[i] : data.ground(c.pts[i][0], c.pts[i][1]), yaw: c.yawC[i], width: (data.track ? data.track.reach(c.pts[i][0], c.pts[i][1]) : c.hw) * 2, kind }; };
     const s0 = c.closed ? 0 : def.startS || 24, end = c.closed ? c.L : c.L - (def.runout || 40);
     if (def.kind === 'jump') ev.gates = [mk(s0, 'start'), mk(def.rampS, 'ramp'), mk(end, 'finish')];
     else {
@@ -379,7 +379,7 @@ G.makeEvent = (def, opts = {}) => {
 
   function gridSpot(q) {
     if (!c) { const p = def.points ? def.points[0] : def.start || [0, 0], e = def.points && def.points[1]; return [p[0], p[1], e ? Math.atan2(-(e[0] - p[0]), -(e[1] - p[1])) : def.yaw || 0]; }
-    const row = drone ? 5 : def.vehicle === 'buggy' ? 7.5 : 5.5, solo = ev.units.length === 1, back = solo ? 6 : 4 + q * row * 0.62;
+    const tg = data.track?.grid?.[q]; if (tg && ev.units.length > 1) return [tg.x, tg.z, tg.yaw]; const row = drone ? 5 : def.vehicle === 'buggy' ? 7.5 : 5.5, solo = ev.units.length === 1, back = solo ? def.flying || 6 : 4 + q * row * 0.62;
     const i = c.ix(ev.gates[0].i - Math.round(back / c.ds)), base = solo ? 0 : (q % 2 ? 1 : -1) * (drone ? 2.8 : 2.4);
     let best = [1e9, 0]; for (let e = 0; e < 20; e++) { const o = base + (e % 2 ? 1 : -1) * Math.ceil(e / 2) * 0.4, [x, z] = c.at(i, o); let k = Math.abs(o - base); const w = drone ? 1.2 : LIMITS[def.vehicle].r + 0.5, f = [c.nz[i], -c.nx[i]];
       for (const r of data.rocks(x + f[0] * 7, z + f[1] * 7, 12) || []) { const dx = r.x - x, dz = r.z - z, a = dx * f[0] + dz * f[1], b = Math.abs(dx * c.nx[i] + dz * c.nz[i]); if ((r.h ?? 1) > 0.1 && a > -3 && a < 18 && b < r.r + w) k += 20 - Math.max(0, a); }   // free lane ahead
@@ -486,7 +486,7 @@ G.makeEvent = (def, opts = {}) => {
   ev.step = (dt, input) => {
     const hold = ev.state === 'countdown', over = ev.state === 'done';
     if (hold) { ev.countdown -= dt; if (ev.countdown <= 0) { ev.countdown = 0; ev.state = 'running'; say(def.kind === 'jump' ? 'Go. Build up speed and stay straight.' : pads ? 'Go. Climb first, then fly to the ring.' : 'Go.', pads || def.kind === 'jump' ? 4 : 1.5); } }
-    else { ev.total += dt; if (!over) ev.clock = ev.total; }                // total keeps running for rivals still driving
+    else if (!def.flying || me.passed || me.s >= 0 || over) { ev.total += dt; if (!over) ev.clock = ev.total; }                // total keeps running for rivals still driving
     if (input && input.recover && !hold && !over) ev.recover();
     for (const u of ev.units) {
       u.px = u.vehicle.x; u.py = u.vehicle.y; u.pz = u.vehicle.z; let w;
@@ -516,7 +516,7 @@ G.makeEvent = (def, opts = {}) => {
   function guide(dt) {
     const v = me.vehicle, sp = hyp(v.vx, v.vz);
     wrongT = !me.missed && sp > 2.5 && me.along < -0.5 * sp ? wrongT + dt : Math.max(0, wrongT - 3 * dt); ev.wrongWay = wrongT > 1.2;
-    if (Math.abs(me.lat) > c.hw + 12 && !me.missed) { offT += dt; if (offT > 3 && noteT <= 0) say('You are off the course. Follow the arrow to the next gate.', 3); } else offT = 0;
+    if (Math.abs(me.lat) > c.hw + 12 && !me.missed) { offT += dt; if (offT > 3 && noteT <= 0) say(data.track ? 'You left the road. Follow the arrow back.' : 'You are off the course. Follow the arrow to the next gate.', 3); } else offT = 0;
   }
   function edge(v) { const E = 1480; for (const [p, q] of [['x', 'vx'], ['z', 'vz']]) if (Math.abs(v[p]) > E) { v[p] = Math.sign(v[p]) * E; if (v[q] * v[p] > 0) v[q] = 0; say('This is the edge of the map. Turn back.', 2); } }
   function getAuto(skill = 0.97) { return auto[skill] ||= (drone ? makePilot : makeDriver)(ev, me, skill, { brave: 0, push: 0 }, seed * 977 + 5); }

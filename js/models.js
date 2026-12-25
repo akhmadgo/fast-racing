@@ -158,13 +158,13 @@ const IN = { quad: { piv: [.13, .33, .47], arm: .33, hubIn: .1, shockTop: [.13, 
   buggy: { piv: [.24, .4, .58], arm: .42, hubIn: .12, shockTop: [.36, .97], shockR: .045, trail: [.5, .42, .2], bars: [0, .95, -.2], tilt: -.42 } };
 
 G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust } = {}) => {
-  load(); const L = lib[kind], K = IN[kind], mat = material(color), root = new T.Group(), part = {}, all = [], P = G.SPEC && G.SPEC[kind]; mat.userData.u.uDust.value.set(dust ?? { moon: 0x77756f, earth: 0xc4b48e, titan: 0x8a4a20 }[world] ?? 0xa8764a);
+  load(); const L = lib[kind], K = IN[kind], mat = material(color), root = new T.Group(), part = {}, all = [], P = G.SPEC && G.SPEC[kind]; mat.userData.u.uDust.value.set(dust ?? { moon: 0x77756f, earth: 0xc4b48e, titan: 0x8a4a20, circuit: 0x6f6a5c }[world] ?? 0xa8764a);
   const mesh = (g, par = root, name) => { const o = new T.Mesh(g, mat); o.castShadow = o.receiveShadow = true; par.add(o); all.push(o); if (name) part[name] = o; return o; };
   const up = V3(0, 1, 0), a = V3(), b = V3(), c = V3(), q = new T.Quaternion(), debris = []; let broken = false, shown = null;
 
   // ---------- rider with arms and legs that follow the handlebar ----------
   let pilot = null;
-  if (rider && kind !== 'drone') { const B = lib[world === 'earth' ? 'earth' : 'space'], g = new T.Group(); root.add(g); pilot = { g, hip: kind === 'quad' ? V3(0, .895, .24) : V3(0, .54, .26), rest: kind === 'quad' ? .46 : -.2, neck: kind === 'quad' ? .32 : -.12, limbs: [] }; pilot.torso = mesh(B.torso, g); pilot.head = mesh(B.head, pilot.torso); pilot.head.position.set(0, .505, 0);
+  if (rider && kind !== 'drone') { const B = lib[world === 'earth' || world === 'circuit' ? 'earth' : 'space'], g = new T.Group(); root.add(g); pilot = { g, hip: kind === 'quad' ? V3(0, .895, .24) : V3(0, .54, .26), rest: kind === 'quad' ? .46 : -.2, neck: kind === 'quad' ? .32 : -.12, limbs: [] }; pilot.torso = mesh(B.torso, g); pilot.head = mesh(B.head, pilot.torso); pilot.head.position.set(0, .505, 0);
     for (const k of [1, -1]) pilot.limbs.push({ k, ua: mesh(B.uarm, g), fa: mesh(B.farm, g), th: mesh(B.thigh, g), sh: mesh(B.shin, g), ft: mesh(B.foot, g) }); }
   const mt = new T.Matrix4(), zx = V3(), xx = V3(), aim = (o, A, B, front) => { const y = B.clone().sub(A).normalize(); zx.copy(front).negate().addScaledVector(y, y.dot(front)).normalize(); xx.crossVectors(y, zx); mt.makeBasis(xx, y, zx); o.position.copy(A); o.quaternion.setFromRotationMatrix(mt); };
   const reach = (o1, o2, A, C, l1, l2, pole) => {            // two-bone reach from A to C, joint pushed toward pole
