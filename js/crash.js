@@ -16,12 +16,12 @@ const { abs, min, max, hypot, sqrt, sign, exp, ceil } = Math, clamp = (v, a, b) 
 // All are ESTIMATES. The single-seater's are set near the crash tests its structures have to pass: nose 15 m/s, rear 11 m/s, side
 // 10 m/s with 780 kg (https://formula1-dictionary.net/crash_test.html, a secondary source).
 G.CRASH = {
-  formula: { scratch: 0.6, fwing: [1.2, 4.5], rwing: [2, 6], susp: [2, 7.5], front: 15, rear: 11, side: 10, top: 7 },
+  formula: { scratch: 0.6, fwing: [1.2, 4.5], rwing: [2, 6], susp: [2.5, 9], front: 15, rear: 11, side: 10, top: 7 },
   quad: { scratch: 0.8, fwing: [2.5, 7.5], rwing: [2.5, 7.5], susp: [3, 11], front: 8, rear: 8, side: 8, top: 6 },
   buggy: { scratch: 0.8, fwing: [3, 9], rwing: [3, 9], susp: [3.5, 13], front: 10, rear: 10, side: 10, top: 8 },
   // Bounce: hits get deader as they get faster, down to about 0.1 (crash tests: US patent 6381561 uses 0.1 above 15 mph). The low-speed end is an estimate.
   bounce: v => v < 0.8 ? 0 : 0.08 + 0.2 * exp(-v / 4),
-  mu: { body: 0.3, tyreBody: 0.4, tyres: 1.2, still: 1.6 },   // friction, estimates; still: so much more while nothing slides
+  mu: { body: 0.35, tyreBody: 0.6, tyres: 1.2, still: 1.6 },   // friction, estimates; still: so much more while nothing slides
   tyre: { k: 280, damp: 0.18, crush: 0.45 },              // spring rate per kg of the lighter vehicle, share of critical damping, share of the radius that gives way (tyre and suspension together); estimates
   // walls: bounce, friction, how much of the hit counts as damage. Tyre walls crush: up to `deep` metres with a force of f0 + f1 * depth (N, N/m), and do not throw the car back.
   fence: 6,                                               // walls also hold what flies over them, up to this height above the top (m): the catch fence of a circuit. Estimate
@@ -66,15 +66,18 @@ function echo(P, v) { const g = P.ghost; if (!g) return; const L = hypot(g.x, g.
 
 // ---------- overlap of two shapes: separating axes ----------
 let NX = 0, NY = 0, NZ = 0, PEN = 0, FACE = 0, NEAR = 0, dx = 0, dy = 0, dz = 0;      // result: push direction toward a, depth, and which axis gave it. NEAR: gap that still counts, so that things at rest keep all their contact points
+// Which way do they push each other? The way along which they came to overlap last: overlap / closing speed, V being their motion in this
+// step. Without closing speed that is the way of the least overlap.
+let VX = 0, VY = 0, VZ = 0, BEST = 0;
 const reach = (P, s, x, y, z) => { if (s.t === BOX) { const M = P.M, h = s.h; return h[0] * abs(x * M[0] + y * M[1] + z * M[2]) + h[1] * abs(x * M[3] + y * M[4] + z * M[5]) + h[2] * abs(x * M[6] + y * M[7] + z * M[8]); }
   if (s.t === BALL) return s.r; const A = s.ax, c = x * A[0] + y * A[1] + z * A[2]; return s.w / 2 * abs(c) + s.r * sqrt(max(0, 1 - c * c)); };
 function axis(A, a, B, b, x, y, z, id, bias) { const l = hypot(x, y, z); if (l < 1e-5) return true; x /= l; y /= l; z /= l; const d = x * dx + y * dy + z * dz, o = reach(A, a, x, y, z) + reach(B, b, x, y, z) - abs(d); if (o <= -NEAR) return false;
-  if (o < PEN - bias) { const s = d < 0 ? -1 : 1; PEN = o; NX = x * s; NY = y * s; NZ = z * s; FACE = id; } return true; }
+  const s = d < 0 ? -1 : 1, c = -(VX * x + VY * y + VZ * z) * s, q = (o + bias) / (.01 + (c > 0 ? c : 0)); if (q < BEST) { BEST = q; PEN = o; NX = x * s; NY = y * s; NZ = z * s; FACE = id; } return true; }
 const Q = [0, 0, 0];
 function nearest(B, b, x, y, z) { const M = B.M, h = b.h, u = clamp(x * M[0] + y * M[1] + z * M[2], -h[0], h[0]), v = clamp(x * M[3] + y * M[4] + z * M[5], -h[1], h[1]), w = clamp(x * M[6] + y * M[7] + z * M[8], -h[2], h[2]);   // point of a box closest to an offset from its middle
   Q[0] = M[0] * u + M[3] * v + M[6] * w; Q[1] = M[1] * u + M[4] * v + M[7] * w; Q[2] = M[2] * u + M[5] * v + M[8] * w; }
 function overlap(A, a, B, b, ox, oy, oz) {                  // o: offset of A's centre from B's
-  dx = ox + a.x - b.x; dy = oy + a.y - b.y; dz = oz + a.z - b.z; const r = a.b + b.b + NEAR; if (dx * dx + dy * dy + dz * dz > r * r) return false; PEN = 1e9;
+  dx = ox + a.x - b.x; dy = oy + a.y - b.y; dz = oz + a.z - b.z; const r = a.b + b.b + NEAR; if (dx * dx + dy * dy + dz * dz > r * r) return false; PEN = BEST = 1e9;
   if (a.t === BOX && b.t === BOX) { const M = A.M, N = B.M, flat = a.part || b.part;                     // thin wings: no push up or down
     for (let i = 0; i < 9; i += 3) if (!(flat && i === 3) && !axis(A, a, B, b, M[i], M[i + 1], M[i + 2], i / 3, 0)) return false; for (let i = 0; i < 9; i += 3) if (!(flat && i === 3) && !axis(A, a, B, b, N[i], N[i + 1], N[i + 2], 3 + i / 3, .002)) return false;
     if (flat) { const F = FACE, p = PEN, x = NX, y = NY, z = NZ; if (!axis(A, a, B, b, 0, 1, 0, 0, 0)) return false; FACE = F; PEN = p; NX = x; NY = y; NZ = z; return true; }
@@ -83,7 +86,7 @@ function overlap(A, a, B, b, ox, oy, oz) {                  // o: offset of A's 
   if (a.t !== BOX && b.t !== BOX) { if (!axis(A, a, B, b, dx, dy, dz, 0, 0)) return false;
     for (const s of [a, b]) if (s.t === WHEEL) { const X = s.ax, k = dx * X[0] + dy * X[1] + dz * X[2]; if (!axis(A, a, B, b, X[0], X[1], X[2], 0, 0) || !axis(A, a, B, b, dx - k * X[0], dy - k * X[1], dz - k * X[2], 0, 0)) return false; } return true; }
   const box = a.t === BOX, C = box ? A : B, c = box ? a : b, s = box ? b : a, q = box ? -1 : 1, M = C.M, x = dx * q, y = dy * q, z = dz * q; nearest(C, c, x, y, z); const ex = x - Q[0], ey = y - Q[1], ez = z - Q[2];
-  for (let i = 0; i < 9; i += 3) if (!axis(A, a, B, b, M[i], M[i + 1], M[i + 2], 0, c.part && i === 3 ? 1e9 : 0)) return false;
+  for (let i = 0; i < 9; i += 3) if (!axis(A, a, B, b, M[i], M[i + 1], M[i + 2], 0, c.part && i === 3 ? 1e12 : 0)) return false;
   if (ex * ex + ey * ey + ez * ez > 1e-6 && !axis(A, a, B, b, ex, ey, ez, 0, 0)) return false;
   if (s.t === WHEEL) { const X = s.ax, k = ex * X[0] + ey * X[1] + ez * X[2]; if (!axis(A, a, B, b, X[0], X[1], X[2], 0, 0) || !axis(A, a, B, b, ex - k * X[0], ey - k * X[1], ez - k * X[2], 0, 0)) return false;
     for (let i = 0; i < 9; i += 3) if (!axis(A, a, B, b, X[1] * M[i + 2] - X[2] * M[i + 1], X[2] * M[i] - X[0] * M[i + 2], X[0] * M[i + 1] - X[1] * M[i], 0, 0)) return false; }
@@ -160,29 +163,33 @@ function write(P, mx, my, mz) {                             // back to the vehic
 
 // ---------- vehicle against vehicle ----------
 const list = [];
+// No step may add energy, not even a squeezed tyre letting go: then every push of the step is made smaller by the same share, which keeps momentum.
+const KEEP = ['vx', 'vy', 'vz', 'ox', 'oy', 'oz'], energy = () => { let E = 0; for (const P of list) if (P && P.last >= 0) { E += motion(P); const o = P.old ||= new Float64Array(10); for (let i = 0; i < 6; i++) o[i] = P[KEEP[i]]; for (let i = 0; i < 4; i++) o[6 + i] = P.om[i]; } return E; };
+const blend = k => { let E = 0; for (const P of list) if (P && P.last >= 0) { const o = P.old; for (let i = 0; i < 6; i++) P[KEEP[i]] = o[i] + (P[KEEP[i]] - o[i]) * k; for (let i = 0; i < 4; i++) P.om[i] = o[6 + i] + (P.om[i] - o[6 + i]) * k; E += motion(P); } return E; };
+function tame(top) { let E = blend(1); for (let i = 0; E > top && i < 8; i++) E = blend(.8); }
 G.collide = (vs, dt = 1 / 120) => {
   const n = vs.length; nc = 0; let pairs = 0; list.length = 0;
   for (let i = 0; i < n; i++) { const v = vs[i]; if (v.remote) { const P = pool.get(v), g = P && P.ghost; if (g) { const k = exp(-dt / .25); g.x *= k; g.y *= k; g.z *= k; g.a *= k; g.b *= k; g.c *= k; } } list.push(null); }
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const a = vs[i], b = vs[j]; if (a.remote && b.remote) continue; const x = a.x - b.x, y = a.y - b.y, z = a.z - b.z, D = hypot(a.vx - b.vx, a.vy - b.vy, a.vz - b.vz) * dt, far = (pool.get(a)?.R ?? 5) + (pool.get(b)?.R ?? 5) + 1 + D; if (x * x + y * y + z * z > far * far) continue;
     pairs += pair(list[i] ||= body(a), list[j] ||= body(b), D, dt); }
-  if (!nc) return 0; solve(dt, nc > 40 ? 8 : 12);
+  if (!nc) return 0; const E0 = energy(); solve(dt, nc > 40 ? 8 : 12); tame(E0 + 3);
   for (const P of list) if (P) P.mx = P.my = P.mz = 0;
   for (let i = 0; i < nc; i++) { const c = C[i]; if (c.jn > 0) { mark(c, c.A, 1); mark(c, c.B, -1); } }
   // sinking into each other: the deepest point of each pair moves them apart, no speed is added
   for (let i = 0; i < nc;) { const { A, B } = C[i]; let d = 0, k = i; for (; i < nc && C[i].A === A && C[i].B === B; i++) if (!C[i].soft && C[i].pen > d) { d = C[i].pen; k = i; } d = min(.12, .25 * max(0, d - .008)); if (d) { const c = C[k], q = d / (A.im + B.im); A.mx += c.nx * q * A.im; A.my += c.ny * q * A.im; A.mz += c.nz * q * A.im; B.mx -= c.nx * q * B.im; B.my -= c.ny * q * B.im; B.mz -= c.nz * q * B.im; } }
-  for (const P of list) if (P && P.last >= 0) write(P, P.mx, P.my, P.mz);
+  for (const P of list) if (P && P.last >= 0) write(P, P.mx, clamp(P.my, -.004, .004), P.mz);      // lifting costs energy: slowly
   for (let i = 0; i < nc; i++) { const c = C[i]; if (c.jn > 0) { wound(c, c.A, c.B, 1); wound(c, c.B, c.A, -1); } }
   return pairs;
 };
 function pair(A, B, D, dt) {
   const x = A.x - B.x, y = A.y - B.y, z = A.z - B.z, far = A.R + B.R; let s = 1, ux = 0, uy = 0, uz = 0;
-  if (D > .05) { ux = (A.vx - B.vx) * dt; uy = (A.vy - B.vy) * dt; uz = (A.vz - B.vz) * dt; const k = clamp(1 - (x * ux + y * uy + z * uz) / (D * D), 0, 1) - 1; if ((x + ux * k) ** 2 + (y + uy * k) ** 2 + (z + uz * k) ** 2 > far * far) return 0;   // closest approach during the step
+  VX = VY = VZ = 0; if (D > .05) { ux = (A.vx - B.vx) * dt; uy = (A.vy - B.vy) * dt; uz = (A.vz - B.vz) * dt; VX = ux; VY = uy; VZ = uz; const k = clamp(1 - (x * ux + y * uy + z * uz) / (D * D), 0, 1) - 1; if ((x + ux * k) ** 2 + (y + uy * k) ** 2 + (z + uz * k) ** 2 > far * far) return 0;   // closest approach during the step
     const n = ceil(D / .18), at = q => meets(A, B, x + ux * (q - 1), y + uy * (q - 1), z + uz * (q - 1), ux, uy, uz, -.15 * D);
     for (let i = 0; i <= n; i++) if (at(i / n)) { let lo = max(0, i - 1) / n, hi = i / n; if (i) for (let q = 0; q < 6; q++) { const m = (lo + hi) / 2; if (at(m)) hi = m; else lo = m; } s = hi; break; } }
   else if (x * x + y * y + z * z > far * far) return 0;
   const first = nc, X = x + ux * (s - 1), Y = y + uy * (s - 1), Z = z + uz * (s - 1), rem = (1 - s) * dt, sx = A.x, sy = A.y, sz = A.z; A.x = B.x + X; A.y = B.y + Y; A.z = B.z + Z; NEAR = D < .05 ? .02 : 0;
   for (const a of A.s) if (a.on) for (const b of B.s) if (b.on && overlap(A, a, B, b, X, Y, Z)) touch(A, a, B, b, X, Y, Z);
-  NEAR = 0; A.x = sx; A.y = sy; A.z = sz; if (nc === first) return 0; A.last = B.last = 1; A.rem = max(A.rem, rem); B.rem = max(B.rem, rem);
+  NEAR = VX = VY = VZ = 0; A.x = sx; A.y = sy; A.z = sz; if (nc === first) return 0; A.last = B.last = 1; A.rem = max(A.rem, rem); B.rem = max(B.rem, rem);
   for (let i = first; i < nc; i++) { const c = C[i], w = (c.a.t === WHEEL) + (c.b.t === WHEEL); c.mu = w === 2 ? CR.mu.tyres : w ? CR.mu.tyreBody : CR.mu.body;      // a wing gives way: it cannot stop a car
     if (c.a.part) c.top = min(c.top, table(A.v)[c.a.part][1] * 1.05 * A.m); if (c.b.part) c.top = min(c.top, table(B.v)[c.b.part][1] * 1.05 * B.m); }
   return 1;
