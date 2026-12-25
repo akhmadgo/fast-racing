@@ -28,7 +28,7 @@ const SPEC = {
     CdA: 0.65, steer: 36 * PI / 180, rate: 2.6, shift: [0.1, 0.09], gyro: 130, arb: 0.35,
     hard: 11, bump: 9, headHard: 4.5, batt: 9000 * 3600, radius: 1.0, circ: [0.6, 0.3], ch: 0.5,
     body: [[-.22, .25, -.35], [.22, .25, -.35], [-.22, .25, .35], [.22, .25, .35], [-.2, .42, -.84], [.2, .42, -.84], [-.2, .62, .8], [.2, .62, .8],
-      [-.52, .3, 0], [.52, .3, 0], [-.42, 1.02, -.3], [.42, 1.02, -.3], [-.27, 1.2, .1], [.27, 1.2, .1], [0, 1.62, 0]], head: 14,
+      [-.52, .3, 0], [.52, .3, 0], [-.42, 1.02, -.3], [.42, 1.02, -.3], [-.27, 1.25, .05], [.27, 1.25, .05], [0, 1.7, -.08]], head: 14,
     solid: [[0, .45, -.72, .16], [0, .5, .66, .18], [0, .45, 0, .24]]
   },
   buggy: {
@@ -58,12 +58,12 @@ G.VEHICLES = {
     specs: [['Mass with rider', '285 kg'], ['Wheelbase', '1.27 m'], ['Width', '1.24 m'], ['Tyres', '21 x 7 front, 20 x 10 rear, inches'], ['Suspension travel', '25 cm front, 28 cm rear'], ['Power', '36 kW']],
     sources: [S('Yamaha YFZ450R specifications: 405 lb, 50.0 in wheelbase, 48.8 in width, 9.8 and 11.0 in travel, tyre sizes', 'https://yamahamotorsports.com/models/26-yfz450r/specs'),
       S('Dirt Rider dyno test of a Yamaha 450 engine: 48.9 hp', 'https://dirtrider.com/story/tests/2021-yamaha-wr450f-dyno-test'), LRV, LRV2],
-    estimates: ['Rider and suit, 101 kg together', 'Centre of mass height, 0.58 m', 'Moments of inertia, from box shapes', 'Electric drive to all four wheels: the real quad has a petrol engine and rear drive', 'Air drag area, 0.65 m2', 'Spring and damper rates, from a 1.8 Hz ride', 'Top speed limit of the motors, 119 km/h', 'Gyro unit that steadies the quad in flight, 130 N m', 'Crash limits'] },
+    estimates: ['Rider and suit, 101 kg together', 'Centre of mass height, 0.58 m', 'Moments of inertia, from box shapes', 'Electric drive to all four wheels: the real quad has a petrol engine and rear drive', 'Air drag area, 0.65 m2', 'Spring and damper rates, from a 1.8 Hz ride', 'Top speed limit of the motors, 119 km/h', 'Driving aid: a gyro unit levels the quad in flight and turns the nose toward the direction of travel, 130 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] },
   buggy: { name: 'Desert buggy', blurb: 'A heavier buggy with a roll cage and long suspension travel. More stable, slower to turn.', mass: SPEC.buggy.m,
     specs: [['Mass with driver', '850 kg'], ['Wheelbase', '2.29 m'], ['Width', '1.63 m'], ['Tyres', '29 x 9 front, 29 x 11 rear, inches'], ['Suspension travel', '41 cm front, 46 cm rear'], ['Power', '85 kW']],
     sources: [S('Polaris RZR XP 1000 specifications: 114 hp, 1,586 lb dry, tyre sizes', 'https://www.polaris.com/en-us/off-road/rzr/2026/models/rzr-xp/rzr-xp-1000-sport-sand-dune-specs/'),
       S('Polaris RZR XP 1000 owner manual: 90 in wheelbase, 64 in width', 'https://publications.polaris.com/owner/owners-manuals/0000846960.xml'), LRV, LRV2],
-    estimates: ['Driver, suit and battery, 131 kg above the dry weight', 'Centre of mass height, 0.62 m', 'Moments of inertia, from box shapes', 'Air drag area, 1.25 m2', 'Spring and damper rates, from a 1.4 Hz ride', 'Top speed limit of the motors, 130 km/h', 'Gyro unit that steadies the buggy in flight, 900 N m', 'Crash limits'] }
+    estimates: ['Driver, suit and battery, 131 kg above the dry weight', 'Centre of mass height, 0.62 m', 'Moments of inertia, from box shapes', 'Air drag area, 1.25 m2', 'Spring and damper rates, from a 1.4 Hz ride', 'Top speed limit of the motors, 130 km/h', 'Driving aid: a gyro unit levels the buggy in flight and turns the nose toward the direction of travel, 900 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] }
 };
 
 // f(slip): rises to 1 at slip sp; a little is lost when sliding on hard ground, almost nothing in loose sand
@@ -162,6 +162,8 @@ class Ground {
     // slip no further than their peak, and less and less, down to opposite lock, as the rear tyres slide. Off with the handbrake.
     const v2 = max(ff * ff, 0.01), lim = min(V.steer, atan(V.base * 0.92 * mu * e.g / v2) + 0.3 * peak(soft)), yr = this.ox * m[3] + this.oy * m[4] + this.oz * m[5];
     const beta = ff > 1 && !this.airborne ? atan2(side, ff) : 0; let want = st * lim;
+    // Yaw damping by steering: compare the turn rate with the one the driver asks for and steer against the difference.
+    if (ff > 2 && !this.airborne && !this.hand) { const ask = -st * min(ff * Math.tan(lim) / V.base, 0.92 * mu * e.g / ff), k = 0.3 * sqrt(1.62 / max(e.g, 0.5)) * min(1, (ff - 2) / 4); want += k * (yr - ask); this.gas = min(this.gas, clamp(1 - (abs(yr - ask) - 0.08) * 4, 0, 1)); }
     if (ff > 0.6 && !this.airborne && !this.hand) {
       const pf = atan2(side + yr * V.zf, ff), ar = -atan2(side + yr * V.zr, ff), F = peak(soft, 0), Q = peak(soft, 1), slack = max(0, 1.6 - ff) * 0.5;
       const A = F * clamp(0.85 - 1.6 * max(0, abs(ar) / Q - 0.75), -1.2, 0.85) + slack, B = F * 0.85 + slack; want = clamp(want, pf - (ar < 0 ? A : B), pf + (ar < 0 ? B : A));
@@ -245,7 +247,9 @@ class Ground {
     if (!touch && this.state !== 'crashed' && this.airTime > 0.05) {        // flight: gyro unit turns the body level with the ground ahead, lean moves the nose
       const px = this.cx + this.vx * 0.6, pz = this.cz + this.vz * 0.6, d = 1.5, G0 = this.data.ground, sx1 = (G0(px + d, pz) - G0(px - d, pz)) / (2 * d), sz1 = (G0(px, pz + d) - G0(px, pz - d)) / (2 * d);
       const l = 0.7, tl = this.lean * 0.5; let nx = -sx1 * l - m[6] * tl, ny = 1, nz = -sz1 * l - m[8] * tl; const q = 1 / hypot(nx, ny, nz); nx *= q; ny *= q; nz *= q;
-      let X = (uy * nz - uz * ny) * 5 - this.ox * 3.2, Y = (uz * nx - ux * nz) * 5 - this.oy * 1.5, Z = (ux * ny - uy * nx) * 5 - this.oz * 3.2; const I = V.I, k = hypot(X, Y, Z) * I[0], s = k > V.gyro ? V.gyro / k : 1;
+      // it also turns the nose toward the direction of travel, so the wheels land rolling straight
+      const ahead = -(this.vx * m[6] + this.vz * m[8]), side = this.vx * m[0] + this.vz * m[2], y = ahead > 3 ? -atan2(side, ahead) * 9 : 0, wy = this.ox * ux + this.oy * uy + this.oz * uz, t = y - wy * (ahead > 3 ? 5.5 : 1.5) + wy * 3.2;
+      let X = (uy * nz - uz * ny) * 5 - this.ox * 3.2 + ux * t, Y = (uz * nx - ux * nz) * 5 - this.oy * 3.2 + uy * t, Z = (ux * ny - uy * nx) * 5 - this.oz * 3.2 + uz * t; const I = V.I, k = hypot(X, Y, Z) * I[0], s = k > V.gyro ? V.gyro / k : 1;
       Tx += X * I[0] * s; Ty += Y * I[0] * s; Tz += Z * I[0] * s;
     }
     this.vx += Fx / V.m * dt; this.vy += Fy / V.m * dt; this.vz += Fz / V.m * dt; this.spinBy(Tx * dt, Ty * dt, Tz * dt);
@@ -331,7 +335,7 @@ function quat(X, Y, Z) { const t = X[0] + Y[1] + Z[2]; let q;
 const NOAIR = 'There is no air here. The rotors spin, but they have nothing to push down, so the drone cannot lift off.';
 class Drone {
   constructor({ data, env, seed = 1 }) {
-    this.kind = 'drone'; this.data = data; this.env = env; this.mass = Sim.V.m; this.radius = 0.62; this.wheels = []; this.q = [0, 0, 0, 1]; this.near = []; this.nx = 1e9;
+    this.kind = 'drone'; this.data = data; this.env = env; this.mass = Sim.V.m; this.radius = 0.62; this.wheels = []; this.q = [0, 0, 0, 1]; this.near = []; this.nx = 1e9; this.nz = 0;
     this.craft = new Sim.Craft((x, z) => { let h = data.ground(x, z); for (const o of this.near) if (hypot(x - o.x, z - o.z) < o.r && this.craft?.y > o.y - 0.2) h = max(h, o.y); return h; }, Sim.envFor(env), G.rng ? G.rng(seed) : Math.random);
     this.reset(0, 0, 0);
   }
