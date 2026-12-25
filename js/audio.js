@@ -13,7 +13,7 @@ const MEDIUM = {
 const medium = w => MEDIUM[w?.id] || (fin(w?.rho, w?.cfg?.rho) < .001 ? MEDIUM.moon : fin(w?.cfg?.rho, 1) < .1 ? MEDIUM.mars : MEDIUM.earth);
 
 G.makeAudio = () => {
-  let A = null, muted = false, vol = .8, paused = false, last = 0, lastHit = 0;
+  let A = null, muted = false, vol = .8, paused = false, last = 0, lastHit = 0, step = 0;
   const voices = new Map(), MAXV = 5;
 
   function build() {
@@ -127,7 +127,9 @@ G.makeAudio = () => {
       if (!player) { for (const v of voices.values()) v.kill(); voices.clear(); S(A.wind.gain, 0); return; }
       const cfg = world?.cfg || world || {}, M = medium({ id: world?.id || cfg.id, cfg }), W = { g: fin(cfg.g, 9.8), rho: fin(cfg.rho), a: fin(cfg.a), soft: fin(cfg.ground?.soft, .4) }, L = listener(camera, player);
       L.vx = player.vx; L.vz = player.vz;
-      const list = [player, ...(M.far ? (vehicles || []).filter(v => v && v !== player).map(v => [Math.hypot(v.x - L.x, v.z - L.z), v]).filter(q => q[0] < 260).sort((a, b) => a[0] - b[0]).slice(0, MAXV - 1).map(q => q[1]) : [])];
+      const foot = player.kind === 'walker';
+      if (foot && player.grounded !== false && fin(player.speed) > .3) { const h = Math.floor(fin(player.gait) * 2) % 2; if (h !== step) { step = h; const k = Math.min(1, fin(player.speed) / 4); thump(.05 + k * .1, W.rho < .001 ? 170 : Math.min(M.cut, 420 + 500 * (1 - W.soft)), .09); } }   // boots: through the suit on the Moon, through the gas elsewhere
+      const list = [...(foot ? [] : [player]), ...(M.far ? (vehicles || []).filter(v => v && v !== player && v.kind !== 'walker').map(v => [Math.hypot(v.x - L.x, v.z - L.z), v]).filter(q => q[0] < 260).sort((a, b) => a[0] - b[0]).slice(0, MAXV - 1).map(q => q[1]) : [])];
       for (const [o, v] of voices) if (!list.includes(o)) { v.kill(); voices.delete(o); }
       for (const o of list) { let v = voices.get(o); if (!v) voices.set(o, v = voice(o.kind)); let soft; if (world?.surface && o === player) try { soft = world.surface(o.x, o.z).soft; } catch {} drive(v, soft == null ? o : Object.assign(Object.create(o), { soft }), o === player, L, M, W, dt); }
       // wind noise follows dynamic pressure, softened with a square root so Mars is a faint hiss and Titan a deep rush
