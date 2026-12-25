@@ -350,13 +350,13 @@ G.makeUI = root => {
     el.innerHTML = `<div class="stand box num" ${roam ? 'hidden' : ''}><div class="big pl"></div><div class="clk"></div><span class="plt"></span><span class="lap"></span></div>
     <div class="aim box num" hidden><svg viewBox="-26 -26 52 52" aria-hidden="true"><path d="M0-22L17 16 0 7-17 16z"/></svg><b></b><span></span></div>
     <div class="tools">${tool('camera', 'C', 'Camera', '<path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/>')}${tool('mute', 'N', 'Sound', '<path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M17 9q2 3 0 6M20 6q4 6 0 12"/>')}${tool('pause', 'Esc', 'Pause', '<path d="M8 5v14M16 5v14" stroke-width="4"/>')}</div>
-    <div class="say box" role="status" hidden></div><div class="count num" aria-live="assertive" hidden></div>
+    <div class="mid"><div class="say box" role="status" hidden></div><div class="count num" aria-live="assertive" hidden></div></div>
     <div class="dash box num"><div class="v"><span></span><small></small></div>${drone ? '<div class="alt"><span>Height</span><b></b><span class="cl"></span></div>' : ''}<div class="bat"><span>Battery</span><span class="bp"></span></div><div class="bar"><i></i></div></div>
     <canvas class="mini" aria-label="Map around you"></canvas><div class="hints">${hintBar(kind)}</div>
     <div class="pads">${drone ? '<div class="pad stk l" data-p="l"><em>Climb, turn</em><i></i></div><div class="pad stk r" data-p="r"><em>Move</em><i></i></div><button class="pad rec" data-a="recover">Recover</button>' : '<div class="pad steer" data-p="steer"><em>Steer</em><i></i></div><div class="pad hb" data-p="hb">Slide</div><div class="pad brake" data-p="brake">Brake</div><div class="pad gas" data-p="gas">Go</div><button class="pad rec" data-a="recover">Flip up</button>'}</div>`;
     layer.prepend(el); const q = s => el.querySelector(s), E = { pl: q('.pl'), plt: q('.plt'), clk: q('.clk'), lap: q('.lap'), aim: q('.aim'), arr: q('.aim path'), ad: q('.aim b'), at: q('.aim span'), say: q('.say'), cnt: q('.count'), v: q('.dash .v span'), u: q('.dash .v small'), ah: q('.alt b'), cl: q('.cl'), bp: q('.bp'), bar: q('.bar'), bi: q('.bar i'), map: q('.mini') };
     const memo = new Map(), T = (e, v) => { if (e && memo.get(e) !== v) { memo.set(e, v); e.textContent = v; } }, Hm = (e, v) => { if (memo.get(e) !== v) { memo.set(e, v); e.innerHTML = v; } };
-    let stuck = 0, tip = 0, last = 0, cN = null, was = {}, goT = 0, idle = 0, drove = 0, steered = 0; const ctx = E.map.getContext('2d');
+    let stuck = 0, tip = 0, last = 0, cN = null, was = {}, goT = 0, idle = 0, drove = 0, steered = 0, hintT = 0; const ctx = E.map.getContext('2d');
     // touch pads
     el.querySelectorAll('.pad[data-p]').forEach(d => { const k = d.dataset.p, knob = d.querySelector('i'); let id = null;
       const mv = e => { if (e.pointerId !== id) return; const r = d.getBoundingClientRect(), x = clamp((e.clientX - r.left - r.width / 2) / (r.width / 2 - 24), -1, 1), y = clamp((e.clientY - r.top - r.height / 2) / (r.height / 2 - 24), -1, 1); if (k === 'steer') { tch.steer = dz(x) * (.55 + .45 * Math.abs(x)); knob.style.transform = `translateX(${x * (r.width / 2 - 38)}px)`; } else if (k === 'l' || k === 'r') { const m = Math.max(1, Math.hypot(x, y)); tch[k] = [dz(x / m), -dz(y / m)]; knob.style.transform = `translate(${x / m * 40}px,${y / m * 40}px)`; } else { tch[k] = k === 'hb' ? true : 1; d.classList.add('on'); } };
@@ -410,12 +410,12 @@ G.makeUI = root => {
       else if (ev.wrongWay && run) { m = 'Wrong way. Turn around and follow the arrow'; c = 'bad'; }
       else if (run && idle > 1.6 && !drone) m = touch() ? 'Hold Go to drive' : `Hold ${kb('W')} to drive`; else if (run && drone && h != null && h < .6 && idle > 1.6) m = touch() ? 'Push the left stick up to take off' : `Hold ${kb('↑')} to take off`;
       else if (ev.message) m = esc(ev.message);
-      else if (run && !settings.coached[kind] && !drone && drove > 1.2 && steered < .5) m = touch() ? 'Slide your left thumb to steer. Follow the arrow' : `${kb('A')} steers left, ${kb('D')} steers right. Follow the arrow`;
-      else if (run && !settings.coached[kind] && drone && h > 2 && drove < 2) m = touch() ? 'Right stick moves you. Follow the arrow' : `${kb('W')} flies forward. ${kb('←')} ${kb('→')} turn. Follow the arrow`;
+      else if (run && !settings.coached[kind] && !drone && drove > 1.2 && steered < .5 && (hintT += dt) < 8) m = touch() ? 'Slide your left thumb to steer. Follow the arrow' : `${kb('A')} steers left, ${kb('D')} steers right. Follow the arrow`;
+      else if (run && !settings.coached[kind] && drone && h > 2 && drove < 2 && (hintT += dt) < 8) m = touch() ? 'Right stick moves you. Follow the arrow' : `${kb('W')} flies forward. ${kb('←')} ${kb('→')} turn. Follow the arrow`;
       else if (e < .12 && e > 0) m = 'Battery is low';
       Hm(E.say, m); E.say.hidden = !m; const cl = 'say ' + (c || 'box'); if (memo.get('c') !== cl) { memo.set('c', cl); E.say.className = cl; }
     }
-    return { el, def, kind, update, size, hints, tools, reset() { stuck = tip = goT = idle = 0; cN = null; was = {}; } };
+    return { el, def, kind, update, size, hints, tools, reset() { stuck = tip = goT = idle = hintT = 0; cN = null; was = {}; } };
   }
 
   const toastBox = $('.toasts'); function toast(t, ms = 2800) { const p = document.createElement('p'); p.textContent = t; toastBox.append(p); while (toastBox.children.length > 2) toastBox.firstChild.remove(); setTimeout(() => p.remove(), ms); }
