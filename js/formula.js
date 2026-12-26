@@ -191,7 +191,7 @@ class Formula extends G.Ground {
         const { nx, ny, nz, rx, ry, rz } = w, vx = this.vx + this.oy * rz - this.oz * ry, vy = this.vy + this.oz * rx - this.ox * rz, vz = this.vz + this.ox * ry - this.oy * rx;
         const o = W[i ^ 1], k = V.k[a] * (0.55 + 0.45 * w.su), bs = max(0, w.comp - V.stop), q0 = w.rate, damp = V.c[a] * (q0 > 0 ? 0.35 * (min(q0, 0.25) + 0.12 * max(0, q0 - 0.25)) : 0.6 * (max(q0, -0.25) + 0.12 * min(0, q0 + 0.25)));   // dampers soften above 0.25 m/s
         if (this.airborne) this.into = max(this.into, -(vx * nx + vy * ny + vz * nz));
-        N = clamp(k * w.comp + 7 * k * bs + V.arb * k * (w.comp - (o.contact ? o.comp : 0)) + damp + (bs > 0 ? V.c[a] * 0.7 * clamp(q0, -1, 3) : 0), 0, V.m * 9.81 * 12) / max(w.un, 0.5); touch++;
+        N = clamp(k * w.comp + 7 * k * bs + V.arb * k * (w.comp - (o.contact ? o.comp : 0)) + damp + (bs > 0 ? V.c[a] * 0.7 * clamp(q0, -1, 3) : 0), 0, V.m * 9.81 * 8) / max(w.un, 0.5); touch++;
         const cs = cos(st), sn = sin(st); let fxw = -m[6] * cs + m[0] * sn, fyw = -m[7] * cs + m[1] * sn, fzw = -m[8] * cs + m[2] * sn, d = fxw * nx + fyw * ny + fzw * nz; fxw -= d * nx; fyw -= d * ny; fzw -= d * nz; d = 1 / max(hypot(fxw, fyw, fzw), 1e-6); fxw *= d; fyw *= d; fzw *= d;
         const lx = fyw * nz - fzw * ny, ly = fzw * nx - fxw * nz, lz = fxw * ny - fyw * nx, vl = vx * fxw + vy * fyw + vz * fzw, vs = vx * lx + vy * ly + vz * lz, sl = w.omega * R - vl, Vr = max(abs(vl), abs(w.omega * R));
         const held = w.omega === 0, s0 = hypot(w.ux / KP, w.uy / AP[a]) / RELAX, fresh = max(min(Vr, 2 * abs(w.omega * R)), Vr * clamp((s0 - 0.7) / 0.3, 0, 1)), q = 1 / (1 + fresh * dt / RELAX), ox = w.ux, oy = w.uy;
