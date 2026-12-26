@@ -390,12 +390,15 @@ G.makeEvent = (def, opts = {}) => {
   const KEPT = ['cx', 'cy', 'cz', 'vx', 'vy', 'vz', 'ox', 'oy', 'oz', 'state', 'why', 'hit', 'damage', 'impact', 'impacts', 'health'], kept = new Map();
   // Remote vehicles push the local ones and are never moved or damaged here: their own computer does that.
   function collideOnline(dt) {
-    const near = ev.units.filter(u => !u.gone && !u.away).map(u => u.vehicle); if (near.length < 2 || !G.collide) return;
+    const live = ev.units.filter(u => !u.gone && !u.away).map(u => u.vehicle), near = rc ? rc.solid(live) : live; if (near.length < 2 || !G.collide) return;
     for (const v of near) if (v.remote) { const k = kept.get(v) || {}; for (const n of KEPT) k[n] = v[n]; if (v.health) k.health = { ...v.health, susp: [...(v.health.susp || [])] }; kept.set(v, k); }
     G.collide(near, dt); for (const v of near) if (v.remote) { const k = kept.get(v); for (const n of KEPT) if (k[n] !== undefined) v[n] = k[n]; v.pose?.(); }
   }
+  // circuit events: lights, pits, limits, qualifying, ghost (js/racing.js). null for every other event
+  const rc = c && G.Racing?.on(def) ? G.Racing.make(ev, { c, laps, G0, need, data, seed, opts, units: ev.units, me, say: (t, s) => say(t, s), restart: () => restart(), finish: u => finish(u) }) : null;
 
   function gridSpot(q) {
+    if (rc) return rc.spot(q);
     if (!c) { const p = def.points ? def.points[0] : def.start || [0, 0], e = def.points && def.points[1]; return [p[0], p[1], e ? Math.atan2(-(e[0] - p[0]), -(e[1] - p[1])) : def.yaw || 0]; }
     const tg = data.track?.grid?.[q]; if (tg && ev.units.length > 1) return [tg.x, tg.z, tg.yaw];
     const row = drone ? 5 : def.vehicle === 'buggy' ? 7.5 : def.vehicle === 'formula' ? 13 : 5.5, solo = ev.units.length === 1, back = solo ? def.flying || 6 : 4 + q * row * 0.62;
@@ -413,12 +416,12 @@ G.makeEvent = (def, opts = {}) => {
     Object.assign(ev, { state: free ? 'running' : 'countdown', clock: 0, total: 0, countdown: free ? 0 : 3, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: 1, wrongWay: false, message: '', result: null, jump: { best: 0, now: 0, count: 0 } });
     note = ''; noteT = wrongT = offT = finishers = told = 0; jumpFrom = landed = jumpOk = null; wasAir = false; auto = {};
     ev.units.forEach((u, q) => {
-      const [x, z, yaw] = gridSpot(q); u.vehicle.reset(x, z, yaw);
-      Object.assign(u, { passed: 0, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: q + 1, finished: false, time: 0, progress: 0, missed: false, behind: false, landHold: 0, flew: 0, i: 0, s: 0, lat: 0, along: 0, px: x, py: u.vehicle.y, pz: z, lapTimes: [], lapStart: 0 });
+      const [x, z, yaw] = gridSpot(u.grid); u.vehicle.reset(x, z, yaw);
+      Object.assign(u, { passed: 0, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: u.grid + 1, finished: false, time: 0, progress: 0, missed: false, behind: false, landHold: 0, flew: 0, i: 0, s: 0, lat: 0, along: 0, px: x, py: u.vehicle.y, pz: z, lapTimes: [], lapStart: 0 });
       if (c) { u.i = c.near(x, z, 0, 0); u.s = u.i * c.ds; if (c.closed && u.s > c.L / 2) u.s -= c.L; locate(u); u.s0 = u.s; }
       if (!u.player && !u.remote) u.ai = (drone ? makePilot : makeDriver)(ev, u, u.skill, u, seed * 101 + q * 13);
     });
-    ev.wrongWay = false; rank();
+    ev.wrongWay = false; rc?.restart(); rank();
   }
   function locate(u) {
     const v = u.vehicle, old = u.i; let i = c.near(v.x, v.z, old, 14);
@@ -434,18 +437,19 @@ G.makeEvent = (def, opts = {}) => {
     const a = (u.px - g.x) * fx + (u.pz - g.z) * fz, b = (v.x - g.x) * fx + (v.z - g.z) * fz;
     if (a <= 0 && b > 0 && b - a < 20) {
       const f = a / (a - b), x = u.px + (v.x - u.px) * f - g.x, z = u.pz + (v.z - u.pz) * f - g.z, y = u.py + (v.y - u.py) * f - g.y, side = Math.abs(x * -fz + z * fx), R = g.width / 2;
-      if (drone ? hyp(side, y + 0.3) < R * 1.1 : side < R + (def.vehicle === 'formula' ? 14 : 0.5)) { pass(u); return; }
+      if (drone ? hyp(side, y + 0.3) < R * 1.1 : side < (rc ? Math.max(R, 40) : R + 0.5)) { pass(u); return; }
       if (side < 60) { u.missed = true; u.behind = false; }
     }
     if (!u.missed && u.s > gateS(u.passed + 1) + 18) { u.missed = true; u.behind = false; }
   }
   function pass(u) {
     u.passed++; u.missed = u.behind = false; const lap = c && c.closed ? Math.floor(u.passed / G0) + 1 : 1;
-    if (lap > u.lap) { u.lapTimes.push(ev.clock - u.lapStart); u.lapStart = ev.clock; if (u.player && lap <= laps) say(lap === laps ? 'Last lap.' : `Lap ${lap} of ${laps}.`); }
+    if (lap > u.lap) { if (!rc) u.lapTimes.push(ev.clock - u.lapStart); u.lapStart = ev.clock; if (u.player && lap <= laps) say(lap === laps ? 'Last lap.' : `Lap ${lap} of ${laps}.`); }
+    if (rc?.passed(u, lap)) return;
     if (u.passed >= need) { finish(u); return; }
     u.lap = lap; u.next = c && c.closed ? (u.passed + 1) % G0 : u.passed + 1;
   }
-  function finish(u) { u.finished = true; u.time = ev.total; u.lap = laps; u.passed = need; u.place = ++finishers; if (u.player) done(); }
+  function finish(u) { u.finished = true; u.time = ev.total; u.lap = laps; u.passed = need; u.place = ++finishers; rc?.finished(u); if (u.player) done(); }
 
   function progressOf(u) { if (!c) return u.passed; return clamp(u.s - gateS(0), u.s0 - gateS(0), gateS(Math.min(u.passed + 1, need)) - gateS(0)); }
   function rank() {
@@ -466,10 +470,11 @@ G.makeEvent = (def, opts = {}) => {
   }
   function done(fail) {
     const r = { medal: null, value: null, place: 1, time: ev.clock, table: [], why: fail || '' };
+    if (rc) rc.result(r, fail); else {
     const rows = ev.units.map(u => ({ name: u.name, color: u.color, player: !!u.player, time: u.player && fail ? null : u.finished || !u.player ? project(u) : ev.clock, projected: !u.finished && !u.player, bestLap: u.lapTimes.length ? Math.min(...u.lapTimes) : null }));
     if (def.kind === 'jump' || def.kind === 'land') { for (const w of rows) if (w.player) w.value = landed; r.value = landed; }
     rows.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9)); rows.forEach((w, q) => { w.place = q + 1; });
-    r.place = rows.find(w => w.player).place; r.table = rows;
+    r.place = rows.find(w => w.player).place; r.table = rows; }
     if (isRace) r.value = fail ? null : r.place; else if (def.unit === 's') r.value = fail ? null : ev.clock;
     r.medal = fail || r.value == null ? null : G.medalFor(def, r.value);
     ev.place = r.place; ev.result = r; ev.state = 'done'; ev.wrongWay = false;
@@ -506,45 +511,48 @@ G.makeEvent = (def, opts = {}) => {
 
   ev.step = (dt, input) => {
     const hold = ev.state === 'countdown', over = ev.state === 'done';
-    if (hold) { ev.countdown -= dt; if (ev.countdown <= 0) { ev.countdown = 0; ev.state = 'running'; say(def.kind === 'jump' ? 'Go. Build up speed and stay straight.' : pads ? 'Go. Climb first, then fly to the ring.' : 'Go.', pads || def.kind === 'jump' ? 4 : 1.5); } }
-    else if (!def.flying || me.passed || me.s >= 0 || over) { ev.total += dt; if (!over) ev.clock = ev.total; }                // total keeps running for rivals still driving
+    rc?.pre(dt);
+    if (hold) { ev.countdown -= dt; if (ev.countdown <= 0) { ev.countdown = 0; ev.state = 'running'; say(def.kind === 'jump' ? 'Go. Build up speed and stay straight.' : pads ? 'Go. Climb first, then fly to the ring.' : rc ? '' : 'Go.', pads || def.kind === 'jump' ? 4 : 1.5); } }
+    else if (rc || !def.flying || me.passed || me.s >= 0 || over) { ev.total += dt; if (!over) ev.clock = rc ? rc.clock() : ev.total; }                // total keeps running for rivals still driving
     if (input && input.recover && !hold && !over) ev.recover();
     for (const u of ev.units) {
       if (u.gone) continue; if (u.remote) { opts.remote?.(u, dt); continue; }
       u.px = u.vehicle.x; u.py = u.vehicle.y; u.pz = u.vehicle.z; let w;
       if (hold) w = drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 };
-      else if (u.player) w = over ? drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : c ? getAuto(0.6).drive(dt, true) : {} : input || {};
-      else w = u.ai.drive(dt, u.finished);
+      else if (u.player) w = over ? drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : c ? getAuto(0.6).drive(dt, !rc) : {} : input || {};
+      else w = rc ? rc.pilot(u, dt) || u.ai.drive(dt, false) : u.ai.drive(dt, u.finished);
+      if (rc) w = rc.drive(u, w, dt, input);
       if (u.player && c) { G.roadHelp?.(c, u, env, all); if (def.vehicle === 'formula' && G.settings?.help) u.vehicle.assist = opts.assist ?? G.settings.help; }
+      if (rc && u.player) rc.road(u, w, dt);          // after G.roadHelp
       u.vehicle.step(dt, w);
       if (u.player) edge(u.vehicle);
     }
-    if (online) collideOnline(dt); else if (all.length > 1 && G.collide) G.collide(all, dt);
+    if (online) collideOnline(dt); else if (all.length > 1 && G.collide) G.collide(rc ? rc.solid(all) : all, dt);
     if (c) for (const u of ev.units) { if (u.gone) continue; locate(u); if (!u.remote && !hold && !u.finished && !(over && u.player)) gate(u); }
     if (ev.state === 'running' && !free) {
       if (pads) padStep(dt); else if (def.kind === 'jump') jumpStep(dt);
       if (ev.state === 'running' && ev.clock > (def.limit || 600)) done('Time is up. Try again.');
       if (ev.state === 'running' && c) guide(dt);
     }
-    told -= dt; rank(); if ((noteT -= dt) <= 0) note = '';
-    ev.message = note || '';
+    told -= dt; rank(); rc?.post(dt); if ((noteT -= dt) <= 0) note = '';
+    ev.message = note || rc?.advice(dt) || '';
     if (ev.state === 'running') {
       const v = me.vehicle, up = v.q ? 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2) : 1;
       if (v.state === 'crashed') ev.message = `${v.why || 'You crashed.'} Use Recover (R) to continue.`;
       else if (!drone && up < 0.35) ev.message = 'You are on your side. Use Recover (R) to get back on your wheels.';
       else if (!drone && v.health && v.health.susp.some(s => s <= 0)) ev.message = 'A wheel came off. Use Recover (R) to repair it.';
-      else if (me.missed) ev.message = `You missed ${ev.gates[me.next].kind === 'gate' ? 'gate ' + me.next : 'the ' + (ev.gates[me.next].kind === 'start' ? 'finish line' : ev.gates[me.next].kind === 'ramp' ? 'ramp' : 'finish line')}. Turn back and go through it.`;
+      else if (me.missed) ev.message = rc ? 'You cut off part of the track. Turn back and rejoin where you left it.' : `You missed ${ev.gates[me.next].kind === 'gate' ? 'gate ' + me.next : 'the ' + (ev.gates[me.next].kind === 'start' ? 'finish line' : ev.gates[me.next].kind === 'ramp' ? 'ramp' : 'finish line')}. Turn back and go through it.`;
       else if (ev.wrongWay) ev.message = 'Wrong way. Turn around.';
     }
   };
   function guide(dt) {
     const v = me.vehicle, sp = hyp(v.vx, v.vz);
     wrongT = !me.missed && sp > 2.5 && me.along < -0.5 * sp ? wrongT + dt : Math.max(0, wrongT - 3 * dt); ev.wrongWay = wrongT > 1.2;
-    if (Math.abs(me.lat) > c.hw + 12 && !me.missed) { offT += dt; if (offT > 3 && noteT <= 0) say(data.track ? 'You left the road. Follow the arrow back.' : 'You are off the course. Follow the arrow to the next gate.', 3); } else offT = 0;
+    if (!rc && Math.abs(me.lat) > c.hw + 12 && !me.missed) { offT += dt; if (offT > 3 && noteT <= 0) say(data.track ? 'You left the road. Follow the arrow back.' : 'You are off the course. Follow the arrow to the next gate.', 3); } else offT = 0;
   }
   function edge(v) { const E = 1480; for (const [p, q] of [['x', 'vx'], ['z', 'vz']]) if (Math.abs(v[p]) > E) { v[p] = Math.sign(v[p]) * E; if (v[q] * v[p] > 0) v[q] = 0; say('This is the edge of the map. Turn back.', 2); } }
   function getAuto(skill = 0.97) { return auto[skill] ||= (drone ? makePilot : makeDriver)(ev, me, skill, { brave: 0, push: 0 }, seed * 977 + 5); }
-  ev.autopilot = skill => getAuto(skill).drive(1 / 120, false);
+  ev.autopilot = skill => rc?.pilot(me, 1 / 120, true) || getAuto(skill).drive(1 / 120, false);
   ev.auto = getAuto;                              // the driver object behind autopilot(), for tests
   ev.recover = () => { me.vehicle.recover(); if (c) locate(me); };
   ev.restart = restart;
