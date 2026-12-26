@@ -22,7 +22,7 @@ globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot, mod = (a, n) => (a % n + n) % n;
 const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'), r3 = v => v == null ? null : Math.round(v * 1000) / 1000;
 // Game values, chosen for play and not measured. Real tyre stops take 2 to 3 s; a new nose takes about 10 s.
-const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 3, wing: 5, moved: 0.4, retireAfter: 10, free: 3, help: 3, runup: 420 };
+const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 3, wing: 5, moved: 0.4, retireAfter: 10, free: 3, lost: 1.8, help: 3, runup: 420 };
 const HZ = 20;                                    // ghost samples a second
 
 const R = G.Racing = { RULES };
@@ -115,8 +115,9 @@ R.make = (ev, H) => {
   function helped(u, dt) {                        // after a recovery: untouchable for 3 s and until nobody is on the same spot. With full help the car recovers by itself
     const v = u.vehicle; if (u.free > 0) { u.free -= dt; if (u.free <= 0 && !alone(u, v.x, v.z, 5.5) && u.free > -6) u.free = 0.1; }
     if (u !== me || me.finished || ev.state !== 'running') return; const down = v.state === 'crashed' || 1 - 2 * ((v.q?.[0] ?? 0) ** 2 + (v.q?.[2] ?? 0) ** 2) < 0.35; u.downT = down ? (u.downT || 0) + dt : 0;
-    u.lostT = u.offT > 2 && (v.speed || 0) < 5 && !u.pit.in ? (u.lostT || 0) + dt : 0;
-    if ((u.downT > RULES.help || u.lostT > RULES.help) && assist() === 'full') { u.downT = u.lostT = 0; v.recover(); u.offT = 0; }
+    const away = Math.abs(u.lat) - (u.latWas ?? 0) > -0.8 * dt; u.latWas = Math.abs(u.lat);     // off the road and not coming back to it
+    u.lostT = !u.pit.in && (u.offT > 1 || u.pit.near && u.offT === 0 && !onRoad(u)) && ((v.speed || 0) < 5 || away && (v.speed || 0) < 14) ? (u.lostT || 0) + dt : 0;
+    if ((u.downT > RULES.help || u.lostT > RULES.lost) && assist() === 'full') { u.downT = u.lostT = 0; v.recover(); u.offT = 0; }
   }
   function restart() {                            // called by race.js after every vehicle is on its spot
     ev.run = ++run; t0 = 0; judge = tick = 0; hintT = 0; ev.flag = null; ev.quali = null; ev.pit = null; seen = {}; rec = null;
@@ -345,9 +346,8 @@ R.make = (ev, H) => {
   let entry = 0; function road(u, w, dt) {        // after G.roadHelp has filled v.road
     const v = u.vehicle, R = v.road, p = u.pit; if (!R || !pits || u !== me) return; if (!p.in) {
       const to = mod(pits.entryS - u.sx, L), here = to < 90 || L - to < 110; if (p.want && to < 340) R.safe = Math.min(R.safe, entrySpeed(to)); if (!here || u.finished) { p.aim = false; entry = 0; return; }
-      entry ||= pitSide().endsWith('left') ? -1 : 1; const st = (w.steer || 0) * entry; p.aimT = clamp((p.aimT || 0) + (st > 0.4 ? dt : st < -0.4 ? -dt : 0), 0, 0.5);
-      if (p.want) { if (st < -0.4) p.off = (p.off || 0) + dt; else p.off = 0; if (p.off > 0.6) p.want = p.aim = false; }     // steering away on purpose calls the stop off
-      if (!p.want && (p.aim ? p.aimT <= 0 : !(p.aimT > 0.3 && u.lat * entry > c.hw * 0.4 && (v.speed || 0) < pits.speed * 1.9))) { p.aim = false; return; } p.aim = true; if (to < 90 && to > 3) { R.safe = Math.min(R.safe, entrySpeed(to)); return; }
+      entry ||= pitSide().endsWith('left') ? -1 : 1; const st = (w.steer || 0) * entry; p.aimT = clamp((p.aimT || 0) + (st > 0.4 ? dt : st < -0.4 ? -dt : 0), 0, p.aim ? 0.5 : 1);
+      if (!p.want && (p.aim ? p.aimT <= 0 : !(p.aimT > 0.8 && u.lat * entry > c.hw * 0.75 && (v.speed || 0) < pits.speed * 1.9))) { p.aim = false; return; } p.aim = true; if (to < 90 && to > 3) { R.safe = Math.min(R.safe, entrySpeed(to)); return; }
     }
     const q = pits.on(v.x, v.z), s = q.s + 2 + (v.speed || 0) * 0.12, dir = s => { const a = pits.at(s - 2, laneLat(u, s - 2)), b = pits.at(s + 2, laneLat(u, s + 2)); return Math.atan2(-(b[0] - a[0]), -(b[1] - a[1])); }, y = dir(s), go = (v.speed || 0) > 3 ? Math.atan2(-v.vx, -v.vz) : v.yaw;
     R.k = clamp(wrap(y - dir(s + 6)) / 6, -0.2, 0.2); R.turn = clamp(wrap(go - y), -1, 1); R.lat = q.lat - laneLat(u, q.s); R.hw = 2.2; R.safe = pits.speed;
