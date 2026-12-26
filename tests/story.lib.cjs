@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm'), ROOT = path.join(__dirname, '..');
 globalThis.G ??= {};
 const has = f => fs.existsSync(path.join(ROOT, f));
-for (const f of ['util', 'sim', 'worlds', 'ground', 'walker', 'sites', 'robots', 'ships', 'mining', 'factory', 'missions', 'story', 'tour']) if (has(`js/${f}.js`)) vm.runInThisContext(fs.readFileSync(path.join(ROOT, `js/${f}.js`), 'utf8'), { filename: f + '.js' });
+for (const f of ['util', 'sim', 'worlds', 'ground', 'crash', 'walker', 'sites', 'robots', 'ships', 'mining', 'factory', 'missions', 'story', 'tour']) if (has(`js/${f}.js`)) vm.runInThisContext(fs.readFileSync(path.join(ROOT, `js/${f}.js`), 'utf8'), { filename: f + '.js' });
 const { hypot, abs, min, max, atan2, sin, cos, round } = Math, DT = 1 / 120, clamp = (v, a, b) => max(a, min(b, v)), wrap = a => atan2(sin(a), cos(a));
 const readPng = f => G.unpng(fs.readFileSync(path.join(ROOT, f))), cache = {}, standins = [];
 const flat = () => ({ ground: () => 0, normal: () => [0, 1, 0], surface: () => ({ mu: 0.7, roll: 0.05, soft: 0.2 }), rocks: () => [], HALF: 1536, y0: 0 });

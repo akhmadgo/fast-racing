@@ -23,6 +23,7 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | `terrain.js` | Draws the ground, sky, rocks and shrubs |
 | `ground.js` | Quad and buggy physics, and the common vehicle interface |
 | `formula.js` | Single-seater physics, its driving help, slipstream and computer driver |
+| `crash.js` | Collisions between vehicles and with walls, damage per part, words for hits. Load after `ground.js` |
 | `sim.js` | Drone physics |
 | `models.js`, `fx.js` | Vehicle models. Dust, bursts and tyre tracks |
 | `walker.js` | Walking physics, crowds, astronaut and people |

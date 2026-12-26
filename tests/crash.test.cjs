@@ -1,5 +1,5 @@
 // Crashes while exploring: tipped, damaged and wrecked vehicles, and starting a mission step again. node tests/crash.test.cjs
-globalThis.localStorage = undefined; const path = require('path'), root = path.join(__dirname, '..'); process.chdir(root); for (const f of ['util', 'sim', 'worlds', 'ground', 'walker', 'ships', 'factory', 'mining', 'sites', 'robots', 'missions', 'story', 'events', 'race', 'explore']) require(root + '/js/' + f + '.js');
+globalThis.localStorage = undefined; const path = require('path'), root = path.join(__dirname, '..'); process.chdir(root); for (const f of ['util', 'sim', 'worlds', 'ground', 'crash', 'walker', 'ships', 'factory', 'mining', 'sites', 'robots', 'missions', 'story', 'events', 'race', 'explore']) require(root + '/js/' + f + '.js');
 const G = globalThis.G, rp = require('./readpng.cjs'), read = typeof rp === 'function' ? rp : rp.readPng || Object.values(rp)[0], hyp = Math.hypot; let bad = 0; const ok = (n, c, d = '') => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', n, d); };
 const cams = { state: {}, reset() {}, eyes: () => false }, go = (e, s, u = {}) => { for (let i = 0; i < s * 120; i++) e.step(1 / 120, u); };
 const get = (e, v) => { const p = G.dismountSpot(v, e.world); e.walker.reset(p.x, p.z, 0); go(e, .3); e.use(); };

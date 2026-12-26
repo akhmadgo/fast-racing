@@ -152,6 +152,8 @@ G.makeAudio = () => {
     },
     // strength 0..1 (about impact speed / 12 m/s)
     hit(strength = .5) { if (!A) return; const t = A.c.currentTime; if (t - lastHit < .05) return; lastHit = t; const k = clamp(fin(strength, .5), .05, 1); thump(.2 + k * .55, 380 + k * 1500, .2 + k * .5); drop(.15 + k * .5, 120, 34, .22 + k * .22); if (k > .5) [0, 90, 210].forEach(ms => setTimeout(() => thump(k * .22, 1500 + ms * 5, .12, 'bandpass'), 60 + ms)); },
+    // metal or bodywork dragged along something, 0..1, called every frame; how: 'metal' or 'soft'
+    scrape(k = 0, how = 'metal') { if (!A) return; if (!A.rub) { if (!(k > 0)) return; A.rub = A.gain(0, A.game); A.rubF = A.filt('bandpass', 2400, 1.1, A.rub); A.noise(A.rubF); } S(A.rub.gain, clamp(fin(k), 0, 1) * .3, .04); S(A.rubF.frequency, (how === 'metal' ? 2300 : 700) * (.7 + .5 * clamp(k, 0, 1)), .05); },
     beep(kind) { if (A && !muted) (TUNES[kind] || TUNES.click)(); }
   };
   return api;

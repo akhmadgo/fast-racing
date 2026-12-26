@@ -240,6 +240,7 @@ function makeDriver(ev, unit, skill, style, seed) {
     drift += (-drift * 0.35) * h + wob * Math.sqrt(h) * (rng() - 0.5) * 2.2;
     // upside down or broken: wait a moment, then use the same recover() the player has
     if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; if (down > 1.6) { v.recover(); d.recoveries++; down = 0; still = 0; back = 0; } return inp; }
+    if (v.health && v.health.susp.some(s => s <= 0)) { inp.gas = 0; inp.brake = sp > 2 ? .7 : 0; inp.steer *= .9; if (sp < 3 && (down += h) > 1) { v.recover(); d.recoveries++; down = 0; still = 0; back = 0; } return inp; }   // a wheel is gone: stop and repair, like the player
     down = 0;
     if (ev.state === 'countdown') return inp;
     const cy = -Math.sin(v.yaw), cz = -Math.cos(v.yaw), fwd = v.vx * cy + v.vz * cz, moving = unit.s - lastS;
@@ -530,6 +531,7 @@ G.makeEvent = (def, opts = {}) => {
       const v = me.vehicle, up = v.q ? 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2) : 1;
       if (v.state === 'crashed') ev.message = `${v.why || 'You crashed.'} Use Recover (R) to continue.`;
       else if (!drone && up < 0.35) ev.message = 'You are on your side. Use Recover (R) to get back on your wheels.';
+      else if (!drone && v.health && v.health.susp.some(s => s <= 0)) ev.message = 'A wheel came off. Use Recover (R) to repair it.';
       else if (me.missed) ev.message = `You missed ${ev.gates[me.next].kind === 'gate' ? 'gate ' + me.next : 'the ' + (ev.gates[me.next].kind === 'start' ? 'finish line' : ev.gates[me.next].kind === 'ramp' ? 'ramp' : 'finish line')}. Turn back and go through it.`;
       else if (ev.wrongWay) ev.message = 'Wrong way. Turn around.';
     }

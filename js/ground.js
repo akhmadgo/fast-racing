@@ -87,6 +87,7 @@ const RELAX = 0.3;                                       // relaxation length, m
 const LX = [-1, 1, -1, 1], AX = [0, 0, 1, 1];            // wheels: front left, front right, rear left, rear right
 const SUB = 1 / 240;
 const T3 = [0, 0, 0];
+G.freshHealth = () => ({ fwing: 1, rwing: 1, susp: [1, 1, 1, 1], body: 1 });      // 1 = intact, 0 = gone; js/crash.js wears it down
 
 class Ground {
   constructor(kind, { data, env, seed = 1 }) {
@@ -98,11 +99,11 @@ class Ground {
   }
   reset(x, z, yaw = 0) {
     Object.assign(this, { vx: 0, vy: 0, vz: 0, ox: 0, oy: 0, oz: 0, state: 'ready', why: '', hit: null, energy: 1, damage: 0, rpm: 0, power: 0, slip: 0, speed: 0,
-      airborne: false, airTime: 0, lastAir: 0, landings: 0, touch: 0, impact: 0, impacts: 0, steer: 0, leanX: 0, leanZ: 0, gas: 0, brake: 0, gear: 1, flipT: 0, dist: 0, contacts: 4, hold: false });
+      airborne: false, airTime: 0, lastAir: 0, landings: 0, touch: 0, impact: 0, impacts: 0, steer: 0, leanX: 0, leanZ: 0, gas: 0, brake: 0, gear: 1, flipT: 0, dist: 0, contacts: 4, hold: false, health: G.freshHealth(), hits: [], rub: null, grind: null, held: 0, clock: 0 });
     this.place(x, z, yaw); return this;
   }
   place(x, z, yaw) {                                      // stand on the ground, springs already carrying the weight
-    const V = this.V, e = V.base / 2, f = V.tw[0] / 2; this.nx = 1e9; this.look(x, z);
+    const V = this.V, e = V.base / 2, f = V.tw[0] / 2; this.nx = 1e9; this.wallAt = null; this.look(x, z);
     const s = -sin(yaw), c = -cos(yaw), g = (a, b) => this.floor(x + s * a - c * b, z + c * a + s * b, 1e9);
     let uf = [2 * e * s, g(e, 0) - g(-e, 0), 2 * e * c], ur = [-2 * f * c, g(0, f) - g(0, -f), 2 * f * s];
     let n = [ur[1] * uf[2] - ur[2] * uf[1], ur[2] * uf[0] - ur[0] * uf[2], ur[0] * uf[1] - ur[1] * uf[0]], L = hypot(...n); n = n.map(v => v / L);
@@ -114,11 +115,11 @@ class Ground {
     for (const w of this.wheels) { w.omega = w.ux = w.uy = w.slip = 0; w.comp = V.sag[w.front ? 0 : 1] * this.env.g * n[1] / 9.81 * V.m / V.mRef; w.contact = true; }
     this.pose();
   }
-  recover() {                                             // upright on the same spot, or beside the rock it landed on
-    let x = this.x, z = this.z; const yaw = this.yaw; this.nx = 1e9; this.look(x, z);
+  recover() {                                             // upright on the same spot, or beside the rock it landed on; on a circuit back on the track, facing the right way
+    let x = this.x, z = this.z, yaw = this.yaw; if (G.backOnTrack) [x, z, yaw] = G.backOnTrack(this); this.nx = 1e9; this.look(x, z);
     for (let k = 0; k < 8; k++) for (const o of this.near) { const d = hypot(x - o.x, z - o.z), m = o.r + this.radius + 0.2; if (o.h > 0.15 && d < m) { const a = d > 0.01 ? 1 / d : 0; x = o.x + (a ? (x - o.x) * a : 1) * m; z = o.z + (z - o.z) * a * m; } }
     const H = (this.data.HALF || 1e9) - 40; x = clamp(x, -H, H); z = clamp(z, -H, H);
-    Object.assign(this, { state: 'ready', why: '', hit: null, damage: min(this.damage, 0.4), flipT: 0, airTime: 0, airborne: false, steer: 0, gear: 1, leanX: 0, leanZ: 0 });
+    Object.assign(this, { state: 'ready', why: '', hit: null, damage: min(this.damage, 0.4), flipT: 0, airTime: 0, airborne: false, steer: 0, gear: 1, leanX: 0, leanZ: 0, health: G.freshHealth(), rub: null, grind: null });
     this.place(x, z, yaw); return this;
   }
   look(x, z) {                                            // solid rocks close by, refreshed every 2 m
@@ -156,6 +157,7 @@ class Ground {
   step(dt, input) {
     const n = max(1, Math.ceil(dt / SUB - 1e-6)); this.aid(dt, input || {}); this.look(this.cx, this.cz); this.impact = 0; this.into = 0;
     for (const w of this.wheels) { const s = this.data.surface ? this.data.surface(w.gx || this.x, w.gz || this.z) : null; if (s) { w.mu = s.mu; w.roll = s.roll; w.soft = s.soft; } }
+    if (this.data.surface) G.limp?.(this);
     for (let i = 0; i < n; i++) this.sub(dt / n);
     this.after(dt);
   }
@@ -304,9 +306,10 @@ class Ground {
   crash(why, into = 0) { if (this.state === 'crashed') return; const v = hypot(this.vx, this.vy, this.vz);
     this.hit = { v: max(v, into), into, vx: this.vx, vy: this.vy, vz: this.vz, J: 0.5 * this.V.m * v * v, x: this.x, y: this.y, z: this.z }; this.state = 'crashed'; this.why = why; }
   contact(hard, dt) {                                     // frame, handlebars, cage, rider and bottomed wheels against the ground
-    const V = this.V, m = this.M, P = this.P ||= []; let n = 0; this.scrape = 0;
+    const V = this.V, m = this.M, P = this.P ||= []; let n = 0, rubV = 2; this.scrape = 0;
     const put = (rx, ry, rz, nx, ny, nz, pen, mu, kind) => { const p = P[n] ||= {}; n++; const vx = this.vx + this.oy * rz - this.oz * ry, vy = this.vy + this.oz * rx - this.ox * rz, vz = this.vz + this.ox * ry - this.oy * rx;
-      Object.assign(p, { rx, ry, rz, nx, ny, nz, mu, kind, jn: 0, tx: 0, ty: 0, tz: 0, K: this.give(rx, ry, rz, nx, ny, nz), v0: -(vx * nx + vy * ny + vz * nz), bias: min(0.4, max(0, pen - 0.01) * 8) }); };
+      Object.assign(p, { rx, ry, rz, nx, ny, nz, mu, kind, jn: 0, tx: 0, ty: 0, tz: 0, K: this.give(rx, ry, rz, nx, ny, nz), v0: -(vx * nx + vy * ny + vz * nz), bias: min(0.4, max(0, pen - 0.01) * 8) });
+      if (kind === 1) { const s = hypot(vx + p.v0 * nx, vy + p.v0 * ny, vz + p.v0 * nz); if (s > rubV) { rubV = s; const g = this.grind ||= {}; g.t = this.clock; g.x = this.cx + rx; g.y = this.cy + ry; g.z = this.cz + rz; g.v = s; } } };
     for (const w of hard) put(w.rx, w.ry, w.rz, w.nx, w.ny, w.nz, w.over, w.un <= 0.5 ? 0.5 : 0, 0);
     const low = this.cy - this.data.ground(this.cx, this.cz);
     if (low < 2.6 || m[4] < 0.5 || this.contacts < 4 || true) for (let i = 0; i < V.body.length; i++) { const [a, b, c] = V.body[i], y = b - V.cg, rx = m[0] * a + m[3] * y + m[6] * c, ry = m[1] * a + m[4] * y + m[7] * c, rz = m[2] * a + m[5] * y + m[8] * c, X = this.cx + rx, Y = this.cy + ry, Z = this.cz + rz;
@@ -320,6 +323,7 @@ class Ground {
       vx = this.vx + this.oy * rz - this.oz * ry; vy = this.vy + this.oz * rx - this.ox * rz; vz = this.vz + this.ox * ry - this.oy * rx; vn = vx * nx + vy * ny + vz * nz; vx -= vn * nx; vy -= vn * ny; vz -= vn * nz; const t = hypot(vx, vy, vz); if (t < 1e-6) continue;
       const kt = this.give(rx, ry, rz, vx / t, vy / t, vz / t); let X = p.tx - vx / kt, Y = p.ty - vy / kt, Z = p.tz - vz / kt; const l = hypot(X, Y, Z), M = p.mu * p.jn, k = l > M ? M / l : 1; X *= k; Y *= k; Z *= k;
       this.push(X - p.tx, Y - p.ty, Z - p.tz, rx, ry, rz); p.tx = X; p.ty = Y; p.tz = Z; }
+    if (worst > 1.5) G.knock?.(this, 'ground', worst, -1, this.x, this.y, this.z);
     if (head > V.headHard) this.bang(max(head, V.hard * head / V.headHard), V.hard, `The rider hit the ground at ${(head * KMH).toFixed(0)} km/h.`);
     else this.bang(worst, V.hard, `Hit the ground at ${worst.toFixed(1)} m/s. The frame takes up to ${V.hard}.`);
   }
@@ -332,11 +336,12 @@ class Ground {
         if (d < o.r) { if (top) { nx = 0; ny = 1; nz = 0; pen = o.y + r - Y; if (i < 4) continue; } else { nx = qx / d; nz = qz / d; ny = 0; pen = o.r - d + r; } }
         else { const hx = X - (o.x + qx / d * o.r), hz = Z - (o.z + qz / d * o.r), hy = top ? Y - o.y : 0, l = hypot(hx, hy, hz) || 1e-6; pen = r - l; nx = hx / l; ny = hy / l; nz = hz / l; }
         if (pen <= 0) continue; const rx = px - nx * r, ry = py - ny * r, rz = pz - nz * r; hitAt(this, null, rx, ry, rz, 0, 0, 0, nx, ny, nz, 0.4, 0.1);
-        this.bang(T3[0], V.bump, `Hit a rock at ${(T3[0] * KMH).toFixed(0)} km/h.`); const k = min(pen, 0.25) * 0.3; this.cx += nx * k; this.cy += ny * k; this.cz += nz * k; } }
+        G.knock?.(this, 'rock', T3[0], i, X, Y, Z); this.bang(T3[0], V.bump, `Hit a rock at ${(T3[0] * KMH).toFixed(0)} km/h.`); const k = min(pen, 0.25) * 0.3; this.cx += nx * k; this.cy += ny * k; this.cz += nz * k; } }
   }
   after(dt) {
+    this.clock += dt; if (this.held > 0) this.held--; if (this.data.walls) G.hitWalls?.(this, this.data, dt);
     const V = this.V, was = this.airborne; if (this.state === 'crashed') { this.gas = 0; }
-    if (this.contacts === 0 && !this.scrape) { this.airTime += dt; if (this.airTime > 0.06) this.airborne = true; }
+    if (this.contacts === 0 && !this.scrape && !this.held) { this.airTime += dt; if (this.airTime > 0.06) this.airborne = true; }
     else { if (was) { this.lastAir = this.airTime; this.landings++; this.touch = this.into; this.bang(this.into, V.hard, `Landed at ${this.into.toFixed(1)} m/s. The suspension takes up to ${V.hard}.`); } this.airTime = 0; this.airborne = false; }
     this.energy = max(0, this.energy - (this.power / 0.85 + 60) * dt / V.batt); this.dist += hypot(this.vx, this.vz) * dt;
     let om = 0, s = 0; for (const w of this.wheels) { om = max(om, abs(w.omega) * w.r); s = max(s, w.slip * min(1, w.vs / 0.8)); } this.rpm = clamp(om / V.vmax, 0, 1); this.slip += (s - this.slip) * min(1, dt / 0.06);
@@ -392,16 +397,7 @@ class Drone {
 
 G.makeVehicle = (kind, o) => kind === 'drone' ? new Drone(o) : kind === 'formula' ? new G.Formula(o) : new Ground(kind, o);   // formula: js/formula.js
 
-// ---------- vehicle against vehicle: one or two spheres each, momentum is kept ----------
-const spheres = v => v.kind === 'drone' ? [[v.x, v.y + 0.3, v.z, 0.5, 0, 0, 0]] : [-1, 1].map(s => { const m = v.M, z = s * v.V.circ[1], y = v.V.ch - v.V.cg, x = m[6] * z + m[3] * y, h = m[7] * z + m[4] * y, b = m[8] * z + m[5] * y; return [v.cx + x, v.cy + h, v.cz + b, v.V.circ[0], x, h, b]; });
-G.collide = vs => {
-  for (let i = 0; i < vs.length; i++) for (let j = i + 1; j < vs.length; j++) { const a = vs[i], b = vs[j]; if (hypot(a.x - b.x, a.y - b.y, a.z - b.z) > a.radius + b.radius + 1) continue;
-    for (const p of spheres(a)) for (const q of spheres(b)) { const dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2], d = hypot(dx, dy, dz) || 1e-6, pen = p[3] + q[3] - d; if (pen <= 0) continue;
-      let nx = dx / d, ny = dy / d, nz = dz / d; hitAt(a, b, p[4] - nx * p[3], p[5] - ny * p[3], p[6] - nz * p[3], q[4] + nx * q[3], q[5] + ny * q[3], q[6] + nz * q[3], nx, ny, nz, 0.25, 0.25); const v = T3[0], M = a.mass + b.mass, say = `Hit another vehicle at ${(v * KMH).toFixed(0)} km/h.`;
-      const k = 0.4 * min(pen, 0.3), A = k * b.mass / M, B = k * a.mass / M; for (const [c, s] of [[a, A], [b, -B]]) { if (c.kind === 'drone') { c.x += nx * s; c.y += ny * s; c.z += nz * s; c.moved = true; } else { c.cx += nx * s; c.cy += ny * s; c.cz += nz * s; } }
-      if (v > 0.5) { a.bang(v * 2 * b.mass / M, a.V?.bump * 1.3 || 1, say); b.bang(v * 2 * a.mass / M, b.V?.bump * 1.3 || 1, say); } }
-    for (const c of [a, b]) if (c.pose) c.pose(); }
-};
+// Vehicle against vehicle and vehicle against walls: js/crash.js
 G.Ground = Ground; G.SPEC = SPEC;                        // SPEC: loaded for Earth
 G.vehicleSpec = specFor;                                // (kind, env): with the driver's mass for that world
 }

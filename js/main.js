@@ -40,7 +40,7 @@ function exPhysics(dt) {
   while (acc >= STEP - 1e-9 && n < 12 * t.speed) { acc -= STEP; n++; for (const c of run.cast) keep(c); const u = t.drive ? t.drive(ex) : cams.steer(ex.active, inp); if (look && n === 1 && !t.drive) u.look = look; ex.step(STEP, u); if (look && !t.drive) u.look = [0, 0]; if (inp?.recover) inp.recover = false; }
   if (look && !n) lookLeft = look;                              // no step this frame: turn on the next one
   for (const c of run.cast) { const v = c.v; if (v === ex.walker) continue; if (v.state === 'crashed' && !c.down) { c.down = true; if (ex.fault(v)?.level !== 'tipped') c.model.smash(v, world.scene); ex.fx.burst(v.x, v.y, v.z, v); if (v === ex.car) { audio.hit(1); cams.bump(.2); } } else if (v.state !== 'crashed') c.down = false; }
-  const hit = ex.active.impact || 0; if (hit > was + 1.5) { audio.hit(Math.min(1, hit / 8)); cams.bump(Math.min(.15, hit * .015)); }
+  const hit = ex.active.impact || 0; if (!G.crashFeel?.(ex.active, audio, cams) && hit > was + 1.5) { audio.hit(Math.min(1, hit / 8)); cams.bump(Math.min(.15, hit * .015)); }
   if (ex.changed) { ex.changed = false; screen('play', { def: run.def, vehicle: ex.kind }); pad.layout(ui.bottom); }
   if (ex.panel) { const p = ex.panel; ex.panel = null; screen(p.name, p.props); }
   const m = ex.mission; if (m?.travel && !film) return trip(m.travel, () => { m.arrive(); ex.keep(); audio.pause(false); if (m.state === 'active') explore(run.def); else endStory(ex, 0); });
@@ -89,7 +89,7 @@ function knocks(r, was) {                                      // sounds, shakes
   for (const c of r.cast) { const v = c.v;
     if (v.state === 'crashed' && !c.down) { c.down = true; c.model.smash(v, world.scene); r.fx.burst(v.x, v.y, v.z, v); if (v.kind === 'drone' && v.hit?.wide) world.dig(v.x, v.z, v.hit.wide, v.hit.depth); if (c === r.me) { audio.hit(1); cams.bump(.2); } }
     else if (v.state !== 'crashed') c.down = false; }
-  const hit = r.me.v.impact || 0; if (hit > was + 1.5) { audio.hit(Math.min(1, hit / 8)); cams.bump(Math.min(.15, hit * .015)); }
+  const hit = r.me.v.impact || 0; if (!G.crashFeel?.(r.me.v, audio, cams) && hit > was + 1.5) { audio.hit(Math.min(1, hit / 8)); cams.bump(Math.min(.15, hit * .015)); }
 }
 const keep = c => { const v = c.v, p = c.was ||= { q: [0, 0, 0, 1] }; p.x = v.x; p.y = v.y; p.z = v.z; p.yaw = v.yaw; if (v.q) for (let i = 0; i < 4; i++) p.q[i] = v.q[i]; };
 // Draws every vehicle where it was at this exact moment, between two physics steps, then puts the true state back.
