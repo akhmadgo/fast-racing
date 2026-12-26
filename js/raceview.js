@@ -8,8 +8,8 @@ G.makeRaceView = (scene, world, ev) => {
   return {
     // help: 'full' whole line, 'some' only where you must slow down, 'off' nothing
     update(help) {
-      const on = help !== 'off' && ev.rules && ev.state !== 'done' && !ev.pit; mesh.visible = !!on; if (!on) return;
-      ev.rules.guide(N, STEP).forEach((o, i) => { const show = help !== 'some' || o.k > 0, y = world.ground(o.x, o.z), fx = -Math.sin(o.yaw), fz = -Math.cos(o.yaw), size = !show ? 0 : Math.min(1, (N - i) / 8) * (1 + i * .012); e.set(Math.atan2(world.ground(o.x + fx * 2, o.z + fz * 2) - y, 2), o.yaw, 0); M.compose(p.set(o.x, y + .04, o.z), q.setFromEuler(e), k.setScalar(size)); mesh.setMatrixAt(i, M); mesh.setColorAt(i, c[o.k]); });
+      const on = help !== 'off' && ev.rules && ev.state !== 'done'; mesh.visible = !!on; if (!on) return;
+      const L = ev.rules.guide(N, STEP); mesh.count = L.length; L.forEach((o, i) => { const show = help !== 'some' || o.k > 0 || ev.pit, y = world.ground(o.x, o.z), fx = -Math.sin(o.yaw), fz = -Math.cos(o.yaw), size = !show ? 0 : Math.min(1, (N - i) / 8) * (1 + i * .012); e.set(Math.atan2(world.ground(o.x + fx * 2, o.z + fz * 2) - y, 2), o.yaw, 0); M.compose(p.set(o.x, y + .04, o.z), q.setFromEuler(e), k.setScalar(size)); mesh.setMatrixAt(i, M); mesh.setColorAt(i, c[o.k]); });
       mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true;
     },
     dispose() { scene.remove(mesh); g.dispose(); m.dispose(); mesh.dispose(); }

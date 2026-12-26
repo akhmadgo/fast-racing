@@ -491,7 +491,7 @@ G.makeEvent = (def, opts = {}) => {
   ev.step = (dt, input) => {
     const hold = ev.state === 'countdown', over = ev.state === 'done';
     rc?.pre(dt);
-    if (hold) { ev.countdown -= dt; if (ev.countdown <= 0) { ev.countdown = 0; ev.state = 'running'; say(def.kind === 'jump' ? 'Go. Build up speed and stay straight.' : pads ? 'Go. Climb first, then fly to the ring.' : 'Go.', pads || def.kind === 'jump' ? 4 : 1.5); } }
+    if (hold) { ev.countdown -= dt; if (ev.countdown <= 0) { ev.countdown = 0; ev.state = 'running'; say(def.kind === 'jump' ? 'Go. Build up speed and stay straight.' : pads ? 'Go. Climb first, then fly to the ring.' : rc ? '' : 'Go.', pads || def.kind === 'jump' ? 4 : 1.5); } }
     else { ev.total += dt; if (!over) ev.clock = rc ? rc.clock() : ev.total; }                // total keeps running for rivals still driving
     if (input && input.recover && !hold && !over) ev.recover();
     for (const u of ev.units) {
@@ -501,6 +501,7 @@ G.makeEvent = (def, opts = {}) => {
       else if (u.player) w = over ? drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : c ? getAuto(0.6).drive(dt, !rc) : {} : input || {};
       else w = rc ? rc.pilot(u, dt) || u.ai.drive(dt, false) : u.ai.drive(dt, u.finished);
       if (rc) w = rc.drive(u, w, dt, input);
+      if (rc && u.player) rc.road(u, w, dt);          // after G.roadHelp
       u.vehicle.step(dt, w);
       if (u.player) edge(u.vehicle);
     }
