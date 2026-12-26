@@ -141,7 +141,9 @@ class Formula extends G.Ground {
         const lim = AP[0] * clamp(0.98 - 1.4 * max(0, abs(ar) / AP[1] - 0.95), -1, 0.98), B = AP[0] * 0.98; want = clamp(want, pf - (ar < 0 ? lim : B), pf + (ar < 0 ? B : lim));
         const slide = max(abs(beta) - 0.09, abs(yr - ask) > 0.25 && sign(yr - ask) === sign(yr) ? (abs(yr - ask) - 0.25) * 0.4 : 0); if (slide > 0) this.gas = min(this.gas, clamp(1 - slide * 7, 0, 1));
         // Stability aid: when the car turns more than asked for, the outer front brake pulls it straight.
-        if (!u.raw) { const d = (x, z) => sign(x) * max(0, abs(x) - z); this.esc = clamp(5 * d(beta, 0.07) + 0.9 * d(yr - ask, 0.15), -1, 1); if (abs(this.esc) > 0.25) this.gas = min(this.gas, 0.1); }
+        // Not while it rubs along a car or a wall and for 0.4 s after: braking one wheel there pulls it further into the other.
+        const rubs = max(this.rub?.t ?? -9, this.grind?.t ?? -9) > (this.clock || 0) - 0.4;
+        if (!u.raw && !rubs) { const d = (x, z) => sign(x) * max(0, abs(x) - z); this.esc = clamp(5 * d(beta, 0.07) + 0.9 * d(yr - ask, 0.15), -1, 1); if (abs(this.esc) > 0.25) this.gas = min(this.gas, 0.1); }
       } else want = clamp(want, pf - AP[0] * 1.3, pf + AP[0] * 1.3);
     }
     want = clamp(want, -V.steer, V.steer); const rate = V.rate * (abs(want) < abs(this.steer) ? 1.7 : 1) / (1 + v / 70) * dt; this.steer += clamp(want - this.steer, -rate, rate);
