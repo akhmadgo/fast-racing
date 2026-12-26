@@ -119,7 +119,7 @@ class Formula extends G.Ground {
         const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 2.8 * v * (road.turn + way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = 0.34 + 0.66 * min(1, abs(st) * 1.8);
         const on = clamp((v - 6) / 6, 0, 1) * clamp((0.75 - abs(road.turn)) / 0.25, 0, 1) * clamp((road.hw + 9 - abs(road.lat)) / 4, 0, 1); st += (clamp(a, -reach, reach) - st) * on; }
     } else this.cmd = st;
-    if (road && v > 12) { const over = v - road.safe; if (over > 0.5) { this.braking = over > 2; brk = max(brk, clamp(over / 3.5, 0, 1)); gas = 0; } else if (over > -2) gas = min(gas, clamp(0.3 - over * 0.35, 0, 1)); }      // brake help
+    if (road && v > (road.car < v ? 3 : 12)) { const over = v - min(road.safe, road.car ?? 99); if (over > 0.5) { this.braking = over > 2; brk = max(brk, clamp(over / 3.5, 0, 1)); gas = 0; } else if (over > -2) gas = min(gas, clamp(0.3 - over * 0.35, 0, 1)); }      // brake help
     this.gas += (gas - this.gas) * min(1, dt / (gas > this.gas ? 0.09 : 0.03)); this.brake += (brk - this.brake) * min(1, dt / 0.05);
     const beta = ff > 3 && !this.airborne ? atan2(side, ff) : 0;
     // The steering input asks for a share of the tightest turn the tyres can hold at this speed, so the wheel turns less and less as
@@ -244,8 +244,8 @@ G.wake = vs => {
 
 // What the driving help knows about the road, for the player's car: call once a step before v.step (race.js does). c: course, u: unit with i and lat.
 // road.k: bend of the road just ahead, 1/m, positive to the right. turn: angle from the car's travel to the road, positive when the road is to the right.
-// safe: speed for the bends ahead with a calm driver, m/s. It is also useful on the display: v.road.safe.
-G.roadHelp = (c, u, env) => {
+// car: speed that keeps the car off the one in front, m/s. safe: speed for the bends ahead with a calm driver, m/s. It is also useful on the display: v.road.safe.
+G.roadHelp = (c, u, env, all = []) => {
   const v = u.vehicle; if (v.kind !== 'formula') return; const R = v.road ||= { k: 0, turn: 0, lat: 0, hw: 0, safe: 99 };
   if (!c.calm) { const { n, ix, yawC, ds } = c, k = new Float64Array(n), m = Math.max(2, Math.round(9 / ds)), big = new Float64Array(n);      // bend of the middle of the road, over 18 m, and the tightest within 6 m
     for (let i = 0; i < n; i++) k[i] = -atan2(sin(yawC[ix(i + m)] - yawC[ix(i - m)]), cos(yawC[ix(i + m)] - yawC[ix(i - m)])) / (2 * m * ds); for (let i = 0; i < n; i++) for (let e = -2; e <= 2; e++) if (abs(k[ix(i + e)]) > abs(big[i])) big[i] = k[ix(i + e)];
@@ -253,6 +253,8 @@ G.roadHelp = (c, u, env) => {
   const i = u.i, s = max(v.speed, 1), at = c.ix(i + Math.round(s * 0.12 / c.ds)), fx = -sin(c.yawC[at]), fz = -cos(c.yawC[at]), hx = s > 4 ? v.vx / s : -sin(v.yaw), hz = s > 4 ? v.vz / s : -cos(v.yaw);
   R.k = c.calm.k[at]; R.turn = clamp(hx * fz - hz * fx, -1, 1); R.lat = u.lat; R.hw = c.hw; const j = i + s * 0.1 / c.ds, a = Math.floor(j), q = v.most ? min(1, v.most / max(FORMULA.grip(s, env, c.mu[i]), 1)) : 1;
   R.safe = (c.calm.plan[c.ix(a)] * (1 - j + a) + c.calm.plan[c.ix(a + 1)] * (j - a)) * sqrt(clamp(q, 0.4, 1)); if (hx * fx + hz * fz < 0.3) { R.turn = 0; R.k = 0; R.safe = 99; }
+  R.car = 99; const m = v.M; for (const o of all) { if (o === v || o.gone) continue; const dx = o.x - v.x, dz = o.z - v.z; if (dx * dx + dz * dz > 14400) continue; const f = -(dx * m[6] + dz * m[8]) - 5.2, r = dx * m[0] + dz * m[2], vf = -(o.vx * m[6] + o.vz * m[8]), T = clamp(f / max(v.vf - vf, 1), 0, 0.7), r1 = r + ((o.vx - v.vx) * m[0] + (o.vz - v.vz) * m[2]) * T;
+    if (f > -2.5 && min(abs(r), abs(r1)) < 1.9) R.car = min(R.car, sqrt(max(0, vf) ** 2 + 2 * 11 * max(0, f - 0.8))); }      // a car right in front: the speed that still allows to stop behind it. Steering out ends this at once
 };
 
 // ---------- computer driver ----------

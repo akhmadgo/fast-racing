@@ -255,7 +255,7 @@ G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust, number 
     if (kind === 'drone') { const k = v.rpm, o = v.craft ? v.craft.rpm : k * 2537; for (const r of rot) { r.g.rotation.y += r.s * min(o * PI / 30 * dt, 1.1); if (broken) continue; r.d.material.opacity = min(1, k * 1.2); for (const m of r.bl) m.visible = k < .55; } return; }
     const w = v.wheels, Q = kind === 'quad';
     for (let i = 0; i < 4; i++) { const m = W[i]; m.h.position.set(w[i].x, w[i].y, w[i].z); m.h.rotation.y = w[i].steer; m.s.rotation.set(-w[i].spin * m.k, m.k > 0 ? 0 : PI, 0, 'YXZ'); }   // the left wheel is the right one turned around, so it spins the other way about its own axle
-    const st = (w[0].steer + w[1].steer) / 2; part.bars.rotation.set(K.tilt, Q ? st * .8 : 0, Q ? 0 : st * (F1 ? 5 : 3.2)); if (F1 && v.tyres && v.tyres.compound !== band) { band = v.tyres.compound; for (const m of W) m.s.geometry = tyre(+m.f, band); }
+    const st = (w[0].steer + w[1].steer) / 2; part.bars.rotation.set(K.tilt, Q ? st * .8 : 0, Q ? 0 : st * (F1 ? 3 : 3.2)); if (F1 && v.tyres && v.tyres.compound !== band) { band = v.tyres.compound; for (const m of W) m.s.geometry = tyre(+m.f, band); }
     for (const m of arms) { const M = m.m; if (m.f1) { const u = w[m.i], dx = abs(u.x) - (P.wid[m.i < 2 ? 0 : 1] / 2 - .06) - m.f1[0], dy = u.y - m.f1[1]; M.position.set(m.k * m.f1[0], m.f1[1], u.z); M.rotation.set(0, m.k > 0 ? 0 : PI, atan2(dy, dx), 'YXZ'); M.scale.x = hypot(dx, dy); continue; } if (m.sw) { const y = (w[2].y + w[3].y) / 2 + .06, y0 = K.swing[0] + .02; M.position.set(0, y0, K.swing[1]); M.rotation.x = -Math.asin(max(-1, min(1, (y - y0) / .44))); continue; }
       if (m.ra) { A1.set(w[2].x + .06, w[2].y, w[2].z); B1.set(w[3].x - .06, w[3].y, w[3].z); span(M); continue; }
       const u = w[m.i]; if (m.tr) { M.position.set(m.k * K.trail[0], K.trail[1], K.trail[2]); const dy = u.y - K.trail[1], dz = u.z - K.trail[2]; M.rotation.x = -atan2(dy, dz); M.scale.z = hypot(dy, dz) / .87; continue; }
@@ -286,13 +286,13 @@ G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust, number 
   function clear() { for (const d of debris) d.scene.remove(d.g); debris.length = 0; }
   function reset() { clear(); broken = false; shown = null; for (const o of all) o.visible = true; }
 
-  return { root, kind, parts: part, material: mat, eye: kind === 'quad' ? [0, 1.44, .28] : kind === 'buggy' ? [0, 1.32, .1] : F1 ? [0, .78, .2] : [0, .2, -.14],
+  return { root, kind, parts: part, material: mat, eye: kind === 'quad' ? [0, 1.44, .28] : kind === 'buggy' ? [0, 1.32, .1] : F1 ? [0, .81, .22] : [0, .2, -.14],
     // world: 'earth' gives desert riding gear, anything else a space suit; it also sets the colour of the dirt. eye: driver's eye point in body axes.
     // hide what would block the driver's own view
     firstPerson,
     // empty seat for a parked vehicle. Independent of firstPerson and kept through smash and reset: only a rider who is on board is thrown off.
     showRider(on) { if (pilot) pilot.g.visible = !!on; },
-    update(v, dt) { root.position.set(v.x, v.y, v.z); root.quaternion.set(v.q[0], v.q[1], v.q[2], v.q[3]); rig(v, dt); const u = mat.userData.u; u.uTail.value = F1 && v.brake <= .05 ? v.boost && v.boost.on ? .7 : performance.now() % 500 < 250 ? 2.4 : .5 : v.brake > .05 || v.hand ? 4 : .7; u.uDirt.value = min(.55, .06 + (v.dist || 0) / 4000); if (broken) { fly(v, dt); if (v.state !== 'crashed') reset(); } },
+    update(v, dt) { root.position.set(v.x, v.y, v.z); root.quaternion.set(v.q[0], v.q[1], v.q[2], v.q[3]); rig(v, dt); const u = mat.userData.u; u.uTail.value = F1 && v.brake <= .05 ? v.boost && v.boost.on ? .7 : performance.now() % 500 < 250 ? 2.4 : .5 : v.brake > .05 || v.hand ? 4 : .7; u.uDirt.value = F1 ? min(.16, .02 + (v.dist || 0) / 90000) : min(.55, .06 + (v.dist || 0) / 4000); if (broken) { fly(v, dt); if (v.state !== 'crashed') reset(); } },
     smash, reset, triangles() { let n = 0; for (const o of all) n += o.geometry.index.count / 3; return n; },
     dispose() { clear(); root.removeFromParent(); mat.dispose(); for (const r of rot) { r.d.geometry.dispose(); r.d.material.dispose(); r.tx.dispose(); } } };
 };

@@ -496,7 +496,7 @@ G.makeEvent = (def, opts = {}) => {
       if (hold) w = drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 };
       else if (u.player) w = over ? drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : c ? getAuto(0.6).drive(dt, true) : {} : input || {};
       else w = u.ai.drive(dt, u.finished);
-      if (u.player && c) { G.roadHelp?.(c, u, env); if (def.vehicle === 'formula' && G.settings?.help) u.vehicle.assist = opts.assist ?? G.settings.help; }
+      if (u.player && c) { G.roadHelp?.(c, u, env, all); if (def.vehicle === 'formula' && G.settings?.help) u.vehicle.assist = opts.assist ?? G.settings.help; }
       u.vehicle.step(dt, w);
       if (u.player) edge(u.vehicle);
     }

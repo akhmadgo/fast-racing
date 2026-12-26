@@ -30,7 +30,7 @@ G.makeCameras = cam => {
     const want = v.yaw + (Math.abs(off) < 1.2 ? off * .6 : 0) + Math.max(-.12, Math.min(.12, (v.oy || 0) * .16)); s.yaw += wrap(want - s.yaw) * ease(dt, 7 + 5 * k); let fov;
     s.push = (s.push || 0) + (Math.max(-1, Math.min(1, (v.gforce ? v.gforce[1] : 0) / 4)) - (s.push || 0)) * ease(dt, 5);      // + speeding up, - braking
     if (sit) {
-      const roof = s.view === 2; tmp.set(...(roof ? [0, 1.28, .78] : eye || [0, .78, .2])); qa.set(...v.q); p.copy(tmp.applyQuaternion(qa)).add(t.set(v.x, v.y, v.z)); cam.position.copy(p); if (!calm) cam.position.y += (roof ? .004 : .003) * k * Math.sin(v.x * 1.7 + v.z * 2.1);
+      const roof = s.view === 2; tmp.set(...(roof ? [0, 1.28, .78] : eye || [0, .81, .22])); qa.set(...v.q); p.copy(tmp.applyQuaternion(qa)).add(t.set(v.x, v.y, v.z)); cam.position.copy(p); if (!calm) cam.position.y += (roof ? .004 : .003) * k * Math.sin(v.x * 1.7 + v.z * 2.1);
       e.set((roof ? -.13 : -.05) + s.lift, s.orbit - Math.max(-.16, Math.min(.16, (v.steer || 0) * -.5)), 0); qa.multiply(new T.Quaternion().setFromEuler(e)); if (s.snap) cam.quaternion.copy(qa); else cam.quaternion.slerp(qa, ease(dt, 30)); fov = roof ? 64 + 10 * k : 68 + 8 * k;
     } else {
       const wide = s.view === 3, dist = (wide ? 11.5 : 6.4 + .5 * k + (calm ? 0 : .45 * s.push)) * s.zoom, a = s.yaw + s.orbit, up = (wide ? 4.4 : 2.15 - .15 * k) * s.zoom + s.lift * dist;
