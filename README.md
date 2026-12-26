@@ -119,7 +119,7 @@ Every mission and race is open from the start. To earn them with medals instead,
 - Holding the brake while sliding sideways may put the vehicle in reverse. This was found by reading the code.
 - You can walk under ships, and drones can fly through roofs.
 - Racing friends has been tested with several browsers on one computer, not yet between two homes. The single-seater race with friends is new and untested, so its penalties and pit stops may differ between players. The buggy race is the safer choice.
-- The single-seater is new, and people have not tried its difficulty yet. In the buggy race on the circuit, race positions sometimes jump.
+- The single-seater is new, and people have not tried its difficulty yet. In the buggy race on the circuit, a test sees cars move more than a metre in one step a few times per race. The cause is not known yet.
 - Race difficulty was set with computer drivers, not people.
 - The full tour takes about 34 minutes on foot. Use **Skip the walk** to shorten it.
 
