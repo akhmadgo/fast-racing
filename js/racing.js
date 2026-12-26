@@ -87,7 +87,7 @@ R.make = (ev, H) => {
   const pits = R.pitLane(data.track), lim = G.raceTools?.LIMITS?.[def.vehicle] || { base: 3, lock: 0.35, r: 1 }, kinds = typeof data.surface(c.pts[0][0], c.pts[0][1])?.kind === 'string';
   const cuts = data.track?.sectors?.length === 2 ? data.track.sectors : [L / 3, L * 2 / 3];
   units.forEach((u, q) => { u.id ??= u.player ? 'me' : u.name || 'car' + q; u.grid0 = u.grid; u.boxN = q; });
-  const byId = id => units.find(u => u.id === id), local = u => !u.vehicle.remote, assist = () => me.vehicle.assist || 'some', fixable = () => !!(pits && me.vehicle.service);
+  const byId = id => units.find(u => String(u.id) === String(id)), local = u => !u.vehicle.remote, assist = () => me.vehicle.assist || 'some', fixable = () => !!(pits && me.vehicle.service);
   let run = 0, total = 0, t0 = 0, tick = 0, judge = 0, best = null, trace = null, rec = null, tyre = null, logN = 0, hintT = 0, seen = {}, best3 = [];
   ev.phase = !isRace ? 'trial' : opts.quali ? 'quali' : 'race'; ev.run = 0; ev.racing = true; ev.ghost = null;
   const flying = () => ev.phase !== 'race', race = () => ev.phase === 'race';
@@ -102,7 +102,9 @@ R.make = (ev, H) => {
   }
   // Recover on the circuit: back on the track where nobody is, and for a moment no other car can touch it. Without this two cars that
   // recover on the same spot hit each other for ever. A broken wing stays broken: the pits mend it.
-  for (const u of units) { const v = u.vehicle, raw = v.recover; if (!raw || v.remote) continue; v.recover = () => rescue(u, raw); }
+  const guard = u => { const v = u.vehicle, raw = v.recover; if (!raw || v.remote || v.guarded) return; v.guarded = true; v.recover = () => rescue(u, raw); }; units.forEach(guard);
+  // Online: this computer goes on with a car that another one drove. Tyre wear is not sent, so it starts with fresh tyres of the same kind.
+  function adopt(u) { guard(u); const v = u.vehicle, inPit = u.pit.in; v.service?.({ tyres: v.tyres?.compound, wing: false }); u.t0 = u.lapTimes.reduce((a, b) => a + b, 0); startLap(u); u.pit = { ...u.pit, in: false, call: inPit, want: false, asked: u.lap, work: 0, done: false }; u.react = u.offT = u.slowT = u.downT = 0; }
   function rescue(u, raw) {
     const v = u.vehicle, H0 = v.health && { ...v.health }; if (u.retired) return v;
     if (!u.player && race() && ev.state === 'running' && !u.finished && broken(v)) { u.retired = true; u.outT = 0; log(u, 'retired', ''); H.say(`${u.name} is out of the race.`, 3); return v; }
@@ -293,14 +295,14 @@ R.make = (ev, H) => {
 
   // ---------- who is where ----------
   const done = u => !u.finished ? u.progress : u.lapsDone >= laps ? 1e12 : u.lapsDone * L;      // a lapped car that was waved off stays behind those still ahead of it on the road
-  const rankKey = (a, b) => (a.retired - b.retired) || (a.finished && b.finished ? b.lapsDone - a.lapsDone || (a.time + a.penalty) - (b.time + b.penalty) : done(b) - done(a)) || a.grid - b.grid;
+  const rankKey = (a, b) => (!!a.left - !!b.left) || (a.retired - b.retired) || (a.finished && b.finished ? b.lapsDone - a.lapsDone || (a.time + a.penalty) - (b.time + b.penalty) : done(b) - done(a)) || a.grid - b.grid;
   function order() {
     if (ev.phase === 'quali') { const f = u => u.qtime ?? 1e8; units.slice().sort((a, b) => f(a) - f(b) || a.grid - b.grid).forEach((u, q) => u.place = q + 1); }
     else units.slice().sort(rankKey).forEach((u, q) => u.place = q + 1); if (!ev.result) ev.place = me.place;
   }
   const passT = (u, s) => { const f = s / HZ, i = Math.floor(f); return i < 0 || i + 1 >= u.traceN ? null : u.trace[i] + (u.trace[i + 1] - u.trace[i]) * (f - i); };   // when u was at s
   function tower(max = 99) {                      // rows for the position list, gap in seconds behind the car in the lead
-    const l = units.slice().sort((a, b) => a.place - b.place), a = l[0];
+    const l = units.filter(u => !u.left).sort((a, b) => a.place - b.place), a = l[0];      // left: that player has gone (online)
     let rows = l.map(u => { let gap = null, note = ''; if (ev.phase === 'quali') { gap = Number.isFinite(u.qtime) ? u.qtime : null; note = u.qtime === Infinity ? 'No time' : gap == null ? 'On track' : ''; } else if (u.retired) note = 'Out'; else if (u.pit.in) note = 'Pit'; else if (u === a) note = 'Leader'; else if (u.finished && a.finished && u.lapsDone < a.lapsDone) note = `${a.lapsDone - u.lapsDone} lap${a.lapsDone - u.lapsDone > 1 ? 's' : ''}`; else if (u.finished && a.finished) gap = u.time + u.penalty - a.time - a.penalty; else { const n = Math.floor((a.sx - u.sx) / L); const t = passT(a, u.sx); if (n >= 1) note = `${n} lap${n > 1 ? 's' : ''}`; else if (t != null && u.sx > 0) gap = Math.max(0, ev.total - t); }
       return { place: u.place, id: u.id, name: u.name, color: u.color, player: !!u.player, gap, note, penalty: u.penalty, finished: u.finished }; });
     if (rows.length > max) { const m = rows.findIndex(r => r.player), from = clamp(m - (max >> 1) + 1, 1, rows.length - max + 1); rows = [rows[0], ...rows.slice(from, from + max - 1)]; } return rows;
@@ -392,12 +394,12 @@ R.make = (ev, H) => {
       if (!s || s.v !== 1) return; const h = s.host;
       if (h && !host) { if (h.phase === 'race' && ev.phase === 'quali') startRace(h.grid); else if (h.quali) ev.quali = { ...h.quali, rows: h.quali.rows.map(r => ({ ...r, player: r.id === me.id })) }; if (ev.state === 'countdown' && h.countdown && Math.abs(h.countdown - ev.countdown) > 0.1) ev.countdown = h.countdown; }
       for (const id in s.rows || {}) { const u = byId(id), r = s.rows[id]; if (!u || local(u)) continue; if (r.finished && !u.finished) { u.lapsDone = r.lapsDone; H.finish(u); }
-        Object.assign(u, { penalty: r.penalty, warnings: r.warnings, falseStart: r.falseStart, stops: r.stops, retired: r.retired, lapTimes: r.lapTimes || [], qtime: r.qtime === -1 ? Infinity : r.qtime }); u.gone = u.vehicle.gone = !!r.gone; u.pit.in = !!r.pit; if (r.finished) { u.time = r.time; u.lapsDone = r.lapsDone; } }
+        Object.assign(u, { penalty: r.penalty, warnings: r.warnings, falseStart: r.falseStart, stops: r.stops, retired: r.retired, lapTimes: r.lapTimes || [], lapsDone: r.lapsDone ?? u.lapsDone, qtime: r.qtime === -1 ? Infinity : r.qtime }); u.gone = u.vehicle.gone = !!r.gone; u.pit.in = !!r.pit; if (r.finished) { u.time = r.time; u.lapsDone = r.lapsDone; } }
     },
     nextTyre() { const v = me.vehicle; if (!v.service || (!race() && ev.state !== 'countdown')) return null; if (ev.state === 'countdown') { tyre = v.tyres?.compound === 'soft' ? 'hard' : 'soft'; v.service({ tyres: tyre, wing: false }); return tyre; } return me.pit.tyre = (me.pit.tyre || nextFor(v)) === 'soft' ? 'hard' : 'soft'; },
     nextIs: () => me.pit.tyre || nextFor(me.vehicle), callPit() { me.pit.call = true; }, wantPit() { if (!rules.mayPit || ev.state !== 'running') return null; if (!me.pit.want && me.lap >= laps) { H.say('This is the last lap. A stop would only cost you time.', 4); return false; } me.pit.want = !me.pit.want; me.pit.off = 0; H.say(me.pit.want ? 'Pit stop at the end of this lap. The line will lead you in.' : 'No pit stop. Carry on racing.', 4); return me.pit.want; }, get mayPit() { return fixable() && race() && !me.finished && !me.pit.in; }, get wantsPit() { return !!me.pit.want; }, skipQuali() { if (ev.phase === 'quali' && host) startRace(null); }, startRace
   };
-  return { restart, spot, pre, post, pilot, drive, road, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0)).map(u => u.vehicle),
+  return { restart, adopt, spot, pre, post, pilot, drive, road, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0)).map(u => u.vehicle),
     clock: () => !flying() ? ev.total : me.passed < 0 ? 0 : lapTime(me) };
 };
 }

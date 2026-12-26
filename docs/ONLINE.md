@@ -50,6 +50,17 @@ Everybody has the same list of players, in the order they joined, with each one'
 
 A host that slept and wakes up finds nobody, and joins the others again through the link.
 
+## The circuit
+
+`circuit-gp` is the first choice in the room, with 1 to 5 laps. Qualifying is not offered online.
+
+- The start lights need no message: the wait before they go out comes from the shared seed, and "Go" is one moment on the host's clock (`Race.lead` seconds after the count starts).
+- Every computer judges the cars it drives: track limits, false start, pit stops. It sends the result as `rules` (twice a second and after every new entry in `ev.rules.log`). The host passes the rows on. Everybody checks them with `ruleRow`, and `ev.rules.apply()` shows them. Who has finished and who has left comes only from the host's table.
+- `finish` also carries the laps driven and the penalty seconds. When the winner is home, a slower car finishes at the end of its lap, with fewer laps. The order is laps first, then time plus penalty.
+- A car that has just recovered carries the flag `free`. No car can touch it on any computer.
+- After a change of host the new one has every row already. The computer rivals go on with fresh tyres of the same kind, because wear is not sent.
+- Fast cars are moved to the present with their turn and with their braking. Measured in Node at 150 ms, 30 ms jitter and 5% loss, up to 91 m/s: median error 0.09 m, 95% 0.8 m, 99% 2 m.
+
 ## Trust
 
 Everything that arrives is treated as hostile: size and rate limits, types, ranges and finite numbers are checked before use. The host takes a car state only for the sender's own car. Too many bad messages end the connection. Names are cut to 16 characters, cleaned and always shown as text. There is no chat.

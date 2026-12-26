@@ -391,7 +391,7 @@ G.makeEvent = (def, opts = {}) => {
   const KEPT = ['cx', 'cy', 'cz', 'vx', 'vy', 'vz', 'ox', 'oy', 'oz', 'state', 'why', 'hit', 'damage', 'impact', 'impacts', 'health'], kept = new Map();
   // Remote vehicles push the local ones and are never moved or damaged here: their own computer does that.
   function collideOnline(dt) {
-    const live = ev.units.filter(u => !u.gone && !u.away).map(u => u.vehicle), near = rc ? rc.solid(live) : live; if (near.length < 2 || !G.collide) return;
+    const live = ev.units.filter(u => !u.gone && !u.away).map(u => u.vehicle), near = rc ? rc.solid(live).filter(v => live.includes(v)) : live; if (near.length < 2 || !G.collide) return;
     for (const v of near) if (v.remote) { const k = kept.get(v) || {}; for (const n of KEPT) k[n] = v[n]; if (v.health) k.health = { ...v.health, susp: [...(v.health.susp || [])] }; kept.set(v, k); }
     G.collide(near, dt); for (const v of near) if (v.remote) { const k = kept.get(v); for (const n of KEPT) if (k[n] !== undefined) v[n] = k[n]; v.pose?.(); }
   }
@@ -560,10 +560,10 @@ G.makeEvent = (def, opts = {}) => {
   ev.need = need; ev.project = project;
   ev.adopt = id => {                              // the computer that drove this unit has gone: this one carries on from what it last saw
     const u = ev.units.find(q => q.id === id), v = u?.vehicle; if (!u || !u.remote || u.gone) return; u.remote = u.away = v.remote = false; u.adopted = true; u.missed = u.behind = false; u.px = v.x; u.py = v.y; u.pz = v.z;
-    for (const w of v.wheels) w.ux = w.uy = 0; v.hand = v.hold = false; u.ai = (drone ? makePilot : makeDriver)(ev, u, u.skill, u, seed * 101 + u.grid * 13); if (u.finished) return;
+    for (const w of v.wheels) w.ux = w.uy = 0; v.hand = v.hold = false; rc?.adopt(u); u.ai = (drone ? makePilot : makeDriver)(ev, u, u.skill, u, seed * 101 + u.grid * 13); if (u.finished) return;
     locate(u); while (u.passed < need && u.s > gateS(u.passed + 1)) ev.setPassed(u, u.passed + 1); if (u.passed >= need) finish(u);     // it may have rolled through a gate since the last news
   };
-  ev.drop = id => { const u = ev.units.find(q => q.id === id); if (u && !u.player) { u.gone = true; u.vehicle.x = 1e6; ev.rivals = ev.units.filter(q => !q.player && !q.gone); } };
+  ev.drop = id => { const u = ev.units.find(q => q.id === id); if (u && !u.player) { u.gone = u.left = true; u.vehicle.x = 1e6; ev.rivals = ev.units.filter(q => !q.player && !q.gone); } };
   ev.skip = s => { if (ev.state === 'countdown') { const k = Math.min(s, ev.countdown); ev.countdown -= k; s -= k; } ev.total += s; if (ev.state !== 'done') ev.clock = ev.total; };
   ev.setPassed = (u, k) => { u.passed = clamp(k, 0, need); u.lap = c && c.closed ? Math.min(laps, Math.floor(u.passed / G0) + 1) : 1; u.next = u.passed >= need ? u.next : c && c.closed ? (u.passed + 1) % G0 : u.passed + 1; };
   ev.standings = () => ev.units.slice().sort((a, b) => a.place - b.place).map(u => ({ place: u.place, name: u.name, color: u.color, player: !!u.player, lap: u.lap, finished: u.finished, gap: u.finished ? 0 : (ev.units.reduce((m, w) => Math.max(m, w.progress), 0) - u.progress) }));

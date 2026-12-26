@@ -10,7 +10,7 @@
 // Everything that arrives is untrusted: sizes, rates, types and ranges are checked first, and a guest can only speak for its own car.
 {
 globalThis.G ??= {};
-const VERSION = 1, MAX_PEOPLE = 6, MAX_CARS = 8, RATE = 1 / 30, PUBLIC = 'https://akhmadgo.github.io/planet-racers/';
+const VERSION = 2, MAX_PEOPLE = 6, MAX_CARS = 8, RATE = 1 / 30, PUBLIC = 'https://akhmadgo.github.io/planet-racers/';
 const COLORS = ['#e6542c', '#2f7fd6', '#2fa36b', '#f0c23c', '#8a5bd0', '#36b5c4', '#d65fa0', '#e8e2d8'], BOT_COLORS = ['#7b8a99', '#9a6b3f', '#4f5d2f', '#5a3b52', '#b9a88f'];
 const { sqrt, abs, min, max, hypot, sin, cos, atan, atan2, exp, PI } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const isNum = (v, a, b) => typeof v === 'number' && v >= a && v <= b, isInt = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
@@ -30,7 +30,7 @@ const courseLength = d => { const p = d.points || []; let L = 0; for (let i = 1;
 
 // ---------- car states: 71 bytes each, little endian ----------
 const HEAD = 3, SIZE = 71, MAGIC = 0x50;
-const F = { air: 1, crashed: 2, hand: 4, away: 8, done: 16, boost: 32, hard: 64 };
+const F = { air: 1, crashed: 2, hand: 4, away: 8, done: 16, boost: 32, hard: 64, free: 128 };      // free: just recovered, no car can touch it
 const B8 = v => Math.round(clamp(v || 0, 0, 1) * 255), S8 = v => Math.round(clamp(v || 0, -1, 1) * 127), S16 = (v, k) => Math.round(clamp((v || 0) * k, -32767, 32767));
 function encode(race, list) {
   const n = min(list.length, MAX_CARS), b = new ArrayBuffer(HEAD + n * SIZE), d = new DataView(b); d.setUint8(0, MAGIC); d.setUint8(1, race & 255); d.setUint8(2, n);
@@ -53,7 +53,7 @@ const HP = v => { const h = v.health, s = h?.susp || []; return h ? [h.fwing, h.
 function readCar(u, t, away) {                             // the state of a car that this computer drives
   const v = u.vehicle, w = v.wheels, V = v.V, was = u.net ||= { tele: 0 }; if (was.x !== undefined && hypot(v.cx - was.x, v.cz - was.z) > 3 + v.speed * 0.5 || was.down && v.state !== 'crashed') was.tele++; was.x = v.cx; was.z = v.cz; was.down = v.state === 'crashed';
   return { id: u.id, t, p: [v.cx, v.cy, v.cz], q: [...v.q], v: [v.vx, v.vy, v.vz], o: [v.ox, v.oy, v.oz], steer: v.steer, gas: v.gas, brake: v.brake, lx: v.leanX, lz: v.leanZ, comp: w.map((q, i) => q.comp / V.travel[i >> 1]), om: w.map(q => q.omega),
-    flags: (v.airborne ? F.air : 0) | (v.state === 'crashed' ? F.crashed : 0) | (v.hand ? F.hand : 0) | (away ? F.away : 0) | (u.finished ? F.done : 0) | (v.boost?.on ? F.boost : 0) | (v.tyres?.compound === 'hard' ? F.hard : 0),
+    flags: (v.airborne ? F.air : 0) | (v.state === 'crashed' ? F.crashed : 0) | (v.hand ? F.hand : 0) | (away ? F.away : 0) | (u.finished ? F.done : 0) | (v.boost?.on ? F.boost : 0) | (v.tyres?.compound === 'hard' ? F.hard : 0) | (u.free > 0 ? F.free : 0),
     touch: w.reduce((n, q, i) => n | (q.contact ? 1 << i : 0), 0), slip: v.slip, damage: v.damage, energy: v.energy, health: HP(v), gear: clamp(v.gear | 0, -1, 8), revs: v.revs ?? v.rpm, passed: u.passed, tele: was.tele };
 }
 
@@ -80,8 +80,11 @@ class Track {
   place(v, now, dt) {                                      // puts the car where it should be at race time now
     this.delay += (clamp(this.age + 2.5 * this.dev + 0.035, 0.04, 0.45) - this.delay) * min(1, dt * 1.5);
     const s = this.sample(now - this.delay); if (!s) return; const g = v.data.ground, air = !!(s.flags & F.air), crashed = !!(s.flags & F.crashed), quiet = now - s.t > LEAD + 0.05, L = clamp(now - s.t, 0, LEAD) * (crashed ? 0.4 : 1);
-    const w = clamp(s.o[1], -3, 3), h = w * L / 2, b = air || abs(w) > 1.2 ? 0 : h, c1 = cos(b), s1 = sin(b), c2 = cos(2 * b), s2 = sin(2 * b), [vx, vy, vz] = s.v, X = (vx * c1 + vz * s1) * L, Z = (vz * c1 - vx * s1) * L;
-    const p = [s.p[0] + X, s.p[1], s.p[2] + Z]; let q = s.q, V = [vx * c2 + vz * s2, vy, vz * c2 - vx * s2];
+    const w = clamp(s.o[1], -3, 3), h = w * L / 2, b = air || abs(w) > 1.2 ? 0 : h, c1 = cos(b), s1 = sin(b), c2 = cos(2 * b), s2 = sin(2 * b), [vx, vy, vz] = s.v;
+    // braking and gaining speed go on as they were: at 80 m/s a single-seater loses 10 m/s in the time the news takes
+    const sp = hypot(vx, vz), e = this.sample(s.t - 0.1), T = e && e.tele === s.tele && !air && !crashed && sp > 3 ? s.t - e.t : 0, gain = T > 0.03 ? clamp((sp - hypot(e.v[0], e.v[2])) / T, -55, 15) * L / sp : 0, k1 = max(0.2, 1 + gain / 2), k2 = max(0.05, 1 + gain);
+    const X = (vx * c1 + vz * s1) * L * k1, Z = (vz * c1 - vx * s1) * L * k1;
+    const p = [s.p[0] + X, s.p[1], s.p[2] + Z]; let q = s.q, V = [(vx * c2 + vz * s2) * k2, vy, (vz * c2 - vx * s2) * k2];
     if (L > 0.001 && hypot(vx, vz) > 0.3) {
       const g0 = g(s.p[0], s.p[2]), g1 = g(p[0], p[2]); q = qmul([0, sin(h), 0, cos(h)], q);
       if (air) { V[1] = vy - v.env.g * L; p[1] = max(s.p[1] + vy * L - v.env.g * L * L / 2, g1 + min(0.3, s.p[1] - g0)); }
@@ -90,7 +93,7 @@ class Track {
     if (quiet) { const k = max(0, 1 - (now - s.t - LEAD) * 3); V = V.map(e => e * k); }
     // corrections: whatever the target moved beyond its own speed becomes an offset that fades out
     // Sideways that is an offset over the ground; the height above the ground is smoothed by itself, so the car never sinks in.
-    const z = this.last, off = this.off, go = z && z.tele === s.tele; if (go) { for (const i of [0, 2]) off[i] = (off[i] + z.p[i] + V[i] * dt - p[i]) * exp(-dt / 0.12); if (hypot(off[0], off[2]) > 12) off.fill(0); } else off.fill(0);
+    const z = this.last, off = this.off, go = z && z.tele === s.tele; if (go) { for (const i of [0, 2]) off[i] = (off[i] + z.p[i] + V[i] * dt - p[i]) * exp(-dt / 0.12); if (hypot(off[0], off[2]) > 12 + sp * 0.25) off.fill(0); } else off.fill(0);
     const high = p[1] - g(p[0], p[2]); this.high = go ? this.high + (high - this.high) * (1 - exp(-dt / 0.04)) : high;
     const turn = go ? mix4(z.q, q, 1 - exp(-dt / 0.035)) : q; this.last = { p, q: turn, tele: s.tele };
     v.cx = p[0] + off[0]; v.cz = p[2] + off[2]; v.cy = g(v.cx, v.cz) + this.high; [v.vx, v.vy, v.vz] = V; [v.ox, v.oy, v.oz] = s.o; for (let i = 0; i < 4; i++) v.q[i] = turn[i]; v.basis(); v.pose();
@@ -113,30 +116,36 @@ class Track {
 
 // ---------- one race, the same object on every computer ----------
 class Race {
-  constructor(sess, m) { Object.assign(this, { sess, no: m.race, seed: m.seed, def: eventDef(m.event, m.laps), grid: m.grid, at: null, table: null, final: false, tracks: new Map(), ev: null, t: -3, sent: -9, told: false, latest: new Map(), started: false });
+  constructor(sess, m) { Object.assign(this, { sess, no: m.race, seed: m.seed, def: eventDef(m.event, m.laps), grid: m.grid, at: null, table: null, final: false, tracks: new Map(), ev: null, sent: -99, told: false, latest: new Map(), rules: new Map(), ruled: 0, logN: 0 });
+    this.circuit = !!G.Racing?.on(this.def); this.lead = this.circuit ? G.Racing.lightPlan(this.seed, 1).total : 3; this.t = -this.lead; this.wait = this.circuit ? 200 : WAIT;      // lead: seconds from the start of the count to Go. Everybody works out the same moment for the lights
     for (const g of m.grid) if (!this.mine(g)) this.tracks.set(g.id, new Track()); }
   mine(g) { return g.id === this.sess.id || g.driver && this.sess.role === 'host'; }
   players() { return this.grid.map(g => ({ id: g.id, name: g.name, color: g.color, driver: g.driver, skill: g.skill, control: g.id === this.sess.id ? 'me' : g.driver && this.sess.role === 'host' ? 'ai' : 'remote' })); }
-  place = (u, dt) => { const k = this.tracks.get(u.id); if (!k) return; const s = k.newest; k.place(u.vehicle, this.t, dt); if (s) { u.away = !!(s.flags & F.away) || this.t - s.t > 1.2; if (!u.finished) this.ev.setPassed(u, s.passed); } };
-  left() { const T = this.table?.filter(r => r.st === 'done' && r.id < 100).map(r => r.ms / 1000); return T?.length && !this.final && this.at != null ? max(0, WAIT - (this.t - min(...T))) : null; }      // seconds before the race is closed for those still driving
+  place = (u, dt) => { const k = this.tracks.get(u.id); if (!k) return; const s = k.newest; k.place(u.vehicle, this.t, dt); if (s) { u.free = s.flags & F.free ? 1 : 0; u.away = !!(s.flags & F.away) || this.t - s.t > 1.2; if (!u.finished) this.ev.setPassed(u, s.passed); } };
+  left() { const T = this.table?.filter(r => r.st === 'done' && r.id < 100).map(r => r.ms / 1000); return T?.length && !this.final && this.at != null ? max(0, this.wait - (this.t - min(...T))) : null; }      // seconds before the race is closed for those still driving
   bind(ev) { this.ev = ev; this.apply(); this.promote(); }
   promote() { if (this.sess.role !== 'host') return; for (const g of this.grid) if (g.driver) { this.ev?.adopt(g.id); this.tracks.delete(g.id); } }      // this computer became the host: the computer rivals are ours now
   time(local) { return this.at == null ? null : (this.sess.clock(local) - this.at) / 1000; }           // seconds since Go, negative during the countdown
   after(t) {                                               // once per physics step, t = race time of the step just made
     this.t = t; const ev = this.ev, me = ev.units.find(u => u.player); me.away = this.sess.away;
-    if (!this.told && ev.result) { this.told = true; const best = me.lapTimes.length ? Math.round(min(...me.lapTimes) * 1000) : null, ms = me.finished ? Math.round(me.time * 1000) : null; this.result = { ms, best }; this.sess.finished(this, ms, best); }
+    if (!this.told && ev.result) { this.told = true; const best = me.lapTimes.length ? Math.round(min(...me.lapTimes) * 1000) : null, ms = me.finished ? Math.round(me.time * 1000) : null; this.result = { ms, best, laps: this.circuit ? me.lapsDone : this.def.laps, pen: this.circuit ? me.penalty : 0 }; this.sess.finished(this, this.result); }
+    if (this.circuit) { const n = ev.rules.log.at(-1)?.n || 0; if (t - this.ruled > 0.5 || n !== this.logN) { this.ruled = t; this.logN = n; for (const u of ev.units) if (!u.remote) this.rules.set(u.id, ruleRow(ev.rules.snapshot().rows[u.id], this.def.laps)); this.sess.rules(this); } }
     if (t - this.sent < RATE - 1e-4) return; this.sent = t - this.sent > 0.2 ? t : this.sent + RATE; this.sess.states(this, t);
   }
   take(s, from) {                                          // a snapshot of somebody else's car
     const k = this.tracks.get(s.id); if (!k || this.at == null) return false; const now = this.time(); return k.push(s, max(now, this.t));
   }
+  // Penalties, stops, laps and tyres of the cars that other computers judge. Who has finished and who has left is up to the host's table.
+  applyRules() { const ev = this.ev; if (!ev?.rules) return; const rows = {}; for (const [id, r] of this.rules) { const u = ev.units.find(q => q.id === id); if (r && u?.remote) rows[id] = { ...r, finished: false, gone: !!u.left || r.gone && !!u.driver, retired: r.retired && !!u.driver, lapsDone: u.finished ? u.lapsDone : r.lapsDone }; } ev.rules.apply({ v: 1, rows }); }
   apply() {                                                // what the host's table says about the cars
-    const ev = this.ev; if (!ev || !this.table) return; for (const r of this.table) { const u = ev.units.find(q => q.id === r.id); if (!u || u.player) continue; if (r.st === 'left' && !u.gone) ev.drop(u.id); if (r.st === 'done' && u.remote) { u.finished = true; u.time = r.ms / 1000; ev.setPassed(u, ev.need); } }
+    const ev = this.ev; if (!ev || !this.table) return; for (const r of this.table) { const u = ev.units.find(q => q.id === r.id); if (!u || u.player) continue; if (r.st === 'left' && !u.gone) ev.drop(u.id); if (r.st === 'done' && u.remote) { u.finished = true; u.time = r.ms / 1000; ev.setPassed(u, ev.need); if (this.circuit) { u.lapsDone = r.laps; u.penalty = r.pen; } } }
   }
   rows() { const T = this.table || this.grid.map(g => ({ id: g.id, st: 'race' })); return T.map((r, i) => { const g = this.grid.find(q => q.id === r.id); return { ...r, place: i + 1, name: g.name, color: g.color, bot: !!g.driver, me: g.id === this.sess.id }; }); }
 }
 
 // ---------- both roles ----------
+const ruleRow = (r, laps) => !r || typeof r !== 'object' ? null : { penalty: isNum(r.penalty, 0, 600) ? r.penalty : 0, warnings: isInt(r.warnings, 0, 999) ? r.warnings : 0, falseStart: r.falseStart === true, stops: isInt(r.stops, 0, 99) ? r.stops : 0, retired: r.retired === true, gone: r.gone === true, lapsDone: isInt(r.lapsDone, 0, laps) ? r.lapsDone : 0, lapTimes: Array.isArray(r.lapTimes) ? r.lapTimes.slice(0, laps).filter(t => isNum(t, 1, 36000)) : [], qtime: null, pit: r.pit === true };
+const newRow = g => ({ id: g.id, st: 'race', ms: null, best: null, laps: 0, pen: 0 });
 const bucket = (rate, burst) => { let n = burst, t = null; return now => { if (t !== null) n = min(burst, n + (now - t) / 1000 * rate); t = now; if (n < 1) return false; n--; return true; }; };
 const parse = s => { if (typeof s !== 'string' || s.length > 6000) return null; try { const m = JSON.parse(s); return m && typeof m === 'object' && !Array.isArray(m) && typeof m.k === 'string' ? m : null; } catch { return null; } };
 const nothing = () => {};
@@ -179,7 +188,7 @@ G.makeHost = ({ me, now, random = Math.random, on = nothing, resume = null, pid 
     const p = people.find(q => q !== self && q.id === m.id && q.pid && q.pid === g.link.pid); if (!p) return hello(g, m); if (m.v !== VERSION) return refuse(g, 'version');
     const old = p.g, quiet = now() - p.heard; pending.delete(g); if (old) { old.out = true; old.link.close(); } Object.assign(p, { link: g.link, g, lost: 0, heard: now(), ready: m.ready === true, away: m.away === true }); g.p = p; if (isInt(m.race, 0, 1e6)) raceNo = max(raceNo, m.race);
     const live = race && race.grid.some(q => q.id === p.id) && race.table.find(q => q.id === p.id).st !== 'left'; send(p, { k: 'welcome', v: VERSION, id: p.id, race: live ? race.no : 0 }); send(p, { k: 'room', ...view() });
-    if (live) { if (m.race !== race.no) send(p, race.load); if (m.race === race.no && m.loaded === true) p.loaded = race.no; if (race.at == null && m.race === race.no && isNum(m.at, clk() - 9000, clk() + 9000)) { race.at = m.at; room.phase = 'race'; on('go', race); } if (race.at != null) send(p, { k: 'go', race: race.no, at: race.at }); send(p, { k: 'table', race: race.no, final: race.final, rows: race.table }); if (m.race === race.no && m.done && typeof m.done === 'object' && inRace(p)) home(p, m.done.ms, m.done.best, quiet + 15000); }       // it may have crossed the line while nobody heard it, not long before
+    if (live) { if (m.race !== race.no) send(p, race.load); if (m.race === race.no && m.loaded === true) p.loaded = race.no; if (race.at == null && m.race === race.no && isNum(m.at, clk() - 9000, clk() + 6000 + race.lead * 1000)) { race.at = m.at; room.phase = 'race'; on('go', race); } if (race.at != null) send(p, { k: 'go', race: race.no, at: race.at }); send(p, { k: 'table', race: race.no, final: race.final, rows: race.table }); if (m.race === race.no && m.done && typeof m.done === 'object' && inRace(p)) home(p, m.done, quiet + 15000); for (const [id, r] of race.rules) if (r) send(p, { k: 'rules', race: race.no, rows: { [id]: r } }); }       // it may have crossed the line while nobody heard it, not long before
     change(); flush();
   }
   function gone(g) { pending.delete(g); if (g.out) return; g.out = true; const p = g.p; if (p) bury(p); }
@@ -189,7 +198,8 @@ G.makeHost = ({ me, now, random = Math.random, on = nothing, resume = null, pid 
     ping(p, m) { if (!isNum(m.a, 0, 1e15)) return false; if (isInt(m.rtt, 0, 9999) && abs(m.rtt - p.ping) > 20) { p.ping = m.rtt; change(); } send(p, { k: 'pong', a: m.a, b: clk() }); },
     away(p, m) { p.away = m.on === true; change(); },
     loaded(p, m) { if (race && m.race === race.no) p.loaded = race.no; },
-    finish(p, m) { if (!race || m.race !== race.no || !inRace(p)) return; home(p, m.ms, m.best); },
+    finish(p, m) { if (!race || m.race !== race.no || !inRace(p)) return; home(p, m); },
+    rules(p, m) { if (!race?.circuit || m.race !== race.no || !inRace(p)) return; const r = ruleRow(m.row, race.def.laps); if (!r) return false; race.rules.set(p.id, r); race.applyRules(); },
     leave(p) { const g = p.g; gone(g); g.link.close(); }
   };
 
@@ -201,33 +211,36 @@ G.makeHost = ({ me, now, random = Math.random, on = nothing, resume = null, pid 
   S.canStart = () => room.phase === 'lobby' && people.some(p => p !== self && p.ready);
   S.start = () => {                                        // everybody who is ready; the others watch the lobby and join the next one
     if (!S.canStart()) return false; const who = people.filter(p => p === self || p.ready), d = eventDef(room.event, room.laps), bots = clamp(room.bots, 0, MAX_CARS - who.length), names = [...new Set([...(d.rivals || []).map(r => Array.isArray(r) ? r[0] : r), ...Object.keys(G.DRIVERS)])].slice(0, bots);
-    const skill = id => { const r = (d.rivals || []).find(q => Array.isArray(q) && q[0] === id); return r ? r[1] : 0.3; };
+    const skill = id => { const i = (d.rivals || []).findIndex(q => Array.isArray(q) && q[0] === id); return i < 0 ? 0.3 : d.levels?.[G.settings?.help]?.[i] ?? d.rivals[i][1]; };      // as strong as the host's driving help asks for
     const grid = [...who.map(p => ({ id: p.id, name: p.name, color: p.color })), ...names.map((id, i) => ({ id: 100 + i, name: G.DRIVERS[id].name, color: BOT_COLORS[i], driver: id, skill: skill(id) }))];
     for (let i = grid.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [grid[i], grid[j]] = [grid[j], grid[i]]; }
-    const m = { k: 'load', race: ++raceNo, seed: 1 + Math.floor(random() * 1e6), event: d.id, laps: d.laps, grid }; race = new Race(S, m); race.load = m; race.table = grid.map(g => ({ id: g.id, st: 'race', ms: null, best: null })); firstHome = null; deadline = now() + LOADING; room.phase = 'loading';
+    const m = { k: 'load', race: ++raceNo, seed: 1 + Math.floor(random() * 1e6), event: d.id, laps: d.laps, grid }; race = new Race(S, m); race.load = m; race.table = grid.map(newRow); firstHome = null; deadline = now() + LOADING; room.phase = 'loading';
     for (const p of people) { p.loaded = 0; p.passed = 0; if (who.includes(p) && p !== self) { p.ready = false; send(p, m); } } change(); flush(); on('load', race); return true;
   };
   S.loaded = () => { self.loaded = race?.no; };
-  function go() { for (const p of people) if (p.loaded !== race.no && inRace(p)) mark(p.id, 'left', true); race.at = clk() + 3800; room.phase = 'race'; all({ k: 'go', race: race.no, at: race.at }); table(); change(); flush(); on('go', race); }
+  function go() { for (const p of people) if (p.loaded !== race.no && inRace(p)) mark(p.id, 'left', true); race.at = clk() + 800 + race.lead * 1000; room.phase = 'race'; all({ k: 'go', race: race.no, at: race.at }); table(); change(); flush(); on('go', race); }
 
   // ----- the race: the host decides the order from the finish times -----
   function mark(id, st, quietly) { const r = race && !race.final && race.table.find(q => q.id === id); if (!r || r.st !== 'race') return; r.st = st; if (!quietly) table(); }
-  function home(p, ms, best, late) {
-    const r = race.table.find(q => q.id === p.id); if (!r || r.st !== 'race' || race.at == null) return; const t = race.time() * 1000, need = race.ev?.need || 0;
-    if (ms === null || !isInt(ms, 1, 36e6) || ms < quickest(race.def) || p !== self && !late && p.passed < need - 3) r.st = 'dnf';                                           // out of time, or faster than any car here can drive
-    else { r.st = 'done'; r.ms = p === self ? ms : clamp(ms, Math.round(t - (late || 8000)), Math.round(t + 250)); r.best = isInt(best, 1000, r.ms) ? best : null; firstHome ??= race.time(); }
+  function home(p, { ms, best, laps, pen }, late) {
+    const r = race.table.find(q => q.id === p.id); if (!r || r.st !== 'race' || race.at == null) return; const t = race.time() * 1000, need = race.ev?.need || 0, all = race.def.laps;
+    // On the circuit the race ends for everybody once the winner is home, so a slower car may finish with fewer laps.
+    if (!race.circuit) laps = all; const part = isInt(laps, 1, all) && (laps === all || race.table.some(q => q.st === 'done' && q.laps === all)) ? laps / all : 0;
+    if (ms === null || !isInt(ms, 1, 36e6) || !part || ms < quickest(race.def) * part || p !== self && !late && p.passed < need * part - 3) r.st = 'dnf';                                           // out of time, or faster than any car here can drive
+    else { r.st = 'done'; r.ms = p === self ? ms : clamp(ms, Math.round(t - (late || 8000)), Math.round(t + 250)); r.best = isInt(best, 1000, r.ms) ? best : null; r.laps = laps; r.pen = race.circuit && isNum(pen, 0, 600) ? pen : 0; firstHome ??= race.time(); }
     table();
   }
-  S.finished = (q, ms, best) => home(self, ms, best);
+  S.finished = (q, r) => home(self, r);
+  S.rules = q => { q.applyRules(); all({ k: 'rules', race: q.no, rows: Object.fromEntries([...q.rules].filter(e => e[1])) }); };
   function table() {
     if (!race?.table) return; const T = race.table, human = r => r.id < 100, busy = T.some(r => human(r) && r.st === 'race');
-    if (!busy && race.at != null && !race.final) { race.final = true; for (const r of T) if (r.st === 'race') { const u = race.ev?.units.find(q => q.id === r.id), ms = u && race.ev.project(u) * 1000; if (ms > 0 && Number.isFinite(ms)) { r.ms = max(Math.round(ms), Math.round(race.t * 1000)); r.st = 'est'; } else r.st = 'dnf'; } room.phase = 'lobby'; change(); }
-    const rank = { done: 0, est: 0, race: 1, dnf: 2, left: 3 }; T.sort((a, b) => rank[a.st] - rank[b.st] || (a.ms || 0) - (b.ms || 0) || a.id - b.id);
+    if (!busy && race.at != null && !race.final) { race.final = true; const C = race.circuit && race.ev?.rules.classification(); for (const r of T) if (r.st === 'race') { const u = race.ev?.units.find(q => q.id === r.id), c = C && C.find(q => q.id === r.id), ms = c ? (c.status === 'retired' ? 0 : (c.time - c.penalty) * 1000) : u && race.ev.project(u) * 1000; if (ms > 0 && Number.isFinite(ms)) { r.laps = c ? c.laps : race.def.laps; r.pen = c ? c.penalty : 0; r.ms = r.laps < race.def.laps ? Math.round(ms) : max(Math.round(ms), Math.round(race.t * 1000)); r.st = 'est'; } else r.st = 'dnf'; } room.phase = 'lobby'; change(); }
+    const rank = { done: 0, est: 0, race: 1, dnf: 2, left: 3 }; T.sort((a, b) => rank[a.st] - rank[b.st] || b.laps - a.laps || (a.ms || 0) + a.pen * 1000 - (b.ms || 0) - b.pen * 1000 || a.id - b.id);
     all({ k: 'table', race: race.no, final: race.final, rows: T }); race.apply(); on('table', race); flush();
   }
   S.endRace = () => { if (!race || race.final || race.at == null) return; for (const r of race.table) if (r.id < 100 && r.st === 'race') r.st = 'dnf'; table(); };
   S.states = (q, t) => {                                   // one packet per guest: my car, the computer rivals and the news from the other guests
-    if (race !== q || race.final && race.t - (q.quietAt ??= race.t) > 3) return; const own = []; for (const u of q.ev.units) if (!u.remote && !u.gone) { own.push(readCar(u, t, u.player && S.away)); if (u.ai && u.finished) { const r = q.table.find(k => k.id === u.id); if (r?.st === 'race' && !race.final) { r.st = 'done'; r.ms = Math.round(u.time * 1000); r.best = u.lapTimes.length && !u.adopted ? Math.round(min(...u.lapTimes) * 1000) : null; q.late = true; } } }
+    if (race !== q || race.final && race.t - (q.quietAt ??= race.t) > 3) return; const own = []; for (const u of q.ev.units) if (!u.remote && !u.gone) { own.push(readCar(u, t, u.player && S.away)); if (u.ai && u.finished) { const r = q.table.find(k => k.id === u.id); if (r?.st === 'race' && !race.final) { r.st = 'done'; r.ms = Math.round(u.time * 1000); r.best = u.lapTimes.length && !u.adopted ? Math.round(min(...u.lapTimes) * 1000) : null; r.laps = q.circuit ? u.lapsDone : q.def.laps; r.pen = q.circuit ? u.penalty : 0; q.late = true; } } else if (u.ai && u.retired) { const r = q.table.find(k => k.id === u.id); if (r?.st === 'race' && !race.final) { r.st = 'dnf'; q.late = true; } } }
     if (q.late) { q.late = false; table(); } const fresh = [...q.latest.values()]; q.latest.clear();
     for (const p of people) if (p.link && p.loaded === q.no) p.link.fast(encode(q.no, [...own, ...fresh.filter(s => s.id !== p.id)]));
   };
@@ -235,11 +248,11 @@ G.makeHost = ({ me, now, random = Math.random, on = nothing, resume = null, pid 
     const t = now(); for (const g of [...pending]) if (t - g.born > 10000) { g.link.close(); gone(g); } for (const g of [...closing]) if (t > g.closeAt) { closing.delete(g); g.link.close(); }
     for (const p of [...people]) if (p !== self && (p.lost ? t - p.lost > GRACE : t - p.heard > (room.phase === 'loading' ? LOADING : SILENCE))) { const l = p.link; bury(p); l?.close(); }
     if (room.phase === 'loading' && self.loaded === race.no && (t > deadline || people.every(p => p.loaded === race.no || !inRace(p)))) go();
-    if (room.phase === 'race' && race.at != null && firstHome !== null && race.time() - firstHome > WAIT) S.endRace(); if (room.phase === 'race' && race.time() > race.def.limit + 10) S.endRace(); flush();
+    if (room.phase === 'race' && race.at != null && firstHome !== null && race.time() - firstHome > race.wait) S.endRace(); if (room.phase === 'race' && race.time() > race.def.limit + 10) S.endRace(); flush();
   };
   if (resume) {                                            // carry on where the last host stopped
-    const r = race = resume.race; if (r) { raceNo = r.no; r.sess = S; r.load ||= { k: 'load', race: r.no, seed: r.seed, event: r.def.id, laps: r.def.laps, grid: r.grid }; r.table ||= r.grid.map(g => ({ id: g.id, st: 'race', ms: null, best: null })); r.promote(); room.phase = r.final ? 'lobby' : r.at == null ? 'loading' : 'race'; deadline = now() + LOADING;
-      const T = r.table.filter(q => q.st === 'done' && q.id < 100).map(q => q.ms / 1000); if (T.length) firstHome = min(...T); if (!r.final) { for (const q of r.table) if (q.st === 'race' && q.id < 100 && !people.some(p => p.id === q.id)) q.st = 'left'; if (r.result && inRace(self)) home(self, r.result.ms, r.result.best); else if (r.at != null) table(); else r.apply(); } }
+    const r = race = resume.race; if (r) { raceNo = r.no; r.sess = S; r.load ||= { k: 'load', race: r.no, seed: r.seed, event: r.def.id, laps: r.def.laps, grid: r.grid }; r.table ||= r.grid.map(newRow); r.promote(); room.phase = r.final ? 'lobby' : r.at == null ? 'loading' : 'race'; deadline = now() + LOADING;
+      const T = r.table.filter(q => q.st === 'done' && q.id < 100).map(q => q.ms / 1000); if (T.length) firstHome = min(...T); if (!r.final) { for (const q of r.table) if (q.st === 'race' && q.id < 100 && !people.some(p => p.id === q.id)) q.st = 'left'; if (r.result && inRace(self)) home(self, r.result); else if (r.at != null) table(); else r.apply(); } }
     change(); }
   S.leave = () => { all({ k: 'bye' }); const l = people.map(p => p.link).filter(Boolean); people.splice(0, people.length, self); setTimeout(() => l.forEach(q => q.close()), 250); };
   return S;
@@ -269,12 +282,13 @@ G.makeGuest = ({ link, me, now, on = nothing }) => {
     load(m) { if (!S.id || !isInt(m.race, 1, 1e6) || !isInt(m.seed, 1, 1e9) || !eventDef(m.event, 1) || !isInt(m.laps, 1, 99) || !Array.isArray(m.grid) || m.grid.length < 1 || m.grid.length > MAX_CARS) return;
       const grid = m.grid.map(g => g && isInt(g.id, 1, 120) && { id: g.id, name: cleanName(g.name) || 'Driver', color: color(g.color), ...(g.id >= 100 && typeof g.driver === 'string' && Object.hasOwn(G.DRIVERS, g.driver) ? { driver: g.driver, skill: isNum(g.skill, 0, 1) ? g.skill : 0.5 } : {}) }); if (!grid.every(Boolean) || new Set(grid.map(g => g.id)).size !== grid.length || !grid.some(g => g.id === S.id)) return;
       race = new Race(S, { race: m.race, seed: m.seed, event: m.event, laps: m.laps, grid }); on('load', race); },
+    rules(m) { if (!race?.circuit || m.race !== race.no || !m.rows || typeof m.rows !== 'object') return; for (const g of race.grid) if (g.id !== S.id && Object.hasOwn(m.rows, g.id)) { const r = ruleRow(m.rows[g.id], race.def.laps); if (r) race.rules.set(g.id, r); } race.applyRules(); },
     go(m) { if (!race || m.race !== race.no || !isNum(m.at, 0, 1e15) || race.at != null) return; race.at = m.at; on('go', race); },
-    table(m) { if (!race || m.race !== race.no || !Array.isArray(m.rows) || m.rows.length !== race.grid.length) return; const rows = m.rows.map(r => r && race.grid.some(g => g.id === r.id) && ['race', 'done', 'est', 'dnf', 'left'].includes(r.st) && { id: r.id, st: r.st, ms: isInt(r.ms, 1, 36e6) ? r.ms : null, best: isInt(r.best, 1, 36e6) ? r.best : null }); if (!rows.every(Boolean) || new Set(rows.map(r => r.id)).size !== rows.length || rows.some(r => r.st === 'done' && r.ms === null)) return;
+    table(m) { if (!race || m.race !== race.no || !Array.isArray(m.rows) || m.rows.length !== race.grid.length) return; const rows = m.rows.map(r => r && race.grid.some(g => g.id === r.id) && ['race', 'done', 'est', 'dnf', 'left'].includes(r.st) && { id: r.id, st: r.st, ms: isInt(r.ms, 1, 36e6) ? r.ms : null, best: isInt(r.best, 1, 36e6) ? r.best : null, laps: isInt(r.laps, 0, 99) ? r.laps : 0, pen: isNum(r.pen, 0, 600) ? r.pen : 0 }); if (!rows.every(Boolean) || new Set(rows.map(r => r.id)).size !== rows.length || rows.some(r => r.st === 'done' && r.ms === null)) return;
       race.table = rows; race.final = m.final === true; race.apply(); if (rows.find(r => r.id === S.id).st === 'left') on('sitout', race); else on('table', race); }
   };
   S.setMe = m => { if (typeof m.ready === 'boolean') mine.ready = m.ready; send({ k: 'set', ...m }); }; S.setAway = v => { if (S.away === !!v) return; S.away = !!v; send({ k: 'away', on: S.away }); };
-  S.loaded = () => { race.ready = true; send({ k: 'loaded', race: race.no }); }; S.finished = (q, ms, best) => send({ k: 'finish', race: q.no, ms, best });
+  S.loaded = () => { race.ready = true; send({ k: 'loaded', race: race.no }); }; S.finished = (q, r) => send({ k: 'finish', race: q.no, ...r }); S.rules = q => { const row = q.rules.get(S.id); if (row) send({ k: 'rules', race: q.no, row }); };
   S.states = (q, t) => { if (lost || race !== q || q.final && q.t - (q.quietAt ??= q.t) > 3) return; const u = q.ev.units.find(k => k.player); link.fast(encode(q.no, [readCar(u, t, S.away)])); };
   S.tick = () => { if (ended || lost) return; const t = now(); if (t - heard > (room ? QUIET[room.phase] : SILENCE)) return end(room ? 'lost' : 'timeout'); if (!S.id && t - born > 20000) return end('timeout');
     if (t >= pingAt) { pings++; pingAt = t + (pings < 10 ? 250 : 1000); send({ k: 'ping', a: t, rtt: S.rtt }); }
