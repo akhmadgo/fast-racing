@@ -2,6 +2,7 @@
 :root[data-world=moon]{--ground:#1c1e21;--ink:#f6f6f2;--dim:#cbced2;--hot:#7fc0ff}
 :root[data-world=earth]{--ground:#1d2b33;--ink:#fdf3df;--dim:#cdd3cf;--hot:#ffd27a}
 :root[data-world=proxima]{--ground:#241318;--ink:#ffeade;--dim:#e2c0b4;--hot:#ffb36b}
+:root[data-world=circuit]{--ground:#17211a;--ink:#f6f8ee;--dim:#cbd3c2;--hot:#d8e06a}
 :root[data-world=titan]{--ground:#2c1c07;--ink:#fff0cf;--dim:#e6cc9c;--hot:#7fe6d2}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0;overflow:hidden}
@@ -53,7 +54,8 @@ kbd{font:600 14px/1 Barlow,system-ui,sans-serif;display:inline-flex;align-items:
 .facts div{max-width:260px}
 .facts dd{font-size:32px;line-height:1.1;font-weight:600}
 .facts dt{color:var(--dim);font-size:15px}
-.pick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--ground);flex:none;padding:0 calc(var(--gut) - 14px) 10px}
+.aim.brake{background:var(--bad)}.aim.brake b,.aim.brake span{color:#2a0d05}.aim.brake svg path{fill:#2a0d05}
+.pick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--ground);flex:none;padding:0 calc(var(--gut) - 14px) 10px}
 .pick button{background:none;border-radius:0;padding:10px 14px 12px;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:14px;align-items:center;border-top:4px solid transparent}
 .pick button:hover{background:var(--soft)}
 .pick button[aria-pressed=true]{border-top-color:var(--hot)}

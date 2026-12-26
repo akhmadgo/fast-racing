@@ -3,7 +3,7 @@
 // Without air there are only grains: they are not slowed, do not spread into clouds, and leave clean arcs.
 {
 globalThis.G ??= {};
-const TINT = { mars: 0xdba676, moon: 0xa3a19b, earth: 0xe3d3b0, titan: 0xb0622c }, { min, max, hypot, abs, exp, random, PI, sin, cos, sqrt } = Math;
+const TINT = { mars: 0xdba676, moon: 0xa3a19b, earth: 0xe3d3b0, titan: 0xb0622c, circuit: 0xb9aa88 }, { min, max, hypot, abs, exp, random, PI, sin, cos, sqrt } = Math;
 G.makeFx = (scene, world) => {
   const T = G.THREE, env = world.cfg || world.env || world, g = env.g || 3.71, rho = env.rho || 0, wind = (env.wind || 0) * .5, air = rho > 1e-4, thick = min(1, rho / 1), id = world.id || env.id, rn = () => random() * 2 - 1;
   const N = air ? 2600 : 5000, pos = new Float32Array(N * 3), dat = new Float32Array(N * 4), vel = new Float32Array(N * 3), age = new Float32Array(N), life = new Float32Array(N).fill(-1), size = new Float32Array(N), grow = new Float32Array(N), alpha = new Float32Array(N), grain = new Uint8Array(N); let at = 0, live = 0;

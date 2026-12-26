@@ -81,6 +81,7 @@ G.hash3 = hash;
 
 G.worldData = async (id, readPng = fetchPng) => {
   const W = G.WORLDS[id]; if (!W) throw Error('unknown world ' + id); const D = W.data, NF = D.nf, SF = D.sf;
+  if (W.build) { const b = W.build(); return W.finish(lookups(W, id, b.H, b.HF, b.soft, new Map(), 0, b)); }                // a world made in code (circuit.js)
   const [near, far] = await Promise.all([readPng(`data/${id}/height.png`), readPng(`data/${id}/height-far.png`)]);
   if (near.width !== N || far.width !== NF) throw Error(id + ': unexpected height map size');
   const H = new Float32Array(N * N), HF = new Float32Array(NF * NF), soft = new Uint8Array(N * N), d = near.data, f = far.data, plants = new Map(); let nPlants = 0;
@@ -90,7 +91,10 @@ G.worldData = async (id, readPng = fetchPng) => {
   // Undo rounding: move each height towards its neighbours' average, never more than half a step from the stored value. Stops 4 mm stairs from shaking the wheels.
   { const Q = H.slice(), lim = D.step * .5; for (let n = 0; n < 3; n++) { const A = H.slice(); for (let j = 1; j < N - 1; j++) for (let i = 1, k = j * N + 1; i < N - 1; i++, k++) { const m = (A[k - 1] + A[k + 1] + A[k - N] + A[k + N]) * .2 + A[k] * .2 - Q[k]; H[k] = Q[k] + (m > lim ? lim : m < -lim ? -lim : m); } } }
   for (let i = 0; i < HF.length; i++) HF[i] = D.fbase - D.y0 + (f[i * 4] * 256 + f[i * 4 + 1]) * D.fstep;
-
+  return lookups(W, id, H, HF, soft, plants, nPlants);
+};
+function lookups(W, id, H, HF, soft, plants, nPlants, extra) {
+  const D = W.data, NF = D.nf, SF = D.sf;
   const nearH = (x, z) => {                                     // same triangles as the mesh
     let i = Math.min(N - 1.001, Math.max(0, x / S + N / 2 - .5)), j = Math.min(N - 1.001, Math.max(0, z / S + N / 2 - .5));
     const a = i | 0, b = j | 0; i -= a; j -= b; const k = b * N + a, h00 = H[k], h10 = H[k + 1], h01 = H[k + N], h11 = H[k + N + 1];
@@ -119,6 +123,6 @@ G.worldData = async (id, readPng = fetchPng) => {
     if (K) { const m = r + K.max; for (let j = Math.floor((z - m) / K.cell); j <= Math.floor((z + m) / K.cell); j++) for (let i = Math.floor((x - m) / K.cell); i <= Math.floor((x + m) / K.cell); i++) hit(cellRock(i, j)); }
     if (nPlants) for (let a = x - r - 1 + 4096 >> 5; a <= x + r + 1 + 4096 >> 5; a++) for (let b = z - r - 1 + 4096 >> 5; b <= z + r + 1 + 4096 >> 5; b++) { const l = plants.get(a * 1024 + b); if (l) l.forEach(hit); }
     return out; };
-  return { id, ground, normal, surface, rocks, HALF, y0: D.y0, H, HF, N, S, NF, SF, soft, softAt, plants: nPlants };
-};
+  return { id, ground, normal, surface, rocks, HALF, y0: D.y0, H, HF, N, S, NF, SF, soft, softAt, plants: nPlants, extra };
+}
 }

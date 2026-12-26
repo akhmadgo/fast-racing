@@ -1,6 +1,6 @@
 // Front end: planet pictures, menus, HUD, input. Vanilla DOM. See the end of the file for G.makeUI / G.readInput.
 { globalThis.G ??= {};
-const IDS = ['mars', 'moon', 'earth', 'titan'], ALL = [...IDS, 'proxima'];
+const ALL = ['mars', 'moon', 'earth', 'titan', 'proxima'], IDS = [...ALL.slice(0, 4), 'circuit'];      // IDS: places with races. ALL: worlds you can walk on and travel to
 // ---------- planet pictures: a small ray-marched landscape per world, drawn once and kept as a flat picture ----------
 const FRAG = `#version 300 es
 precision highp float; out vec4 O; uniform vec2 R; uniform int W, AA, GL; uniform float SH;
@@ -53,7 +53,8 @@ vec3 globe(vec2 u){float r=length(u);if(r>1.)return vec3(-1.);vec3 n=vec3(u,sqrt
 vec3 tone(vec3 c){if(W!=1)c=c/(1.+.18*c);return pow(clamp(c,0.,1.),vec3(.86));}
 void main(){vec3 c=vec3(0);float al=0.;for(int j=0;j<AA;j++)for(int i=0;i<AA;i++){vec2 f=gl_FragCoord.xy+(vec2(i,j)+.5)/float(AA)-.5;if(GL==1){vec3 g=globe((f-R*.5)/(R.y*.485));if(g.x>=0.){c+=tone(g);al+=1.;}}else{c+=tone(land((f-.5*R)/max(R.y,R.x*.56)*2.*vec2(1.)));al+=1.;}}
  float n2=float(AA*AA);O=vec4(c/n2,al/n2);if(GL==0)O.rgb+=(h1(gl_FragCoord.xy)-.5)/200.;}`;
-const FLAT = { mars: ['#7d5035', '#cc9162', '#7a3f22', '#3a1c0f'], moon: ['#050506', '#0c0c0e', '#8b8985', '#2b2b2b'], earth: ['#3a72a8', '#cfdadb', '#d7a469', '#8b5a34'], titan: ['#8b5418', '#c98a35', '#6b451b', '#2c1c07'], proxima: ['#2a161a', '#9c4c33', '#4a2f2a', '#1d1013'] };
+const FLAT = { mars: ['#7d5035', '#cc9162', '#7a3f22', '#3a1c0f'], moon: ['#050506', '#0c0c0e', '#8b8985', '#2b2b2b'], earth: ['#3a72a8', '#cfdadb', '#d7a469', '#8b5a34'], titan: ['#8b5418', '#c98a35', '#6b451b', '#2c1c07'], proxima: ['#2a161a', '#9c4c33', '#4a2f2a', '#1d1013'], circuit: ['#4f86c4', '#c9d8e2', '#6f8a3e', '#3d4a2a'] };
+const PHOTO = { circuit: 'data/circuit/menu.jpg' };                // places shown with a picture taken in the game
 const Scenes = (() => {
   let gl, cv, U, bad = false, busy = false, hold = false; const cache = new Map(), queue = [];
   function init() {
@@ -66,8 +67,9 @@ const Scenes = (() => {
   }
   function flat(w, W, H) { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), k = FLAT[w] || FLAT.mars, y = H * .55, a = x.createLinearGradient(0, 0, 0, y), b = x.createLinearGradient(0, y, 0, H); a.addColorStop(0, k[0]); a.addColorStop(1, k[1]); b.addColorStop(0, k[2]); b.addColorStop(1, k[3]); x.fillStyle = a; x.fillRect(0, 0, W, y); x.fillStyle = b; x.beginPath(); x.moveTo(0, H); for (let i = 0; i <= 60; i++) x.lineTo(W * i / 60, y + Math.sin(i * .5) * H * .012 + Math.sin(i * 1.7) * H * .005); x.lineTo(W, H); x.fill(); return c; }
   async function run() {
-    if (busy || hold || !queue.length) return; busy = true; const j = queue.shift(); init(); const { w, W, H, globe } = j; let out;
-    if (!gl) out = globe ? flat(w, 8, 8) : flat(w, W, H); else {
+    if (busy || hold || !queue.length) return; busy = true; const j = queue.shift(); init(); const { w, W, H, globe } = j; let out; const img = PHOTO[w] && !globe && await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = PHOTO[w]; });
+    if (img) { const k = Math.max(W / img.width, H / img.height), x = (out = document.createElement('canvas'), out.width = W, out.height = H, out.getContext('2d')); x.drawImage(img, (W - img.width * k) / 2, (H - img.height * k) / 2, img.width * k, img.height * k); }
+    else if (!gl || PHOTO[w]) out = globe ? flat(w, 8, 8) : flat(w, W, H); else {
       cv.width = W; cv.height = H; gl.viewport(0, 0, W, H); gl.uniform2f(U('R'), W, H); gl.uniform1i(U('W'), ALL.indexOf(w)); gl.uniform1i(U('AA'), globe ? 3 : 2); gl.uniform1i(U('GL'), globe ? 1 : 0); gl.uniform1f(U('SH'), H > W ? -.02 : -.10); gl.enable(gl.SCISSOR_TEST);
       const n = globe ? 1 : Math.max(4, Math.ceil(W * H / 90000)); for (let i = 0; i < n; i++) { gl.scissor(0, Math.floor(H * i / n), W, Math.ceil(H / n) + 1); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.flush(); if (n > 1) await new Promise(r => { let d = 0; const f = () => d++ || r(); requestAnimationFrame(f); setTimeout(f, 60); }); }
       out = document.createElement('canvas'); out.width = W; out.height = H; out.getContext('2d').drawImage(cv, 0, 0);
@@ -92,6 +94,7 @@ const WORDS = {
   mars: { name: 'Mars', air: 'Thin carbon dioxide', drive: 'You weigh about a third of your Earth weight, so the tyres grip less. Jumps go far and corners need early braking.' },
   moon: { name: 'Moon', air: 'None', drive: 'You weigh a sixth of your Earth weight. Every bump can lift the wheels, and stopping takes a long time. There is no air, so drones cannot fly.' },
   earth: { name: 'Earth desert', air: 'Normal air', drive: 'Full weight on the tyres gives the shortest stops of the four worlds. Deep sand slows you down.' },
+  circuit: { name: 'Fallowmere', air: 'Normal air', drive: 'Asphalt grips well, so you can brake late and corner fast. Arrows on the road turn red where you should brake. Grass and gravel slow you down.' },
   proxima: { name: 'Proxima b', air: 'Unknown', drive: 'Nobody has seen this ground. Everything you see here is invented.' },
   titan: { name: 'Titan', air: 'Thick, cold nitrogen', drive: 'Gravity is weaker than on the Moon, but the air is thicker than on Earth. It slows you at speed, and drones lift off with little effort.' }
 };
@@ -221,7 +224,7 @@ G.makeUI = root => {
       <dl class="facts"><div><dd class="num">${ratio(g)}</dd><dt>gravity, ${num(w.g).toFixed(2)} m/s²</dt></div><div><dd class="num">${ratio(r)}</dd><dt>${r < 1e-4 ? 'so sound does not travel here' : 'air density, ' + (w.rho < .1 ? w.rho.toFixed(3) : w.rho.toFixed(1)) + ' kg/m³'}</dt></div><div><dd class="num">${dist(stopLen(w))}</dd><dt>to stop from ${spd(50 / 3.6)} ${sunit()}, calculated</dt></div></dl>
       <button class="main" data-f data-a="world:${picked}">See ${esc(wname(picked))} events</button></div>
       <div class="pick" role="group" aria-label="Planets, drawn to the same scale">${IDS.map(i => { const [a, b] = count(i); return `<button data-a="look:${i}" id="pick-${i}" aria-pressed="${i === picked}"><span class="globe" data-g="${i}"></span><b>${esc(wname(i))}</b><span>${b ? `${a} of ${b} medals` : ''}</span></button>`; }).join('')}</div>`,
-        after() { const R = { earth: 1, mars: .532, titan: .404, moon: .2727 }; scr.querySelectorAll('.globe').forEach(async e => { const c = await Scenes.globe(e.dataset.g), v = document.createElement('canvas'), s = Math.round(e.clientWidth * R[e.dataset.g]); v.width = v.height = s * 2; v.style.cssText = `width:${s}px;height:${s}px`; const x = v.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, s * 2, s * 2); e.replaceChildren(v); }); } };
+        after() { const R = { earth: 1, mars: .532, titan: .404, moon: .2727 }; scr.querySelectorAll('.globe').forEach(async e => { if (e.dataset.g === 'circuit') return e.innerHTML = G.Circuit.badge(); const c = await Scenes.globe(e.dataset.g), v = document.createElement('canvas'), s = Math.round(e.clientWidth * R[e.dataset.g]); v.width = v.height = s * 2; v.style.cssText = `width:${s}px;height:${s}px`; const x = v.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, s * 2, s * 2); e.replaceChildren(v); }); } };
     },
     events(p) {
       picked = p.world || picked; const l = eventsOf(picked), n = nextUp(picked), pts = points(), locked = l.filter(d => !open(d));
@@ -592,8 +595,8 @@ G.makeUI = root => {
       if (!mw) return; const R = mw / 2, sc = R / clamp(150 + Math.abs(num(p.speed)) * 7, 150, 460), st = getComputedStyle(html), ink = st.getPropertyValue('--ink'), hot = st.getPropertyValue('--hot'), gr = st.getPropertyValue('--ground'), c = Math.cos(head), s = Math.sin(head);
       const P = (x, z) => { const dx = x - p.x, dz = z - p.z; return [R + (dx * c - dz * s) * sc, R + (dx * s + dz * c) * sc]; };
       ctx.clearRect(0, 0, mw, mw); ctx.save(); ctx.beginPath(); ctx.arc(R, R, R, 0, 7); ctx.clip(); const L = ev.line || [];
-      if (L.length > 1) { ctx.beginPath(); L.forEach((a, i) => { const [x, y] = P(a[0] ?? a.x, a[1] ?? a.z); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (num(ev.def?.laps, 1) > 1 || ev.def?.closed) ctx.closePath(); ctx.lineJoin = 'round'; ctx.strokeStyle = ink; ctx.globalAlpha = .5; ctx.lineWidth = 5; ctx.stroke(); ctx.globalAlpha = 1; }
-      (ev.gates || []).forEach((g, i) => { const [x, y] = P(g.x, g.z); if (i !== ev.next) { ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill(); } });
+      if (L.length > 1) { ctx.beginPath(); L.forEach((a, i) => { const [x, y] = P(a[0] ?? a.x, a[1] ?? a.z); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (num(ev.def?.laps, 1) > 1 || ev.def?.closed) ctx.closePath(); ctx.lineJoin = 'round'; ctx.strokeStyle = ink; ctx.globalAlpha = .5; ctx.lineWidth = 5; if (ev.data?.track) { const k = ev.data.track, w = Math.max(7, 14 * sc), way = l => { ctx.beginPath(); l.forEach((a, i) => { const [x, y] = P(a[0], a[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); }; ctx.globalAlpha = 1; ctx.strokeStyle = gr; way(k.pit.pts); ctx.lineWidth = 6; ctx.stroke(); ctx.strokeStyle = '#8f979c'; ctx.lineWidth = 3; ctx.stroke(); way(k.pts); ctx.closePath(); ctx.strokeStyle = gr; ctx.lineWidth = w + 4; ctx.stroke(); ctx.strokeStyle = ink; ctx.lineWidth = w; } ctx.stroke(); ctx.globalAlpha = 1; }
+      (ev.gates || []).forEach((g, i) => { const [x, y] = P(g.x, g.z); if (i !== ev.next && !ev.data?.track) { ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 7); ctx.fill(); } });
       for (const r of ev.rivals || []) { const v = r.vehicle; if (!v) continue; const [x, y] = P(v.x, v.z); ctx.beginPath(); ctx.arc(x, y, 5.5, 0, 7); ctx.fillStyle = css(r.color ?? '#ccc'); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = gr; ctx.stroke(); }
       const g = ev.gates?.[ev.next]; if (g) { let [x, y] = P(g.x, g.z); const dx = x - R, dy = y - R, l = Math.hypot(dx, dy), m = R - 11; if (l > m) { x = R + dx / l * m; y = R + dy / l * m; } ctx.beginPath(); ctx.arc(x, y, 7.5, 0, 7); ctx.fillStyle = hot; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = gr; ctx.stroke(); }
       ctx.restore(); ctx.save(); ctx.translate(R, R); ctx.rotate(-wrap(num(p.yaw) - head)); ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(7.5, 8); ctx.lineTo(0, 4); ctx.lineTo(-7.5, 8); ctx.closePath(); ctx.fillStyle = ink; ctx.fill(); ctx.strokeStyle = gr; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
@@ -612,14 +615,15 @@ G.makeUI = root => {
       const h = Number.isFinite(s.height) ? Math.max(0, s.height) : null; if (drone) { T(E.ah, h == null ? '–' : dist(h, h < 10 ? 1 : 0)); const vy = num(p.vy); Hm(E.cl, vy > .25 ? `↑ ${Math.abs(vy).toFixed(1)}<i> m/s</i>` : vy < -.25 ? `↓ ${Math.abs(vy).toFixed(1)}<i> m/s</i>` : 'level'); }
       if (!roam) { T(E.clk, clock(num(ev.clock))); const total = (ev.rivals || []).length + 1;
         if (many || total > 1) { Hm(E.pl, `${ord(num(ev.place, 1))} <small>of ${total}</small>`); T(E.plt, 'Place'); } else { const g = def.medals, up = g.gold > g.bronze, air = p.airborne && num(ev.jump?.now) > 2; if (def.kind === 'jump') { Hm(E.pl, `${(air ? ev.jump.now : num(ev.jump?.best)).toFixed(1)} <small>m</small>`); T(E.plt, air ? 'In the air' : 'Best jump'); } else { const go = up || (def.unit || 's') !== 's' ? 'gold' : ['gold', 'silver', 'bronze'].find(k => num(ev.clock) <= g[k]); Hm(E.pl, go ? `${value(def, g[go])}` : 'Finish'); T(E.plt, go ? go[0].toUpperCase() + go.slice(1) + ' target' : 'No medal time left'); } }
-        T(E.lap, def.kind === 'jump' ? `Gold ${value(def, def.medals.gold)}` : laps > 1 ? `Lap ${clamp(num(ev.lap, 1), 1, laps)} of ${laps}` : def.kind === 'land' ? 'Time' : (ev.gates?.length > 1 ? `${def.kind === 'deliver' ? 'Pad' : 'Gate'} ${Math.min(Math.max(1, num(ev.next)), ev.gates.length - 1)} of ${ev.gates.length - 1}` : 'Time')); }
-      const g = ev.gates?.[ev.next]; E.aim.hidden = !g || st === 'done';
-      if (g) { const dx = g.x - p.x, dz2 = g.z - p.z, d = Math.hypot(dx, dz2), rel = wrap(Math.atan2(-dx, -dz2) - head), deg = Math.round(-rel * 57.3); if (memo.get(E.arr) !== deg) { memo.set(E.arr, deg); E.arr.setAttribute('transform', `rotate(${deg})`); }
-        T(E.ad, dist(d < 100 ? d : Math.round(d / 5) * 5)); const end = (ev.next === ev.gates.length - 1 && !def?.closed) || g.kind === 'start', last = num(ev.lap, 1) >= laps, nm = { pad: 'Landing pad', land: 'Landing ring', ring: 'Ring', drop: 'Drop-off', pickup: 'Pick-up', finish: 'Finish', ramp: 'Jump ramp', jump: 'Jump ramp' }[g.kind] || (end ? last ? 'Finish line' : 'Start line, next lap' : 'Next gate'); const dy = drone && Number.isFinite(g.y) ? g.y - p.y : 0; T(E.at, Math.abs(deg) > 110 ? nm + ', behind you' : drone && Math.abs(dy) > 4 && d > 6 ? `${nm}, ${dist(Math.abs(dy))} ${dy > 0 ? 'higher' : 'lower'}` : nm); }
+        T(E.lap, def.kind === 'jump' ? `Gold ${value(def, def.medals.gold)}` : laps > 1 || ev.data?.track ? `Lap ${clamp(num(ev.lap, 1), 1, laps)} of ${laps}` : def.kind === 'land' ? 'Time' : (ev.gates?.length > 1 ? `${def.kind === 'deliver' ? 'Pad' : 'Gate'} ${Math.min(Math.max(1, num(ev.next)), ev.gates.length - 1)} of ${ev.gates.length - 1}` : 'Time')); }
+      const g = ev.back ? { x: ev.back.x, z: ev.back.z, kind: 'road' } : ev.gates?.[ev.next]; E.aim.hidden = !g || st === 'done';
+      const bend = ev.turn; E.aim.classList.toggle('brake', !!bend?.brake); if (bend) { const deg = Math.round((bend.right ? 1 : -1) * (45 + 75 * bend.sharp)); if (memo.get(E.arr) !== deg) { memo.set(E.arr, deg); E.arr.setAttribute('transform', `rotate(${deg})`); } const v = `${spd(Math.round(bend.speed * .36) / .36)} ${sunit()}`, side = bend.right ? 'Right' : 'Left'; T(E.ad, bend.brake ? 'Brake' : bend.dist > 8 ? `${side} in ${dist(Math.round(bend.dist / 10) * 10)}` : `${side} now`); T(E.at, bend.brake ? `${side} turn, slow to ${v}` : `Take it at ${v}`); }
+      else if (g) { const dx = g.x - p.x, dz2 = g.z - p.z, d = Math.hypot(dx, dz2), rel = wrap(Math.atan2(-dx, -dz2) - head), deg = Math.round(-rel * 57.3); if (memo.get(E.arr) !== deg) { memo.set(E.arr, deg); E.arr.setAttribute('transform', `rotate(${deg})`); }
+        T(E.ad, dist(d < 100 ? d : Math.round(d / 5) * 5)); const end = (ev.next === ev.gates.length - 1 && !def?.closed) || g.kind === 'start', last = num(ev.lap, 1) >= laps, nm = { pad: 'Landing pad', land: 'Landing ring', ring: 'Ring', drop: 'Drop-off', pickup: 'Pick-up', finish: 'Finish', ramp: 'Jump ramp', jump: 'Jump ramp', road: 'Back to the road' }[g.kind] || (end ? last ? 'Finish line' : 'Start line, next lap' : 'Next gate'); const dy = drone && Number.isFinite(g.y) ? g.y - p.y : 0; T(E.at, Math.abs(deg) > 110 ? nm + ', behind you' : drone && Math.abs(dy) > 4 && d > 6 ? `${nm}, ${dist(Math.abs(dy))} ${dy > 0 ? 'higher' : 'lower'}` : nm); }
       map(ev, p, head);
       // countdown
       const cd = num(ev.countdown), cn = st === 'countdown' ? Math.max(1, Math.ceil(cd)) : null; if (cn !== cN) { if (cn !== null && cn <= 3) snd('count'); else if (cn === null && cN !== null && run) { snd('go'); goT = now + 900; } cN = cn; }
-      const ct = cn !== null && cn <= 9 ? String(cn) : now < goT ? 'Go' : ''; T(E.cnt, ct); E.cnt.hidden = !ct;
+      const ct = cn !== null && cn <= 9 ? ev.data?.track ? '' : String(cn) : now < goT ? 'Go' : ''; T(E.cnt, ct); E.cnt.hidden = !ct;
       // sounds on change
       if (run && was.st === 'running') { if (ev.lap !== was.lap && ev.lap > was.lap) snd('lap'); else if (ev.next !== was.next) snd('gate'); if (ev.wrongWay && !was.ww) snd('wrong'); } was = { st, lap: ev.lap, next: ev.next, ww: ev.wrongWay };
       // one message at a time, most urgent first
