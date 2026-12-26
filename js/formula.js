@@ -5,7 +5,8 @@
 //   draft 0..1 and dirty 0..1 (set from outside, see G.wake), prev { x, y, z, cx, cy, cz, yaw } = where the car was before this step
 //   (it moves 0.75 m in a step at 90 m/s: test walls along the line from prev to now), shifts (count).
 // assist: 'full' (the player's default) = calm steering for keys, helps to run along the road and brakes for corners, plus all of
-//   'some' = traction control, anti-lock brakes and steering that never asks for more than the tyres can hold. 'off' = none of these.
+//   'some' = traction control, anti-lock brakes, a stability aid that brakes one front wheel, and steering that never asks for more than
+//   the tyres can hold. 'off' = none of these: only the keys themselves build up with speed and grip. Input with raw: true (computer drivers) is left as it is.
 //   braking true while the brake help is slowing the car. v.road comes from G.roadHelp each step; without it the car only loses that part.
 // Extra input: boost. service({ tyres, wing }) is the work done at a pit stop.
 {
@@ -93,7 +94,7 @@ class Formula extends G.Ground {
       const hub = this.cy + 0.5, a = (this.floor(x - e, z, hub) - this.floor(x + e, z, hub)) / (2 * e), c = (this.floor(x, z - e, hub) - this.floor(x, z + e, hub)) / (2 * e), L = 1 / sqrt(1 + a * a + c * c); w.nx = a * L; w.ny = L; w.nz = c * L;
       const R = RUBBER[T.compound], su = h?.susp ? h.susp[i] : 1, on = w.on = !s || paved(s);
       w.grip = w.mu * R.grip * (on ? heat(T.temp[i], R.best) : LOOSE) * worn(T.wear[i]) * (su < 0.1 ? 0.4 : 0.85 + 0.15 * su); w.su = su;
-      w.drag = w.roll + (su < 0.1 ? 0.25 : 0) + (on ? 0 : s.kind === 'gravel' ? 0.2 : 0.04);   // narrow loads sink: 200 kg on every tyre, est
+      w.drag = w.roll + (su < 0.1 ? 0.25 : 0) + (on ? 0 : (s.kind === 'gravel' ? 0.2 : 0.04) + 0.30 * min(1, this.speed / 60) ** 1.5);   // narrow loads sink: 200 kg on every tyre, and at speed the wheels dig in and the floor drags, est
     });
     this.aid(dt, input || {});
     for (let i = 0; i < n; i++) this.sub(dt / n);
@@ -118,6 +119,9 @@ class Formula extends G.Ground {
       if (road && !this.airborne) { const edge = road.lat * sign(st), way = st * clamp(0.28 - v * 0.0022, 0.10, 0.26) * (edge > 0 ? clamp((road.hw + 0.4 - edge) / 2.6, 0.12, 1) : 1);
         const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 2.8 * v * (road.turn + way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = 0.34 + 0.66 * min(1, abs(st) * 1.8);
         const on = clamp((v - 6) / 6, 0, 1) * clamp((0.75 - abs(road.turn)) / 0.25, 0, 1) * clamp((road.hw + 9 - abs(road.lat)) / 4, 0, 1); st += (clamp(a, -reach, reach) - st) * on; }
+    } else if (!u.raw && !off) {
+      // The other two levels leave the steering to the driver. A key still asks for all or nothing, so here too the push builds up over a time that grows with speed; letting go or steering the other way is quick.
+      const up = 1 / (help ? 0.26 + v / 140 : 0.28 + v / 125), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st < was && was <= 0 ? up : 4.5), dt * (st > was && was >= 0 ? up : 4.5)); st = this.cmd * (0.72 + 0.28 * abs(this.cmd));
     } else this.cmd = st;
     if (road && v > (road.car < v ? 3 : 12)) { const over = v - min(road.safe, road.car ?? 99); if (over > 0.5) { this.braking = over > 2; brk = max(brk, clamp(over / 3.5, 0, 1)); gas = 0; } else if (over > -2) gas = min(gas, clamp(0.3 - over * 0.35, 0, 1)); }      // brake help
     this.gas += (gas - this.gas) * min(1, dt / (gas > this.gas ? 0.09 : 0.03)); this.brake += (brk - this.brake) * min(1, dt / 0.05);
@@ -125,7 +129,10 @@ class Formula extends G.Ground {
     // The steering input asks for a share of the tightest turn the tyres can hold at this speed, so the wheel turns less and less as
     // speed rises. The turn rate is compared with the one asked for and corrected, and the front tyres are kept short of sliding.
     let mu = 0, touch = 0; for (const w of W) { mu += w.grip / 4 * (w.on ? 1 : 0.8); if (w.contact) touch++; }
-    const hold = this.most = FORMULA.grip(v, e, mu, this.press ?? 1), tight = min(tan(V.steer) / V.base, hold * (help ? 0.97 : 1.15) / max(v * v, 1)), bend = st * tight; let want = atan(V.base * bend);
+    const hold = this.most = FORMULA.grip(v, e, mu, this.press ?? 1), tight = min(tan(V.steer) / V.base, hold * (help ? 0.97 : u.raw ? 1.15 : 0.94 - 0.4 * min(1, this.brake * V.brake * 9.81 / max(FORMULA.grip(v, e, 1), 1))) / max(v * v, 1)), bend = st * tight; let want = atan(V.base * bend);
+    // Keys on gas and brake: never more than the tyres have left next to the turn that is asked for. Without help this looks only at the pedals and the wheel, not at a slide.
+    this.esc = 0; if (!u.raw && !off && !this.hand && touch > 1) { const used = clamp(max(abs(bend) * v * v, help ? abs(yr) * v : 0) / max(hold, 1), 0, 1), left = sqrt(1 - used * used), rear = min(1, min(W[2].grip, W[3].grip) / max(mu, 0.05)), most = (help ? 0.12 + 0.50 * left : (0.08 + 0.42 * left) * rear * clamp(1.5 - 5 * abs(beta), 0.1, 1)) * hold * V.m * max(v, 4) / V.P;
+      if (this.gear > 0 && used > 0.15) this.gas = min(this.gas, most); else if (this.gear > 0 && !help) this.gas = min(this.gas, 0.62 * rear * hold * V.m * max(v, 4) / V.P); if (!help) this.brake = min(this.brake, (0.05 + 0.75 * left) * hold / (V.brake * 9.81)); }
     if (ff > 4 && touch > 1) {
       const pf = atan2(side + yr * V.zf, ff), ar = -atan2(side + yr * V.zr, ff), ask = -bend * v;
       if (help && !this.hand) {
@@ -133,6 +140,8 @@ class Formula extends G.Ground {
         want += a + clamp(0.30 * (yr - ask), -0.2, 0.2) * min(1, (ff - 4) / 6);
         const lim = AP[0] * clamp(0.98 - 1.4 * max(0, abs(ar) / AP[1] - 0.95), -1, 0.98), B = AP[0] * 0.98; want = clamp(want, pf - (ar < 0 ? lim : B), pf + (ar < 0 ? B : lim));
         const slide = max(abs(beta) - 0.09, abs(yr - ask) > 0.25 && sign(yr - ask) === sign(yr) ? (abs(yr - ask) - 0.25) * 0.4 : 0); if (slide > 0) this.gas = min(this.gas, clamp(1 - slide * 7, 0, 1));
+        // Stability aid: when the car turns more than asked for, the outer front brake pulls it straight.
+        if (!u.raw) { const d = (x, z) => sign(x) * max(0, abs(x) - z); this.esc = clamp(5 * d(beta, 0.07) + 0.9 * d(yr - ask, 0.15), -1, 1); if (abs(this.esc) > 0.25) this.gas = min(this.gas, 0.1); }
       } else want = clamp(want, pf - AP[0] * 1.3, pf + AP[0] * 1.3);
     }
     want = clamp(want, -V.steer, V.steer); const rate = V.rate * (abs(want) < abs(this.steer) ? 1.7 : 1) / (1 + v / 70) * dt; this.steer += clamp(want - this.steer, -rate, rate);
@@ -181,6 +190,7 @@ class Formula extends G.Ground {
       const sx = w.ux / RELAX / KP, sy = w.uy / RELAX / AP[a], full = hypot(sx, sy);
       if (a) { Td = Tm / 2; if (help && Td && !this.hand) { const dir = this.gear > 0 ? 1 : -1; Td = dir * min(abs(Td), w.contact ? 1.25 * vr * w.load * R + 60 : 0.1 * abs(Td)) * (w.contact ? clamp(1 - (max(sx * dir, 0) > 0.05 ? full - 0.9 : 0) * 3.5, 0, 1) : 1); } }   // traction control
       Tb = this.brake * V.brake * V.m * 9.81 / 2 * (a ? 1 - V.bf : V.bf) * R + (a ? drag / 2 : 0);
+      if (!a && this.esc && w.contact && this.esc * LX[i] > 0) Tb += abs(this.esc) * 0.8 * vr * w.load * R;
       if (Tb && help && !this.hand && abs(this.vf) > 1.5) { const sl = w.contact ? -sx * sign(w.omega || this.vf) : (1 - w.omega * R / this.vf) / KP; Tb = min(Tb, w.contact ? 1.12 * vr * w.load * R + 40 : 200) * clamp(1 - (max(sl, sl > 0.2 ? full : 0) - 0.9) * 2.5, 0, 1); }   // anti-lock
       if (this.hand && a) { Tb = 1.3 * V.m * 9.81 / 2 * R; Td = 0; } if (this.hold || dead) Tb += V.m * 9.81 * 0.3 * R;
       if (a && this.brake > 0.05 && this.gear > 0) saved += min(Tb * abs(w.omega), V.Pe / 2);
@@ -340,5 +350,5 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
 G.VEHICLES.formula = { name: 'Single-seater', blurb: 'An open-wheel racing car. Its wings press it onto the road: the faster it goes, the harder it can turn and brake.', mass: F.m,
   specs: [['Mass with driver', '800 kg'], ['Power', '630 kW engine and 120 kW electric boost'], ['0 to 100 km/h', '2.6 s'], ['Top speed', '330 km/h'], ['Braking', 'up to 5 g'], ['Cornering', '2 g when slow, 5 g when fast'], ['Gears', '8, automatic'], ['Tyres', '720 mm across, 305 mm wide in front, 405 mm at the rear']],
   sources: [OPT, FIA, MASS, WIKI, ACC, BRK, AIR],
-  estimates: ['Air drag area, 1.30 m2, and downforce area, 5.2 m2, set so that the top speed and the cornering match published figures', 'Tyre grip is 18% above the values in the paper, for today\'s wider tyres', 'Tyre temperature and wear. Tyres wear 2.5 times as fast as in a real race, so that they matter in 5 laps', 'Spring rates, gear ratios, gear change time and engine limiter', 'Drag saved behind another car, 20% at most, and downforce lost there', 'Grip on grass and gravel', 'Moments of inertia in pitch and roll', 'Driving aids: traction control, anti-lock brakes, and steering that never asks for more than the tyres can hold. They move only the controls and never add grip', 'Crash limits'] };
+  estimates: ['Air drag area, 1.30 m2, and downforce area, 5.2 m2, set so that the top speed and the cornering match published figures', 'Tyre grip is 18% above the values in the paper, for today\'s wider tyres', 'Tyre temperature and wear. Tyres wear 2.5 times as fast as in a real race, so that they matter in 5 laps', 'Spring rates, gear ratios, gear change time and engine limiter', 'Drag saved behind another car, 20% at most, and downforce lost there', 'Grip and drag on grass and gravel', 'Moments of inertia in pitch and roll', 'Driving aids: traction control, anti-lock brakes, and steering that never asks for more than the tyres can hold. They move only the controls and never add grip', 'Crash limits'] };
 }
