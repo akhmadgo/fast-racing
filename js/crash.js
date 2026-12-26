@@ -256,7 +256,7 @@ const wear = (F, k, d, least) => { if (F[k] > least) F[k] = max(least, F[k] - d)
 function rubbing(v, dt) {
   const t = v.clock || 0, h = hypot(v.vx, v.vz); let g = v.along; if (v.kind === 'drone' || v.remote) return;
   for (let i = 0; i < nc; i++) { const c = C[i]; if (!c.wall || c.jn <= 0 || h < 3) continue; const dx = c.wall.x2 - c.wall.x1, dz = c.wall.z2 - c.wall.z1, l = hypot(dx, dz) || 1; if (abs(v.vx * dx + v.vz * dz) / l < h * .8) continue; g ||= v.along = { t: -9, s: 0 }; g.t = t; g.x = dx / l; g.z = dz / l; g.kind = c.wall.kind; g.wheel = c.a.t === WHEEL ? c.a.i : -1; g.part = c.a.part || ''; }
-  if (!g) return; if (t - g.t > .1 || h < 1) { g.s = max(0, g.s - dt * .5); return; } g.s = min(9, g.s + dt); const k = clamp(h / 45, .25, 1) * clamp((g.s - .2) / .6, 0, 1), F = v.health;       // a short brush costs little, staying there a lot
+  if (!g) return; if (t - g.t > .1 || h < 1) { g.s = max(0, g.s - dt * .5); return; } g.s = min(9, g.s + dt); const k = clamp(h / 45, .25, 1) * clamp((g.s - .3) / .6, 0, 1), F = v.health;       // a short brush costs little, staying there a lot
   const a = v.vx * g.x + v.vz * g.z, d = min(abs(a), (CR.wall[g.kind] || CR.wall.concrete).rub * k * dt) * sign(a); v.vx -= g.x * d; v.vz -= g.z * d;
   if (F && g.s > .4 && v.state !== 'crashed') { const q = dt * min(1, h / 40); wear(F, 'body', .05 * q, .4); if (g.wheel >= 0) wear(F.susp, g.wheel, .03 * q, .5); if (g.part) wear(F, g.part, .04 * q, .5); } }
 // True while a vehicle keeps scraping along a wall, for the message on the screen
