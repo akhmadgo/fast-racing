@@ -289,7 +289,8 @@ R.make = (ev, H) => {
   }
 
   // ---------- who is where ----------
-  const rankKey = (a, b) => (a.retired - b.retired) || (b.finished - a.finished) || (a.finished ? b.lapsDone - a.lapsDone || (a.time + a.penalty) - (b.time + b.penalty) : b.progress - a.progress) || a.grid - b.grid;
+  const done = u => !u.finished ? u.progress : u.lapsDone >= laps ? 1e12 : u.lapsDone * L;      // a lapped car that was waved off stays behind those still ahead of it on the road
+  const rankKey = (a, b) => (a.retired - b.retired) || (a.finished && b.finished ? b.lapsDone - a.lapsDone || (a.time + a.penalty) - (b.time + b.penalty) : done(b) - done(a)) || a.grid - b.grid;
   function order() {
     if (ev.phase === 'quali') { const f = u => u.qtime ?? 1e8; units.slice().sort((a, b) => f(a) - f(b) || a.grid - b.grid).forEach((u, q) => u.place = q + 1); }
     else units.slice().sort(rankKey).forEach((u, q) => u.place = q + 1); if (!ev.result) ev.place = me.place;
@@ -297,7 +298,7 @@ R.make = (ev, H) => {
   const passT = (u, s) => { const f = s / HZ, i = Math.floor(f); return i < 0 || i + 1 >= u.traceN ? null : u.trace[i] + (u.trace[i + 1] - u.trace[i]) * (f - i); };   // when u was at s
   function tower(max = 99) {                      // rows for the position list, gap in seconds behind the car in the lead
     const l = units.slice().sort((a, b) => a.place - b.place), a = l[0];
-    let rows = l.map(u => { let gap = null, note = ''; if (ev.phase === 'quali') { gap = Number.isFinite(u.qtime) ? u.qtime : null; note = u.qtime === Infinity ? 'No time' : gap == null ? 'On track' : ''; } else if (u.retired) note = 'Out'; else if (u.pit.in) note = 'Pit'; else if (u === a) note = 'Leader'; else if (u.finished && a.finished) gap = u.time + u.penalty - a.time - a.penalty; else { const n = Math.floor((a.sx - u.sx) / L); const t = passT(a, u.sx); if (n >= 1) note = `${n} lap${n > 1 ? 's' : ''}`; else if (t != null && u.sx > 0) gap = Math.max(0, ev.total - t); }
+    let rows = l.map(u => { let gap = null, note = ''; if (ev.phase === 'quali') { gap = Number.isFinite(u.qtime) ? u.qtime : null; note = u.qtime === Infinity ? 'No time' : gap == null ? 'On track' : ''; } else if (u.retired) note = 'Out'; else if (u.pit.in) note = 'Pit'; else if (u === a) note = 'Leader'; else if (u.finished && a.finished && u.lapsDone < a.lapsDone) note = `${a.lapsDone - u.lapsDone} lap${a.lapsDone - u.lapsDone > 1 ? 's' : ''}`; else if (u.finished && a.finished) gap = u.time + u.penalty - a.time - a.penalty; else { const n = Math.floor((a.sx - u.sx) / L); const t = passT(a, u.sx); if (n >= 1) note = `${n} lap${n > 1 ? 's' : ''}`; else if (t != null && u.sx > 0) gap = Math.max(0, ev.total - t); }
       return { place: u.place, id: u.id, name: u.name, color: u.color, player: !!u.player, gap, note, penalty: u.penalty, finished: u.finished }; });
     if (rows.length > max) { const m = rows.findIndex(r => r.player), from = clamp(m - (max >> 1) + 1, 1, rows.length - max + 1); rows = [rows[0], ...rows.slice(from, from + max - 1)]; } return rows;
   }
