@@ -390,7 +390,7 @@ class Drone {
   bang(v, limit, why) { this.impact = max(this.impact, v); if (this.state !== 'crashed' && v > 1.5) { const c = this.craft; c.vx = this.vx; c.vy = this.vy; c.vz = this.vz; c.touch = v; c.crash(why); this.pull(); } }
 }
 
-G.makeVehicle = (kind, o) => kind === 'drone' ? new Drone(o) : new Ground(kind, o);
+G.makeVehicle = (kind, o) => kind === 'drone' ? new Drone(o) : kind === 'formula' ? new G.Formula(o) : new Ground(kind, o);   // formula: js/formula.js
 
 // ---------- vehicle against vehicle: one or two spheres each, momentum is kept ----------
 const spheres = v => v.kind === 'drone' ? [[v.x, v.y + 0.3, v.z, 0.5, 0, 0, 0]] : [-1, 1].map(s => { const m = v.M, z = s * v.V.circ[1], y = v.V.ch - v.V.cg, x = m[6] * z + m[3] * y, h = m[7] * z + m[4] * y, b = m[8] * z + m[5] * y; return [v.cx + x, v.cy + h, v.cz + b, v.V.circ[0], x, h, b]; });
