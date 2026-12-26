@@ -1,5 +1,5 @@
 // Online racing without a network: three players on a pretend one with delay, jitter and loss. node tests/net.test.cjs, and with the word hosts: what happens when the host goes
-const { N, STEP, fake, player, spin, starts, car, table, roll, ok, done } = require('./net.lib.cjs');
+const { N, STEP, fake, player, spin, starts, car, table, roll, ok, done } = require('./net.lib.cjs'), { worldData, env } = require('./race.lib.cjs');
 
 async function hosts() {
   const room = async (n, seed) => { const net = fake({ delay: 60, jitter: 15, loss: .03, seed }), H = player(net, 'Ann', 5000), L = [H]; for (let i = 1; i < n; i++) { L.push(player(net, ['', 'Bo', 'Cy', 'Di'][i], i * 77777, H)); await roll(net, L, 900); } await roll(net, L, 1500); return { net, L, H }; };
