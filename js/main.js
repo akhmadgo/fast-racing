@@ -117,7 +117,7 @@ function finish() {
 }
 // ---------- racing friends (js/net.js) ----------
 // The host's clock drives the race: every computer takes the physics steps that are due by that clock, also behind a menu or in a hidden tab.
-let net = null, room = null, line = null, stopTick = null, invite = '', joinT = 0;
+let net = null, room = null, line = null, wire = null, fresh = false, ask = null, stopTick = null, invite = '', joinT = 0;
 const idle = v => ({ gas: 0, brake: v.vf > 2 ? .5 : 0, steer: 0, handbrake: v.speed < 2, lean: 0 });
 function netSteps(to, inp) {
   const r = run, ev = r.ev; let n = 0; if (to - r.sim > 1.5) { ev.skip(to - r.sim - .05); r.sim = to - .05; }                       // this computer slept: rejoin the present
@@ -138,7 +138,7 @@ function nameTags() {
     let hid = false; for (let i = 1; i < 10 && !hid; i++) { const k = i / 10; hid = world.ground(e.x + (q.x - e.x) * k, e.z + (q.z - e.z) * k) > e.y + (y - e.y) * k; } if (hid) continue;
     l.push({ id: u.id, name: u.name + (u.away && !u.finished ? ', away' : ''), color: u.color, x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, k: Math.max(0, 1 - d / 120), a: d < 5 ? .35 : 1 }); } ui.tags(l);
 }
-const netView = () => { const R = net.room, race = net.race; return { role: net.role, id: net.id, me: { name: S.name || R.players.find(p => p.id === net.id)?.name || '' }, room: R, link: invite, note: !S.netNote, waiting: R.players.filter(p => !p.host && !p.ready).map(p => p.name), canStart: net.role === 'host' && net.canStart(), rows: race?.rows() || [], laps: race?.def.laps || 1, final: !!race?.final }; };
+const netView = () => { const R = net.room, race = net.race; return { role: net.role, id: net.id, me: { name: S.name || R.players.find(p => p.id === net.id)?.name || '' }, room: R, link: invite, fresh, waiting: R.players.filter(p => !p.host && !p.ready).map(p => p.name), canStart: net.role === 'host' && net.canStart(), rows: race?.rows() || [], laps: race?.def.laps || 1, final: !!race?.final }; };
 const again = () => { if (net?.room && (ui.screen === 'lobby' || ui.screen === 'netresults')) ui.show(ui.screen, netView()); };
 function netEvent(k, d) {
   if (k === 'room') { if (ui.screen === 'netwait') ui.show('lobby', netView()); else again(); }
@@ -146,25 +146,31 @@ function netEvent(k, d) {
   else if (k === 'go') net.onGo?.();
   else if (k === 'table') { if (run?.net === d) for (const r of d.table) if (r.st === 'done' && r.id < 100 && r.id !== net.id && !(d.said ||= new Set()).has(r.id)) { d.said.add(r.id); if (ui.playing) ui.toast(`${d.grid.find(g => g.id === r.id).name} finished.`); } again(); }
   else if (k === 'left' || k === 'joined') { if (net && ui.screen !== 'lobby') ui.toast(`${d.name} ${k === 'left' ? 'left' : 'joined the room'}.`); }
+  else if (k === 'lost') ui.toast(`${d.name} ${d.bye ? 'left' : 'does not answer'}. ${run?.net && !run.net.final ? 'Keep driving. The race goes on.' : 'The room stays open.'}`, 4000);
+  else if (k === 'host') again();
+  else if (k === 'deposed') { const c = room; ui.toast('Your friends went on without this computer. Joining them again.', 5000); joinRoom(c, 15000); }
   else if (k === 'sitout') { token++; drop(); ui.tags([]); ui.show('lobby', netView()); ui.toast('The race started before this computer was ready. You join the next one.', 6000); }
   else if (k === 'end') { const code = room; closeNet(); token++; drop(); ui.tags([]); ui.show('neterr', { why: d.why, code }); }
 }
-function closeNet() { joinT++; const n = net; net = null; room = null; invite = ''; try { n?.leave(); } catch {} line?.close(); line = null; stopTick?.(); stopTick = null; ui.tags([]); if (G.Net.readCode(location.hash)) try { history.replaceState(null, '', location.pathname + location.search); } catch {} }
+function closeNet() { joinT++; const n = net; net = null; room = null; invite = ''; try { n?.leave(); } catch {} line?.close(); line = null; wire?.close(); wire = null; fresh = false; stopTick?.(); stopTick = null; ui.tags([]); if (G.Net.readCode(location.hash)) try { history.replaceState(null, '', location.pathname + location.search); } catch {} }
 function netTick() { if (!net) return; net.tick(); if (!net || !run?.net) return; if (document.hidden || performance.now() - last > 400) { const to = run.net.time(); if (to != null && !run.net.quit) { net.setAway(true); netSteps(Math.max(to, run.sim), null); } } }
 const me0 = () => ({ name: S.name || 'Driver', color: S.color });
+const seatOf = o => { const n = G.makeSeat({ me: me0(), now: () => performance.now(), on: netEvent, ...o }), me = joinT; n.onhost = code => { if (me === joinT) line = G.Net.keepLink(code, k => net === n ? n.accept(k) : k.close(), c => { if (net !== n) return; if (c !== room) { room = c; if (code !== c) fresh = true; } invite = G.Net.invite(c); n.online(wire.pid, c); again(); }); }; return n; };
 async function hostRoom() {
-  token++; drop(); closeNet(); const me = joinT; net = G.makeHost({ me: me0(), now: () => performance.now(), on: netEvent }); stopTick = G.Net.ticker(netTick); ui.show('lobby', netView());
-  try { const l = await G.Net.peerHost({ onlink: k => net && me === joinT ? net.accept(k) : k.close() }); if (me !== joinT) return l.close(); line = l; invite = G.Net.invite(l.code); again(); }
+  if (!S.netNote) { ask = hostRoom; return ui.show('netask', { name: S.name, host: true }); }
+  token++; drop(); closeNet(); const me = joinT; net = seatOf({}); stopTick = G.Net.ticker(netTick); ui.show('lobby', netView());
+  try { const l = await G.Net.peerHost(); if (me !== joinT) return l.wire.close(); wire = l.wire; room = l.code; net.plug(wire); net.online(wire.pid, l.code); invite = G.Net.invite(l.code); again(); }
   catch (e) { if (me !== joinT) return; if (!e.why) fail(e); closeNet(); ui.show('neterr', { why: e.why || 'service' }); }
 }
-async function joinRoom(code) {
-  token++; drop(); closeNet(); const me = joinT; room = code; ui.show('netwait', { note: !S.netNote }); t.joinAt = performance.now();
-  try { const k = await G.Net.peerJoin(code); if (me !== joinT) return k.close(); net = G.makeGuest({ link: k, me: me0(), now: () => performance.now(), on: netEvent }); stopTick = G.Net.ticker(netTick); }
-  catch (e) { if (me !== joinT) return; if (!e.why) fail(e); closeNet(); ui.show('neterr', { why: e.why || 'service', code, link: G.Net.PUBLIC + '#room=' + code }); room = code; }
+async function joinRoom(code, patience) {
+  if (!S.netNote) { ask = () => joinRoom(code); room = code; return ui.show('netask', { name: S.name }); }
+  token++; drop(); closeNet(); const me = joinT; room = code; ui.show('netwait', {}); t.joinAt = performance.now();
+  try { const k = await G.Net.peerJoin(code, patience); if (me !== joinT) return k.wire.close(); wire = k.wire; net = seatOf({ link: k.link, wire }); stopTick = G.Net.ticker(netTick); }
+  catch (e) { if (me !== joinT) return; if (!e.why) fail(e); closeNet(); ui.show('neterr', { why: patience && e.why === 'gone' ? 'lost' : e.why || 'service', code, link: G.Net.PUBLIC + '#room=' + code }); room = code; }
 }
 ui.on('netHost', hostRoom); ui.on('netRetry', () => room && joinRoom(room)); ui.on('netLeave', () => { token++; closeNet(); drop(); audio.pause(true); }); ui.on('netMe', m => { net?.setMe(m); again(); }); ui.on('netSetup', m => net?.setup?.(m)); ui.on('netStart', () => net?.start?.()); ui.on('netEnd', () => net?.endRace?.());
-ui.on('netLobby', () => { if (!net?.room) return; token++; if (run?.net) run.net.quit = true; drop(); audio.pause(true); ui.tags([]); ui.show('lobby', netView()); }); ui.on('netNote', () => { S.netNote = true; try { localStorage.setItem('planetgame.settings', JSON.stringify(S)); } catch {} again(); });
-addEventListener('pagehide', () => { try { net?.leave(); } catch {} }); addEventListener('hashchange', () => { const c = G.Net.readCode(location.hash); if (c && c !== room) joinRoom(c); });
+ui.on('netLobby', () => { if (!net?.room) return; token++; if (run?.net) run.net.quit = true; drop(); audio.pause(true); ui.tags([]); ui.show('lobby', netView()); }); ui.on('netNote', () => { S.netNote = true; try { localStorage.setItem('planetgame.settings', JSON.stringify(S)); } catch {} const f = ask; ask = null; f?.(); });
+addEventListener('pagehide', () => { try { net?.leave(); } catch {} }); addEventListener('hashchange', () => { const c = G.Net.readCode(location.hash); if (c && !(net && c === room)) joinRoom(c); });
 Object.defineProperty(t, 'net', { get: () => net }); Object.defineProperty(t, 'invite', { get: () => invite });
 
 function loop(now) {

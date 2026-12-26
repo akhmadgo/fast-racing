@@ -9,7 +9,7 @@ The site is static files, so there is no server of ours. The browsers connect to
 - **Room code.** 12 characters from 32, chosen by `crypto.getRandomValues`: 60 random bits. The invite link is the page address plus `#room=CODE`. The part after `#` is not sent to the web server.
 - **Two channels.** Control messages (JSON text) are reliable and in order. Car states use a second data channel without order or resending, because PeerJS's own "unreliable" mode still resends. A late state is worse than none.
 
-`js/net.js` keeps the logic apart from the connection. `makeHost` and `makeGuest` get a link object and a clock, so `tests/net.test.cjs` runs them with a pretend network.
+`js/net.js` keeps the logic apart from the connection. `makeHost` and `makeGuest` get a link object and a clock, and `makeSeat` keeps a player in the room while the host changes, so `tests/net.test.cjs` runs them with a pretend network.
 
 ## A race
 
@@ -34,18 +34,30 @@ When cars touch, each computer moves only its own car. A car with nobody at the 
 | Menu open or tab hidden | The race goes on. The car rolls to a stop and shows as away. A worker timer keeps a hidden tab in step, because browsers stop animation frames there |
 | Computer slept | It rejoins the present, its car stands where it was |
 | Guest leaves or is silent for 15 s | Its car goes, the others race on, the table says "left the race" |
-| Host leaves | The race ends for everybody, with a message. The host role does not move to another player |
+| Host leaves or dies | The next player takes over, see below. If only one is left, they finish alone |
 | Somebody opens the link during a race | They wait in the room and join the next race |
 | The page may not connect (sandboxed frame) | A message with the public address of the game |
+
+## When the host goes
+
+Everybody has the same list of players, in the order they joined, with each one's address at the introduction service. So all know who is next, without a vote: people in the running race first, then people who wait, then people who were already cut off.
+
+1. A host that leaves says so. A host that dies is missed after 4 s in a race, 7 s in the room, 20 s while a race loads. In the silent case everybody calls the old host once more for 3 s, so a short break of the connection changes nothing.
+2. The next in line becomes host at once. The others call its address in the background and prove who they are by their own address, which only they can use. If it does not answer within 6 s, the one after it takes over, and so on.
+3. The new host keeps the race clock, seed, grid, table and player numbers. It drives the computer rivals on from where it last saw them. Finish times already in the table stay. Guests who finished meanwhile report again. Players who do not return within 16 s count as gone.
+4. All the time every car is driven by its own computer, so nobody loses control.
+5. The new host takes over the address in the invite link. That works at once after a normal leave. After a silent death the old address can stay taken for a while, so after 6 s the room also gets a new link and says so.
+
+A host that slept and wakes up finds nobody, and joins the others again through the link.
 
 ## Trust
 
 Everything that arrives is treated as hostile: size and rate limits, types, ranges and finite numbers are checked before use. The host takes a car state only for the sender's own car. Too many bad messages end the connection. Names are cut to 16 characters, cleaned and always shown as text. There is no chat.
 
-A player can still cheat with their own car, since their own computer simulates it. The host refuses only finish times that no car could drive. That is fine among friends and not good enough for strangers.
+A player can still cheat with their own car, since their own computer simulates it. The host refuses finish times that the car could not reach at its own top speed (95 m/s at most). That is fine among friends and not good enough for strangers.
 
-People in a room can learn each other's internet address, because that is how direct connections work. Guests share theirs with the host. The game says so once.
+People in a room can learn each other's internet address, because that is how direct connections work. After a change of host that is a different person. The game says this before the first connection and asks for a click. It remembers the answer.
 
 ## Tests
 
-`node tests/net.test.cjs` plays whole races at 150 ms delay each way, jitter and 5% loss, with cheats and drop-outs. `node tests/net.browser.cjs shots/net earth-buggy` needs the internet and Chrome: three separate browser contexts join through the real service and race with real key presses.
+`node tests/net.test.cjs` plays whole races at 150 ms delay each way, jitter and 5% loss, with cheats and drop-outs. With the word `hosts` it plays the cases above. `node tests/net.browser.cjs shots/net earth-buggy` needs the internet and Chrome: three separate browser contexts join through the real service, race with real key presses, and in the second race the host closes the tab.
