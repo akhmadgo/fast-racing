@@ -154,7 +154,7 @@ function dronePath(c, def, data) {              // height of the flight line: a 
 
 // ---------- speed plan ----------
 function speedPlan(c, kind, env, b) {           // b: { pace, brave, brk } 0..1 style numbers
-  if (kind === 'formula') return G.formulaPlan(c, env, b);
+  if (kind === 'formula' && G.formulaPlan) return G.formulaPlan(c, env, b);
   const { n, ix, ds, k, y, mu } = c, g = env.g, v = new Float64Array(n), lim = LIMITS[kind];
   if (kind === 'drone') {
     const a = g * Math.tan(tiltOf(env)), top = Math.min(10, droneTop(env)) * (0.62 + 0.38 * b.pace);
@@ -378,6 +378,7 @@ G.makeEvent = (def, opts = {}) => {
 
   // vehicles
   const cast = (Array.isArray(def.rivals) ? def.rivals : []).map(r => { const id = Array.isArray(r) ? r[0] : r, D = G.DRIVERS[id]; return { ...D, id, skill: Array.isArray(r) ? r[1] : D.skill }; });
+  const easier = def.levels?.[opts.assist ?? G.settings?.help]; if (easier) cast.forEach((o, i) => { o.skill = easier[i]; });       // rivals follow the driving help the player has chosen
   const slot = Math.min(def.grid ?? 2, cast.length);                // player's place on the starting grid, 0 = front
   const mkUnit = (o, q) => { const vehicle = G.makeVehicle(def.vehicle, { data, env, seed: seed * 31 + q * 7 + 1 }); return { ...o, vehicle, grid: q }; };
   const order = cast.slice(); order.splice(slot, 0, null);

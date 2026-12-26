@@ -82,7 +82,7 @@ G.makeAudio = () => {
   const TUNES = {
     count: () => tone(523, 0, .2, .34), go: () => { tone(1046, 0, .5, .3); tone(1568, 0, .4, .1); },
     gate: () => { tone(784, 0, .14, .22); tone(1175, .07, .24, .22); }, lap: () => [659, 880, 1319].forEach((f, i) => tone(f, i * .09, .3, .22)),
-    wrong: () => { tone(330, 0, .18, .26, 'triangle'); tone(262, .17, .28, .26, 'triangle'); }, warn: () => tone(950, 0, .09, .2),
+    wrong: () => { tone(330, 0, .18, .26, 'triangle'); tone(262, .17, .28, .26, 'triangle'); }, warn: () => tone(950, 0, .09, .2), brake: () => [0, .13].forEach(d => { tone(880, d, .1, .4, 'square'); tone(1320, d, .1, .2); }),
     bronze: () => [392, 523, 659].forEach((f, i) => tone(f, i * .13, .5, .22)), silver: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, i * .12, .55, .2)),
     gold: () => { [523, 659, 784, 1046, 1319].forEach((f, i) => tone(f, i * .11, .65, .18)); [1046, 1319, 1568].forEach(f => tone(f, .6, 1.2, .1)); },
     medal: () => TUNES.silver(),

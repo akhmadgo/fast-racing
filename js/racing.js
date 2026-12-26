@@ -123,7 +123,7 @@ R.make = (ev, H) => {
     total = race() ? R.lightPlan(H.seed, run).total : 3; ev.countdown = total; ev.lights = race() ? { on: 0, out: false } : null;
     units.forEach((u, q) => {
       const v = u.vehicle, w = G.rng(H.seed * 53 + q * 11 + run);
-      Object.assign(u, { gx: v.x, gz: v.z, penalty: 0, warnings: 0, falseStart: false, stops: 0, retired: false, gone: false, deleted: false, qtime: null, lapsDone: 0, t0: 0, sx: u.s, offT: 0, offFrom: 0, offHit: false, onT: 1, hitT: 9, slowT: 0, outT: 0, trace: new Float32Array(Math.ceil(laps * L / HZ) + 4), traceN: 0, sect: [], lastSect: null, bestSect: [null, null, null], free: 0, downT: 0, lapTimes: [], react: 0.15 + 0.35 * (1 - (u.skill ?? 0.8)) + 0.2 * w(), pit: { in: false, call: false, asked: 0, s: 0, lat: 0, work: 0, need: 0, done: false, tyre: null } });
+      Object.assign(u, { gx: v.x, gz: v.z, penalty: 0, warnings: 0, falseStart: false, stops: 0, retired: false, gone: false, deleted: false, qtime: null, lapsDone: 0, t0: 0, sx: u.s, offT: 0, offFrom: 0, offHit: false, onT: 1, hitT: 9, slowT: 0, outT: 0, trace: new Float32Array(Math.ceil(laps * L / HZ) + 4), traceN: 0, sect: [], lastSect: null, bestSect: [null, null, null], free: 0, downT: 0, lapTimes: [], react: 0.15 + 0.35 * (1 - (u.skill ?? 0.8)) + 0.2 * w(), pit: { in: false, call: false, want: false,  asked: 0, s: 0, lat: 0, work: 0, need: 0, done: false, tyre: null } });
       v.gone = false; v.draft = v.dirty = 0;
       if (flying()) { u.passed = -1; u.next = 0; }
       if (v.service && !u.player && local(u)) v.service({ tyres: w() < 0.5 ? 'soft' : 'hard', wing: false });
@@ -230,7 +230,7 @@ R.make = (ev, H) => {
     const v = u.vehicle, p = u.pit, s = mod(u.sx, L), near = p.in || p.call || mod(s - pits.entryS + 60, L) < mod(pits.exitS - pits.entryS, L) + 120; if (!near) { p.near = false; return; }
     const q = pits.on(v.x, v.z), inside = q.d < 9 && q.s > 0.5 && q.s < pits.L - 0.5 && (kinds ? kindAt(v.x, v.z) === 'pit' : q.d < 5 && Math.abs((v.x - c.pts[u.i][0]) * c.nx[u.i] + (v.z - c.pts[u.i][1]) * c.nz[u.i]) > c.hw);
     p.s = q.s; p.lat = q.lat; p.near = q.d < 5;             // also the bits of road in and out of the pit lane
-    if (inside && !p.in) { p.in = true; p.done = false; p.work = 0; p.inT = 0; if (u === me) H.say('Pit lane. The car holds the speed limit for you.', 3); }
+    if (inside && !p.in) { p.in = true; p.want = false; p.done = false; p.work = 0; p.inT = 0; if (u === me) H.say('Pit lane. The car holds the speed limit for you.', 3); }
     p.inT = inside ? 0 : (p.inT || 0) + dt; if (p.in && p.inT > 0.4) { p.in = p.call = false; if (u === me) H.say(p.done ? 'Back in the race. The speed limit is off.' : 'You are out of the pit lane.', 3); }
     if (!p.in || !v.service || p.done || !race()) return;
     const box = pits.boxes[u.boxN % pits.boxes.length];
@@ -240,6 +240,9 @@ R.make = (ev, H) => {
     }
   }
   const nextFor = v => laps - me.lap >= 3 ? 'hard' : 'soft';
+  function passedPits() {                         // meant to stop but drove past
+    const p = me.pit, to = mod(pits.entryS - me.sx, L); if (!p.want || p.in) { p.close = false; return; } if (to < 60) p.close = true; else if (p.close && L - to > 60 && L - to < 400) { p.close = false; H.say('You passed the pit lane. The line will lead you in on the next lap.', 5); }
+  }
   function retire(u, dt) {
     const v = u.vehicle; if (u.player) return;
     u.slowT = (v.speed || 0) < 2 && !u.pit.in ? u.slowT + dt : 0;
@@ -273,7 +276,7 @@ R.make = (ev, H) => {
         const n = u.sect.length; if (n < 2 && ls >= cuts[n] && ls < L) sectorDone(u, n, lapTime(u)); }
       if (local(u) && pits) pitStep(u, dt); if (local(u) && race()) retire(u, dt); if (local(u)) helped(u, dt);
     }
-    judge += dt; if (judge > 0.05) { const h = judge; judge = 0; for (const u of units) if (!u.gone && local(u) && !u.finished && !u.retired) limits(u, h); flags(); if (!me.finished && !me.pit.in) corner(); else ev.corner = null; }
+    judge += dt; if (judge > 0.05) { const h = judge; judge = 0; if (pits) passedPits(); for (const u of units) if (!u.gone && local(u) && !u.finished && !u.retired) limits(u, h); flags(); if (!me.finished && !me.pit.in) corner(); else ev.corner = null; }
     if (ev.phase === 'quali') endQuali(dt);
     mine(dt); order();
   }
@@ -328,19 +331,23 @@ R.make = (ev, H) => {
     for (const q of l) for (let i = q.from; i <= q.to; i++) q.v = Math.min(q.v, P[c.ix(i)]); return l.filter(q => q.v < top * 0.85 && (q.to - q.from) * c.ds > 8);
   }
   function corner() {
-    const P = planned(), l = bendsOf === P ? bends : (bendsOf = P, bends = bendList()), i = c.near(me.vehicle.x, me.vehicle.z, me.i, 6), sp = me.vehicle.speed || 0; ev.corner = null; let b = null, bd = 1e9;
+    const P = planned(), l = bendsOf === P ? bends : (bendsOf = P, bends = bendList()), i = c.near(me.vehicle.x, me.vehicle.z, me.i, 6), sp = me.vehicle.speed || 0, ahead = t => c.ix(i + Math.ceil(sp * t / c.ds)); ev.corner = null; let b = null, bd = 1e9;
     for (const q of l) { const d = mod(q.from - i, c.n), inside = mod(i - q.from, c.n) <= q.to - q.from; if (inside) { b = q; bd = 0; break; } if (d < bd) { bd = d; b = q; } }
-    if (b && bd * c.ds < clamp(sp * 7, 120, 450)) ev.corner = { dir: b.d > 0 ? 'right' : 'left', dist: bd * c.ds, speed: b.v, brake: level(sp, Math.min(P[c.ix(i + Math.ceil(sp * 0.35 / c.ds))], P[i])) };   // a third of a second ahead, the time a person needs
+    if (b && bd * c.ds < clamp(sp * 7, 120, 450)) ev.corner = { dir: b.d > 0 ? 'right' : 'left', dist: bd * c.ds, speed: b.v, brake: Math.max(level(sp, Math.min(P[ahead(0.35)], P[i])), assist() === 'full' ? Math.min(2, level(sp, P[ahead(0.8)]) + (sp > P[ahead(0.65)] * 1.1 + 1 ? 1 : 0)) : 0) };   // a third of a second ahead, the time a person needs; a beginner is told earlier
+    const to = pits && race() && !me.pit.in && me.pit.want ? mod(pits.entryS - me.sx, L) : 1e9; if (to < L && L - to < 60) ev.corner = { pit: true, dir: pitSide().endsWith('left') ? 'left' : 'right', dist: 0, speed: pits.speed, brake: level(sp, pits.speed) };
+    else if (to < 340 && !(ev.corner && ev.corner.dist < to - 60 && P[i] < 60 && bd > 0 && b.v < entrySpeed(to))) ev.corner = { pit: true, dir: pitSide().endsWith('left') ? 'left' : 'right', dist: to, speed: pits.speed, brake: Math.max(level(sp, entrySpeed(Math.max(0, to - sp * (assist() === 'full' ? 0.7 : 0.35)))), ev.corner?.brake || 0) };
   }
   // Driving help on the way to the pits. The help of the car keeps it on the road, so a beginner could never leave it: once the player steers
   // towards the pit lane at its start, slowly enough, the help follows the pit lane instead and brakes to its speed limit.
+  const entrySpeed = to => Math.sqrt(pits.speed ** 2 + 2 * 9 * Math.max(0, to - 12));     // calm braking to the limit of the pit lane, done 12 m before it
   const stops = u => !!u.vehicle.service && race() && !u.pit.done;
   function laneLat(u, s) { const box = pits.boxes[u.boxN % pits.boxes.length]; return box.lat * (stops(u) ? clamp(1 - Math.abs(box.s - s) / 14, 0, 1) : u.pit.done ? clamp(1 - (s - box.s - 3) / 12, 0, 1) : 0); }
   let entry = 0; function road(u, w, dt) {        // after G.roadHelp has filled v.road
     const v = u.vehicle, R = v.road, p = u.pit; if (!R || !pits || u !== me) return; if (!p.in) {
-      const to = mod(pits.entryS - u.sx, L), here = to < 90 || L - to < 110; if (!here || u.finished) { p.aim = false; entry = 0; return; }
+      const to = mod(pits.entryS - u.sx, L), here = to < 90 || L - to < 110; if (p.want && to < 340) R.safe = Math.min(R.safe, entrySpeed(to)); if (!here || u.finished) { p.aim = false; entry = 0; return; }
       entry ||= pitSide().endsWith('left') ? -1 : 1; const st = (w.steer || 0) * entry; p.aimT = clamp((p.aimT || 0) + (st > 0.4 ? dt : st < -0.4 ? -dt : 0), 0, 0.5);
-      if (p.aim ? p.aimT <= 0 : !(p.aimT > 0.3 && u.lat * entry > c.hw * 0.4 && (v.speed || 0) < pits.speed * 1.9)) { p.aim = false; return; } p.aim = true; if (to < 90 && to > 3) { R.safe = Math.sqrt(pits.speed ** 2 + 16 * to); return; }
+      if (p.want) { if (st < -0.4) p.off = (p.off || 0) + dt; else p.off = 0; if (p.off > 0.6) p.want = p.aim = false; }     // steering away on purpose calls the stop off
+      if (!p.want && (p.aim ? p.aimT <= 0 : !(p.aimT > 0.3 && u.lat * entry > c.hw * 0.4 && (v.speed || 0) < pits.speed * 1.9))) { p.aim = false; return; } p.aim = true; if (to < 90 && to > 3) { R.safe = Math.min(R.safe, entrySpeed(to)); return; }
     }
     const q = pits.on(v.x, v.z), s = q.s + 2 + (v.speed || 0) * 0.12, dir = s => { const a = pits.at(s - 2, laneLat(u, s - 2)), b = pits.at(s + 2, laneLat(u, s + 2)); return Math.atan2(-(b[0] - a[0]), -(b[1] - a[1])); }, y = dir(s), go = (v.speed || 0) > 3 ? Math.atan2(-v.vx, -v.vz) : v.yaw;
     R.k = clamp(wrap(y - dir(s + 6)) / 6, -0.2, 0.2); R.turn = clamp(wrap(go - y), -1, 1); R.lat = q.lat - laneLat(u, q.s); R.hw = 2.2; R.safe = pits.speed;
@@ -351,6 +358,10 @@ R.make = (ev, H) => {
   }
   function guide(n = 60, step = 1) {              // points stay on fixed stations of the course, so the line does not slide along with the car
     if (me.pit.in) return pitGuide(n);
+    const to = pits && me.pit.want ? mod(pits.entryS - me.sx, L) : 1e9, past = to < L && L - to < 60; if (to < 340 || past) {      // the way into the pits: over to its side of the road, then in
+      const P = planned(), sp = me.vehicle.speed || 0, out = [], q0 = pits.at(0), e = (() => { const k = c.near(q0[0], q0[1], c.ix(Math.round(pits.entryS / c.ds)), 14); return (q0[0] - c.pts[k][0]) * c.nx[k] + (q0[1] - c.pts[k][1]) * c.nz[k]; })(), at = d => { if (d >= 0) return pits.at(d); const i = c.ix(Math.round((pits.entryS + d) / c.ds)), k = clamp(1 + (d + 15) / 130, 0, 1), o = c.off[i] + (e - c.off[i]) * k * k * (3 - 2 * k); return [c.pts[i][0] + c.nx[i] * o, c.pts[i][1] + c.nz[i] * o]; };
+      const s0 = past ? L - to : -to, st = step * c.ds; for (let d = (Math.floor(s0 / st) + 1) * st, m = 0; m < n; m++, d += st) { const a = at(d - 2), b = at(d + 2), most = d < 0 ? Math.min(entrySpeed(-d), P[c.ix(Math.round((pits.entryS + d) / c.ds))]) : pits.speed; out.push({ x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, yaw: Math.atan2(-(b[0] - a[0]), -(b[1] - a[1])), k: level(sp, most) }); } return out;
+    }
     const P = planned(), sp = me.vehicle.speed || 0, i = (Math.floor(me.i / step) + 1) * step, out = []; for (let m = 0; m < n; m++) { const j = c.ix(i + m * step), b = c.ix(j + 1), a = c.ix(j - 1); out.push({ x: c.lx[j], z: c.lz[j], yaw: Math.atan2(-(c.lx[b] - c.lx[a]), -(c.lz[b] - c.lz[a])), k: level(sp, P[j]) }); } return out;
   }
 
@@ -368,8 +379,7 @@ R.make = (ev, H) => {
     if (me.offT > 4 && (v.speed || 0) < 8) return 'Use Recover (R) to go back to the track.';
     if (me.offT > 2.5) { const j = c.ix(me.i + Math.round(15 / c.ds)), r = wrap(Math.atan2(-(c.pts[j][0] - v.x), -(c.pts[j][1] - v.z)) - v.yaw); return `You are off the track. It is ${Math.abs(r) < 0.35 ? 'straight ahead' : Math.abs(r) > 2.3 ? 'behind you' : r > 0 ? 'on your left' : 'on your right'}.`; }
     if (race() && fixable() && left >= 1) { const w = worst(v) > 0.7, f = wing(v) < 0.5, to = mod(pits.entryS - me.sx, L);
-      if ((w || f) && to < 450) return `${pitSide()} in ${Math.round(to / 20) * 20} m.${(v.speed || 0) > pits.speed * 1.2 && to < 260 ? ' Slow down.' : ''}`;
-      const k = f ? 'wing' : w ? 'tyres' : ''; if (k && (seen[k] = (seen[k] || 0) + dt) < 7) return f ? 'Front wing broken. The car will not turn well. Pit to fix it.' : 'Your tyres are worn out. Pit for new ones.'; }
+      if (me.pit.want || to < 60) return ''; const k = f ? 'wing' : w ? 'tyres' : ''; if (k && (seen[k] = (seen[k] || 0) + dt) < 7) return f ? 'Front wing broken. The car will not turn well. Press Pit stop (B) to have it fixed.' : 'Your tyres are worn out. Press Pit stop (B) for new ones.'; }
     return '';
   }
   function pitSide() { const e = pits.at(Math.min(30, pits.L * 0.2)), k = c.near(e[0], e[1], c.ix(Math.round(pits.entryS / c.ds)), 20), lat = (e[0] - c.pts[k][0]) * c.nx[k] + (e[1] - c.pts[k][1]) * c.nz[k]; return `Pit lane on the ${lat < 0 ? 'left' : 'right'}`; }
@@ -385,7 +395,7 @@ R.make = (ev, H) => {
         Object.assign(u, { penalty: r.penalty, warnings: r.warnings, falseStart: r.falseStart, stops: r.stops, retired: r.retired, lapTimes: r.lapTimes || [], qtime: r.qtime === -1 ? Infinity : r.qtime }); u.gone = u.vehicle.gone = !!r.gone; u.pit.in = !!r.pit; if (r.finished) { u.time = r.time; u.lapsDone = r.lapsDone; } }
     },
     nextTyre() { const v = me.vehicle; if (!v.service || (!race() && ev.state !== 'countdown')) return null; if (ev.state === 'countdown') { tyre = v.tyres?.compound === 'soft' ? 'hard' : 'soft'; v.service({ tyres: tyre, wing: false }); return tyre; } return me.pit.tyre = (me.pit.tyre || nextFor(v)) === 'soft' ? 'hard' : 'soft'; },
-    nextIs: () => me.pit.tyre || nextFor(me.vehicle), callPit() { me.pit.call = true; }, skipQuali() { if (ev.phase === 'quali' && host) startRace(null); }, startRace
+    nextIs: () => me.pit.tyre || nextFor(me.vehicle), callPit() { me.pit.call = true; }, wantPit() { if (!rules.mayPit || ev.state !== 'running') return null; if (!me.pit.want && me.lap >= laps) { H.say('This is the last lap. A stop would only cost you time.', 4); return false; } me.pit.want = !me.pit.want; me.pit.off = 0; H.say(me.pit.want ? 'Pit stop at the end of this lap. The line will lead you in.' : 'No pit stop. Carry on racing.', 4); return me.pit.want; }, get mayPit() { return fixable() && race() && !me.finished && !me.pit.in; }, get wantsPit() { return !!me.pit.want; }, skipQuali() { if (ev.phase === 'quali' && host) startRace(null); }, startRace
   };
   return { restart, spot, pre, post, pilot, drive, road, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0)).map(u => u.vehicle),
     clock: () => !flying() ? ev.total : me.passed < 0 ? 0 : lapTime(me) };
