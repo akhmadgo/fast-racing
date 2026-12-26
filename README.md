@@ -6,7 +6,7 @@ A 3D racing game that runs in the browser. Race a single-seater on an asphalt ci
 
 [![Title screen: a single-seater on Mars](docs/title.jpg)](https://akhmadgo.github.io/planet-racers/)
 
-- **Single-seater:** five laps of the Fallowmere circuit against five rivals, with start lights, qualifying, slipstream, boost, tyre wear, pit stops, penalties and damage. A coloured line on the road shows where to brake.
+- **Single-seater:** two laps of the Fallowmere circuit against five rivals, with start lights, qualifying, slipstream, boost, tyre wear, pit stops, penalties and damage. A coloured line on the road shows where to brake.
 - **More races:** a quad bike, a desert buggy and a drone on four other worlds, against computer rivals that use the same physics as you.
 - **Race friends:** open a room, send the link, and race up to five friends live. No account.
 - **Story:** 13 missions on five worlds, about a small crew and the robots that work with them.
