@@ -1,6 +1,7 @@
 // Stand-ins for the circuit tests: a small stadium circuit with a pit lane, and a simple single-seater. Pure Node.
 const { Car } = require('./race.stub.cjs');
-G.raceTools.LIMITS.formula ??= { r: 1, base: 1.3, lat: .42, brk: .4, tip: 3, lock: .6, land: 3, top: 60, low: .1, push: 6, power: 400 };
+G.formulaDriver = null;                                          // the simple car below needs the simple driver
+G.raceTools.LIMITS.formula = { r: 1, base: 1.3, lat: .42, brk: .4, tip: 3, lock: .6, land: 3, top: 60, low: .1, push: 6, power: 400 };
 class F1 extends Car {
   constructor(k, o) { super(k, o); this.fix(); this.wheels = [[-.8, -1.6], [.8, -1.6], [-.8, 1.5], [.8, 1.5]].map(([x, z]) => ({ x, z, r: .34, spin: 0 })); this.served = []; }
   fix() { this.health = { fwing: 1, rwing: 1, susp: [1, 1, 1, 1], body: 1 }; this.tyres = { wear: [0, 0, 0, 0], temp: [90, 90, 90, 90], compound: 'soft' }; this.boost = { store: 1, on: false }; }

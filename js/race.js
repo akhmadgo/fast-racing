@@ -201,7 +201,7 @@ function droneTop(env) {                        // level speed where air drag eq
 // ---------- NPC driver ----------
 // skill 0..1 sets how close to the limit the plan is, how steady the hands are and how fast it reacts. style: line, brave, push.
 function makeDriver(ev, unit, skill, style, seed) {
-  if (unit.vehicle.kind === 'formula') return G.formulaDriver(ev, unit, skill, style, seed);
+  if (unit.vehicle.kind === 'formula' && G.formulaDriver) return G.formulaDriver(ev, unit, skill, style, seed);
   const v = unit.vehicle, c = ev.course, kind = v.kind, lim = LIMITS[kind], env = ev.env, rng = G.rng(seed);
   const form = 1 + (rng() - 0.5) * 0.05;          // good and bad days, from the race seed
   const p = { pace: (0.62 + 0.38 * skill) * form, brave: clamp(0.55 + 0.45 * skill + (style.brave || 0) * 0.15, 0.4, 1.15), brk: clamp((0.5 + 0.5 * skill) * form + (style.push || 0) * 0.04, 0.4, 1.02) };
