@@ -20,6 +20,7 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | `explore.js` | Walking, getting on and off vehicles, crashes and repairs, and running a mission in a world |
 | `util.js` | Seeded random numbers and small helpers |
 | `worlds.js` | Settings and sources for each world. Reads heights and returns ground, slope, surface and rocks |
+| `circuit.js` | The asphalt circuit: layout, road height, surfaces and walls from formulas (no files, runs in Node), then the drawing of road, stands, pits, boards and trees, and the corner guidance |
 | `terrain.js` | Draws the ground, sky, rocks and shrubs |
 | `ground.js` | Quad and buggy physics, and the common vehicle interface |
 | `sim.js` | Drone physics |
