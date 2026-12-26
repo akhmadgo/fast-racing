@@ -22,7 +22,7 @@ globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot, mod = (a, n) => (a % n + n) % n;
 const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'), r3 = v => v == null ? null : Math.round(v * 1000) / 1000;
 // Game values, chosen for play and not measured. Real tyre stops take 2 to 3 s; a new nose takes about 10 s.
-const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 3, wing: 5, moved: 0.4, retireAfter: 10, free: 3, lost: 1.8, help: 3, runup: 420 };
+const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 3, wing: 5, moved: 0.4, retireAfter: 10, free: 3, lost: 1.8, help: 3, runup: 420, wrecks: 2 };
 const HZ = 20;                                    // ghost samples a second
 
 const R = G.Racing = { RULES };
@@ -107,7 +107,7 @@ R.make = (ev, H) => {
   function adopt(u) { guard(u); const v = u.vehicle, inPit = u.pit.in; if (v.tyres) v.compound = v.tyres.compound; u.t0 = u.lapTimes.reduce((a, b) => a + b, 0); startLap(u); u.pit = { ...u.pit, in: false, call: inPit, want: false, asked: u.lap, work: 0, done: false }; u.react = u.offT = u.slowT = u.downT = 0; }
   function rescue(u, raw) {
     const v = u.vehicle, H0 = v.health && { ...v.health }; if (u.retired) return v;
-    if (!u.player && race() && ev.state === 'running' && !u.finished && broken(v)) { u.retired = true; u.outT = 0; log(u, 'retired', ''); H.say(`${u.name} is out of the race.`, 3); return v; }
+    if (!u.player && race() && ev.state === 'running' && !u.finished && broken(v) && ++u.wrecks > RULES.wrecks) { u.retired = true; u.outT = 0; log(u, 'retired', ''); H.say(`${u.name} is out of the race.`, 3); return v; }
     raw.call(v); if (H0 && v.health && pits) { v.health.fwing = Math.min(v.health.fwing, H0.fwing); v.health.rwing = Math.min(v.health.rwing, H0.rwing); }
     if (u.pit.in || !v.place) return v; let bi = c.near(v.x, v.z), at = null; const side = (v.x - c.pts[bi][0]) * c.nx[bi] + (v.z - c.pts[bi][1]) * c.nz[bi], room = Math.max(0, c.hw - 2);
     for (let k = 0; k < 24 && !at; k++) { const i = c.ix(bi - Math.round((k >> 2) * 7 / c.ds)), o = [clamp(side, -room, room), side > 0 ? room : -room, side > 0 ? -room : room, 0][k % 4], [x, z] = c.at(i, o); if (alone(u, x, z, 5.5)) at = [x, z, c.yawC[i]]; }
@@ -126,7 +126,7 @@ R.make = (ev, H) => {
     total = race() ? R.lightPlan(H.seed, run).total : 3; ev.countdown = total; ev.lights = race() ? { on: 0, out: false } : null;
     units.forEach((u, q) => {
       const v = u.vehicle, w = G.rng(H.seed * 53 + q * 11 + run);
-      Object.assign(u, { gx: v.x, gz: v.z, penalty: 0, warnings: 0, falseStart: false, stops: 0, retired: false, gone: false, deleted: false, qtime: null, lapsDone: 0, t0: 0, sx: u.s, offT: 0, offFrom: 0, offHit: false, onT: 1, hitT: 9, slowT: 0, outT: 0, trace: new Float32Array(Math.ceil(laps * L / HZ) + 4), traceN: 0, sect: [], lastSect: null, bestSect: [null, null, null], free: 0, downT: 0, lapTimes: [], react: 0.15 + 0.35 * (1 - (u.skill ?? 0.8)) + 0.2 * w(), pit: { in: false, call: false, want: false,  asked: 0, s: 0, lat: 0, work: 0, need: 0, done: false, tyre: null } });
+      Object.assign(u, { gx: v.x, gz: v.z, penalty: 0, warnings: 0, falseStart: false, stops: 0, retired: false, wrecks: 0, gone: false, deleted: false, qtime: null, lapsDone: 0, t0: 0, sx: u.s, offT: 0, offFrom: 0, offHit: false, onT: 1, hitT: 9, slowT: 0, outT: 0, trace: new Float32Array(Math.ceil(laps * L / HZ) + 4), traceN: 0, sect: [], lastSect: null, bestSect: [null, null, null], free: 0, downT: 0, lapTimes: [], react: 0.15 + 0.35 * (1 - (u.skill ?? 0.8)) + 0.2 * w(), pit: { in: false, call: false, want: false,  asked: 0, s: 0, lat: 0, work: 0, need: 0, done: false, tyre: null } });
       v.gone = false; v.draft = v.dirty = 0;
       if (flying()) { u.passed = -1; u.next = 0; }
       if (v.service && !u.player && local(u)) v.service({ tyres: w() < 0.5 ? 'soft' : 'hard', wing: false });
@@ -249,6 +249,7 @@ R.make = (ev, H) => {
   function retire(u, dt) {
     const v = u.vehicle; if (u.player) return;
     u.slowT = (v.speed || 0) < 2 && !u.pit.in ? u.slowT + dt : 0;
+    if (!u.retired && !u.finished && broken(v) && u.slowT > 4 && u.wrecks < RULES.wrecks) { u.slowT = 0; v.recover(); }
     if (!u.retired && !u.finished && ((broken(v) && u.slowT > 4) || u.slowT > 30)) { u.retired = true; u.outT = 0; log(u, 'retired', ''); H.say(`${u.name} is out of the race.`, 3); }
     if (u.retired || u.finished) { u.outT += dt; const far = hyp(v.x - me.vehicle.x, v.z - me.vehicle.z); if ((u.retired && u.outT > RULES.retireAfter && far > 25) || (u.finished && u.outT > 6 && far > 160)) clear(u); }
   }
