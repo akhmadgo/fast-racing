@@ -211,18 +211,21 @@ G.hitWalls = (v, data, dt) => {
     g.hit = nc > first; const fast = hypot(v.vx, v.vz) * dt > .05; let m = first; for (let i = first; i < nc; i++) if (!fast || C[i].pen > deep - .04) { const t = C[m]; C[m] = C[i]; C[i] = t; m++; } nc = m;     // only what touched first counts, the rest follows in the next steps
     for (let i = first; i < nc; i++) { const c = C[i]; c.mu = kind.mu; c.e = kind.e; if (c.a.part) c.top = table(v)[c.a.part][1] * 1.05 * P.m / (nc - first); if (kind.deep && c.pen < kind.deep) { c.force = (kind.f0 + kind.f1 * c.pen) / (nc - first); c.top = min(c.top, c.force * dt); } } }
   // free ends of a wall: a post, unless the faces beside it already hold the car
-  for (const g of N.list) for (const [x, z, y] of [[g.w.x1, g.w.z1, g.a], [g.w.x2, g.w.z2, g.b]]) { if (hypot(v.cx - x, v.cz - z) > R + 1) continue; if (N.list.some(o => o.hit && (hypot(o.w.x1 - x, o.w.z1 - z) < .2 || hypot(o.w.x2 - x, o.w.z2 - z) < .2))) continue; P ||= body(v); if (post(P, v, x, z, y, g, dt)) { g.hit = true; break; } }
+  for (const g of N.list) for (const [x, z, y] of [[g.w.x1, g.w.z1, g.a], [g.w.x2, g.w.z2, g.b]]) { if (hypot(v.cx - x, v.cz - z) > R + 1) continue; if (N.list.some(o => o.hit && (hypot(o.w.x1 - x, o.w.z1 - z) < .2 || hypot(o.w.x2 - x, o.w.z2 - z) < .2))) continue; P ||= body(v); if (post(P, v, x, z, y, g, dt, joint(N.list, g, x, z, old))) { g.hit = true; break; } }
   if (nc) { P.last = 1; solve(dt, 12); for (let i = 0; i < nc; i++) if (C[i].jn > 0) mark(C[i], P, 1); let sx = 0, sz = 0;
     for (let r = 0; r < 3; r++) for (let i = 0; i < nc; i++) { const c = C[i], K = CR.wall[c.wall.kind] || CR.wall.concrete, left = c.pen - sx * c.nx - sz * c.nz - .004, q = K.deep ? max(left - K.deep, r ? 0 : min(left, .5 * dt)) : left; if (q > 0) { sx += c.nx * q; sz += c.nz * q; } }
     P.rem = 0; write(P, sx, 0, sz); moved = true; for (let i = 0; i < nc; i++) if (C[i].jn > 0) wound(C[i], P, null, 1); }
   v.wallAt = was || [0, 0]; v.wallAt[0] = v.cx; v.wallAt[1] = v.cz; return moved;
 };
-function post(P, v, x, z, top, g, dt) {                     // upright edge against the boxes seen from above
+// Where two pieces of a wall meet at a shallow angle nothing sticks out: a car sliding along must not catch there. The direction halfway between both faces, toward the car.
+function joint(L, g, x, z, old) { for (const o of L) if (o !== g && (hypot(o.w.x1 - x, o.w.z1 - z) < .2 || hypot(o.w.x2 - x, o.w.z2 - z) < .2)) { const k = g.tx * o.tx + g.tz * o.tz; if (abs(k) < .7) continue; let a = g.tx + sign(k) * o.tx, b = g.tz + sign(k) * o.tz; const l = hypot(a, b); a /= l; b /= l; const q = (old[0] - x) * -b + (old[1] - z) * a < 0 ? -1 : 1; return [-b * q, a * q]; } return null; }
+function post(P, v, x, z, top, g, dt, face) {                     // upright edge against the boxes seen from above
   const M = P.M, D = hypot(v.vx, v.vz) * dt, n = max(1, ceil(D / .25));
   for (let k = 1; k <= n; k++) for (const s of P.s) { if (!s.on || P.y + s.y - (s.t === BOX ? s.h[1] : s.r) > top) continue; const f = (1 - k / n) * dt, X = x - P.x - s.x + v.vx * f, Z = z - P.z - s.z + v.vz * f, hx = s.t === BOX ? s.h[0] : s.w / 2, hz = s.t === BOX ? s.h[2] : s.r, l1 = hypot(M[0], M[2]) || 1, l2 = hypot(M[6], M[8]) || 1, ax = M[0] / l1, az = M[2] / l1, bx = M[6] / l2, bz = M[8] / l2, a = X * ax + Z * az, b = X * bx + Z * bz; if (abs(a) >= hx || abs(b) >= hz) continue;
+    if (face) { [NX, NZ] = face; NY = 0; const q = hx * abs(ax * NX + az * NZ) + hz * abs(bx * NX + bz * NZ) + X * NX + Z * NZ, c = put(P, s, null, null, X + s.x, s.y, Z + s.z, max(0, q), 0), K = CR.wall[g.w.kind] || CR.wall.concrete; c.wall = g.w; c.mu = K.mu; c.e = K.e; if (s.part) c.top = table(v)[s.part][1] * 1.05 * P.m; return true; }
     const va = -(v.vx * ax + v.vz * az), vb = -(v.vx * bx + v.vz * bz), slow = D < .02, ta = slow ? hx - abs(a) : va ? (hx + sign(va) * a) / abs(va) : 1e9, tb = slow ? hz - abs(b) : vb ? (hz + sign(vb) * b) / abs(vb) : 1e9;      // the side it came in through
     const side = ta < tb, sg = side ? slow ? sign(a) || 1 : -sign(va) : slow ? sign(b) || 1 : -sign(vb), pen = side ? hx - sg * a : hz - sg * b; NX = -(side ? ax : bx) * sg; NZ = -(side ? az : bz) * sg; NY = 0;
-    const c = put(P, s, null, null, X + s.x, s.y * .5, Z + s.z, pen + max(0, -(v.vx * NX + v.vz * NZ)) * f, 0), K = CR.wall[g.w.kind] || CR.wall.concrete; c.wall = g.w; c.mu = K.mu; c.e = K.e; if (s.part) c.top = table(v)[s.part][1] * 1.05 * P.m; return true; }
+    const c = put(P, s, null, null, X + s.x, s.y, Z + s.z, pen + max(0, -(v.vx * NX + v.vz * NZ)) * f, 0), K = CR.wall[g.w.kind] || CR.wall.concrete; c.wall = g.w; c.mu = K.mu; c.e = K.e; if (s.part) c.top = table(v)[s.part][1] * 1.05 * P.m; return true; }
   return false;
 }
 
