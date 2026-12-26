@@ -99,7 +99,7 @@ class Ground {
   }
   reset(x, z, yaw = 0) {
     Object.assign(this, { vx: 0, vy: 0, vz: 0, ox: 0, oy: 0, oz: 0, state: 'ready', why: '', hit: null, energy: 1, damage: 0, rpm: 0, power: 0, slip: 0, speed: 0,
-      airborne: false, airTime: 0, lastAir: 0, landings: 0, touch: 0, impact: 0, impacts: 0, steer: 0, leanX: 0, leanZ: 0, gas: 0, brake: 0, gear: 1, flipT: 0, dist: 0, contacts: 4, hold: false, health: G.freshHealth(), hits: [], rub: null, grind: null, held: 0, clock: 0 });
+      airborne: false, airTime: 0, lastAir: 0, landings: 0, touch: 0, impact: 0, impacts: 0, steer: 0, leanX: 0, leanZ: 0, gas: 0, brake: 0, gear: 1, flipT: 0, dist: 0, contacts: 4, hold: false, health: G.freshHealth(), hits: [], rub: null, along: null, grind: null, held: 0, clock: 0 });
     this.place(x, z, yaw); return this;
   }
   place(x, z, yaw) {                                      // stand on the ground, springs already carrying the weight

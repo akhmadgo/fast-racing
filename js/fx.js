@@ -42,7 +42,7 @@ G.makeFx = (scene, world) => {
   function moveBits(dt) { if (!bUp) return; let any = false; bits.visible = true; const K = exp(-dt * rho * .5);
     for (let i = 0; i < B; i++) { const b = bit[i]; if (b.t <= 0) continue; b.t -= dt; any = true; if (b.still && b.t > .6) continue;
       if (!b.still) { b.vy -= g * dt; b.vx *= K; b.vz *= K; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.a += b.wa * dt; b.b += b.wb * dt; const y = world.ground(b.x, b.z) + b.s * .12; if (b.y < y) { b.y = y; b.vy = b.vy < -.6 ? -b.vy * .35 : 0; const f = exp(-dt * g * .9); b.vx *= f; b.vz *= f; b.wa *= .6; b.wb *= .6; if (!b.vy) { b.b = 0; if (hypot(b.vx, b.vz) < .25) b.still = true; } } }
-      const s = b.t <= 0 ? 0 : b.s * min(1, b.t / .5); bits.setMatrixAt(i, bm.compose(bp.set(b.x, b.y, b.z), bq.setFromEuler(be.set(b.b, b.a, 0)), bs.setScalar(s))); }
+      const E = G.eyeAt, s = b.t <= 0 || E && hypot(b.x - E.x, b.y - E.y, b.z - E.z) < 2.5 ? 0 : b.s * min(1, b.t / .5); bits.setMatrixAt(i, bm.compose(bp.set(b.x, b.y, b.z), bq.setFromEuler(be.set(b.b, b.a, 0)), bs.setScalar(s))); }
     bits.instanceMatrix.needsUpdate = true; bUp = any; bits.visible = any; }
   function wreckage(v, m, dt, q) {                           // sparks and bits of one vehicle
     if (!v.hits) return; m.n ??= v.hitCount || 0; if (q) for (const h of v.hits) if (h.n > m.n && h.other !== 'ground' && h.other !== 'rock') { if (h.dv > 2.5 && !h.seen) { h.seen = true; shatter(h, v); if (h.other !== 'tyres') sparks(h.x, h.y, h.z, v, min(60, h.dv * 5)); } }

@@ -544,6 +544,7 @@ G.makeEvent = (def, opts = {}) => {
       else if (!drone && v.health && v.health.susp.some(s => s <= 0)) ev.message = 'A wheel came off. Use Recover (R) to repair it.';
       else if (me.missed) ev.message = rc ? 'You cut off part of the track. Turn back and rejoin where you left it.' : `You missed ${ev.gates[me.next].kind === 'gate' ? 'gate ' + me.next : 'the ' + (ev.gates[me.next].kind === 'start' ? 'finish line' : ev.gates[me.next].kind === 'ramp' ? 'ramp' : 'finish line')}. Turn back and go through it.`;
       else if (ev.wrongWay) ev.message = 'Wrong way. Turn around.';
+      else if (!drone && G.rubbing?.(v)) ev.message = 'You are scraping along the wall. Steer away from it.';
     }
   };
   function guide(dt) {
