@@ -247,7 +247,7 @@ G.makeUI = root => {
     },
     keys(p) { const d = byId(p.def || props.def) || {}; return { cls: 'over brief', over: true, h: `${topbar('Back')}<div class="body" style="grid-template-columns:minmax(0,1fr)"><div>${keysFor(p.kind || hud?.kind || d.vehicle)}</div></div>` }; },
     results(p) {
-      const d = p.def = byId(p.def), r = p.result || {}, m = r.medal, b = best(d), un = (p.unlocked || r.unlocked || []).map(byId).filter(Boolean), nx = p.next = [byId(p.next), after(d)].find(q => q && q.id !== d.id) || null;
+      const d = p.def = byId(p.def), r = p.result || {}, m = r.medal, b = best(d), un = (p.unlocked || r.unlocked || []).map(byId).filter(Boolean), nx = p.next = (d.world === 'circuit' ? [after(d), byId(p.next)] : [byId(p.next), after(d)]).find(q => q && q.id !== d.id) || null;
       const up = d.medals && d.medals.gold > d.medals.bronze, ladder = ['bronze', 'silver', 'gold'], goal = d.medals && ladder[ladder.indexOf(m) + 1], gap = goal && r.value != null ? Math.abs(r.value - d.medals[goal]) : null, had = r.value != null;
       const plc = d.unit === 'place'; const head = m ? `${m[0].toUpperCase() + m.slice(1)} medal` : had ? 'No medal this time' : 'Not finished', why = p.why || r.why;
       const t = Array.isArray(r.table) ? r.table : [], me = q => q.player || q.you || q.isPlayer || /^you$/i.test(q.name);
@@ -492,6 +492,7 @@ G.makeUI = root => {
       if (DRIVE.has(e.code) || e.code === 'Enter' && hud.tyre) { keys[e.code] = 1; e.preventDefault(); return; } if (e.repeat) return;
       const m = { KeyR: 'recover', KeyC: 'camera', KeyN: 'mute', KeyH: 'hints', Escape: 'pause', KeyP: 'pause', ...(hud.kind === 'drone' ? { KeyM: 'manual', KeyX: 'cut' } : {}), ...(hud.tyre ? { KeyT: 'tyre', KeyG: 'skipq', KeyB: 'pitstop' } : {}), ...(hud.world ? { KeyF: 'use', KeyI: 'facts', KeyG: 'skipwalk', Enter: 'use' } : {}) }[e.code]; if (m) { act[m](); e.preventDefault(); } return;
     }
+    if (cur === 'loading' && DRIVE.has(e.code)) { keys[e.code] = 1; e.preventDefault(); return; }      // held before the race appears: it counts
     if (!scr) return; if (e.target.type === 'text') { if (e.code === 'Escape' || e.code === 'Enter') { e.target.blur(); e.preventDefault(); } return; } if (cur === 'travel') { if (['Space', 'Enter', 'Escape'].includes(e.code) && !e.repeat) { emit('skipTravel'); e.preventDefault(); } return; } const D = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.code];
     if (D) { if (e.target.type === 'range' && D[0]) return; if (cur === 'sources' && D[1]) { scr.scrollBy({ top: D[1] * 90 }); e.preventDefault(); return; } arrows(D); e.preventDefault(); }
     else if (e.repeat) return; else if (e.code === 'Escape' || (cur === 'pause' && e.code === 'KeyP')) { goBack(); e.preventDefault(); } else if (e.code === 'KeyN' && !e.shiftKey) mute();
