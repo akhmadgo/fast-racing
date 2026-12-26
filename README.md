@@ -16,7 +16,7 @@ A 3D racing game that runs in the browser. Race a single-seater on an asphalt ci
 
 | | |
 |---|---|
-| ![Single-seaters on the starting grid](docs/circuit-start.jpg) <br> The start at Fallowmere | ![Single-seaters side by side in a hairpin](docs/circuit-hairpin.jpg) <br> Side by side in the hairpin |
+| ![Single-seaters on the starting grid](docs/circuit-start.jpg) <br> The start at Fallowmere | ![A single-seater braking into a hairpin](docs/circuit-hairpin.jpg) <br> Into the hairpin |
 | ![Buggies racing on the Moon](docs/moon-race.jpg) <br> Racing at the Apollo 17 landing site | ![Buggies racing in a desert](docs/earth-race.jpg) <br> Dunes in California |
 | ![A drone race with the controller in hand](docs/drone-race.jpg) <br> Flying a drone in thin Mars air | ![A robot waving in a greenhouse](docs/farm.jpg) <br> The Mars farm |
 | ![A tour group in the factory](docs/factory.jpg) <br> The robot factory tour | ![A lander taking off from the Moon](docs/launch.jpg) <br> A launch from the Moon |
