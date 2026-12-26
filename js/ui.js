@@ -148,7 +148,7 @@ const stopLen = w => { const v = 50 / 3.6, g = num(w.g, 9.81), mu = num(w.ground
 const HELP = {
   walker: [['W A S D', 'Walk'], ['Shift', 'Run'], ['Space', 'Jump'], ['← → ↑ ↓', 'Look, or drag the mouse'], ['F', 'Use'], ['C', 'Camera'], ['Esc', 'Pause'], ['H', 'Hide this']],
   ground: [['W', 'Go'], ['S', 'Brake, then reverse'], ['A D', 'Steer'], ['Space', 'Handbrake'], ['Q E', 'Lean'], ['R', 'Back on wheels'], ['C', 'Camera'], ['Esc', 'Pause'], ['H', 'Hide this']],
-  formula: [['W', 'Go'], ['S', 'Brake'], ['A D', 'Steer'], ['Shift', 'Boost'], ['B', 'Pit stop'], ['T', 'Tyres'], ['R', 'Recover'], ['C', 'Camera'], ['Esc', 'Pause'], ['H', 'Hide this']],
+  formula: [['W', 'Go'], ['S', 'Brake'], ['A D', 'Steer'], ['Shift', 'Boost'], ['R', 'Recover'], ['C', 'Camera'], ['Esc', 'Pause'], ['H', 'Hide this']],
   drone: [['W A S D', 'Move'], ['↑ ↓', 'Climb, descend'], ['← →', 'Turn'], ['M', 'Manual or assisted'], ['X', 'Cut motors'], ['R', 'Recover'], ['C', 'Camera'], ['Esc', 'Pause'], ['H', 'Hide this']]
 };
 const hintBar = (k, w) => [...(HELP[k] || HELP.ground), ...(w && k !== 'walker' ? [['F', 'Get off']] : [])].map(([a, b]) => `<span>${a.split(' ').map(q => kb(q)).join('')}${b}</span>`).join('');
