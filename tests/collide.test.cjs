@@ -1,5 +1,5 @@
 // Collisions, walls and damage (js/crash.js). node tests/collide.test.cjs [filter]
-const path = require('path'), root = path.join(__dirname, '..'); for (const f of ['util', 'sim', 'ground', 'crash']) require(path.join(root, 'js', f + '.js')); require('./collide.lib.cjs');
+const path = require('path'), root = path.join(__dirname, '..'); for (const f of ['util', 'sim', 'ground', 'formula', 'crash']) require(path.join(root, 'js', f + '.js')); require('./collide.lib.cjs');
 const G = globalThis.G, D = 1 / 120, KM = 3.6, KINDS = ['formula', 'quad', 'buggy'], only = process.argv[2], { hypot, abs, max, min, PI, sin, cos } = Math; let bad = 0, n = 0;
 const ok = (name, pass, info = '') => { n++; if (!pass) bad++; console.log((pass ? 'ok   ' : 'FAIL ') + name + '  ' + info); }, f = (x, d = 2) => x.toFixed(d), test = (name, fn) => { if (!only || name.includes(only)) { console.log('\n# ' + name); fn(); } };
 const E = l => l.reduce((s, v) => s + G.crashTools.motion(v), 0), mom = l => ['vx', 'vy', 'vz'].map(k => l.reduce((s, v) => s + v.mass * v[k], 0)), finite = v => [v.cx, v.cy, v.cz, v.vx, v.vy, v.vz, v.ox, v.oy, v.oz, ...v.q, ...v.wheels.map(w => w.omega)].every(Number.isFinite);

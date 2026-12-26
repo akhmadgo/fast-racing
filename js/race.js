@@ -361,7 +361,7 @@ G.makeEvent = (def, opts = {}) => {
 
   // gates
   if (c) {
-    const mk = (s, kind) => { const i = c.ix(Math.round(s / c.ds)); return { i, s: i * c.ds, x: c.pts[i][0], z: c.pts[i][1], y: drone ? c.y[i] : data.ground(c.pts[i][0], c.pts[i][1]), yaw: c.yawC[i], width: (data.track ? data.track.reach(c.pts[i][0], c.pts[i][1]) : c.hw) * 2, kind }; };
+    const mk = (s, kind) => { const i = c.ix(Math.round(s / c.ds)); return { i, s: i * c.ds, x: c.pts[i][0], z: c.pts[i][1], y: drone ? c.y[i] : data.ground(c.pts[i][0], c.pts[i][1]), yaw: c.yawC[i], width: (data.track ? (data.track.reach || (() => c.hw + 12))(c.pts[i][0], c.pts[i][1]) : c.hw) * 2, kind }; };
     const s0 = c.closed ? 0 : def.startS || 24, end = c.closed ? c.L : c.L - (def.runout || 40);
     if (def.kind === 'jump') ev.gates = [mk(s0, 'start'), mk(def.rampS, 'ramp'), mk(end, 'finish')];
     else {
@@ -437,7 +437,7 @@ G.makeEvent = (def, opts = {}) => {
     const a = (u.px - g.x) * fx + (u.pz - g.z) * fz, b = (v.x - g.x) * fx + (v.z - g.z) * fz;
     if (a <= 0 && b > 0 && b - a < 20) {
       const f = a / (a - b), x = u.px + (v.x - u.px) * f - g.x, z = u.pz + (v.z - u.pz) * f - g.z, y = u.py + (v.y - u.py) * f - g.y, side = Math.abs(x * -fz + z * fx), R = g.width / 2;
-      if (drone ? hyp(side, y + 0.3) < R * 1.1 : side < (rc ? Math.max(R, 40) : R + 0.5)) { pass(u); return; }
+      if (drone ? hyp(side, y + 0.3) < R * 1.1 : side < (rc ? Math.max(R, 40) : R + (def.vehicle === 'formula' ? 14 : 0.5))) { pass(u); return; }
       if (side < 60) { u.missed = true; u.behind = false; }
     }
     if (!u.missed && u.s > gateS(u.passed + 1) + 18) { u.missed = true; u.behind = false; }
@@ -522,7 +522,7 @@ G.makeEvent = (def, opts = {}) => {
       else if (u.player) w = over ? drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : c ? getAuto(0.6).drive(dt, !rc) : {} : input || {};
       else w = rc ? rc.pilot(u, dt) || u.ai.drive(dt, false) : u.ai.drive(dt, u.finished);
       if (rc) w = rc.drive(u, w, dt, input);
-      if (u.player && c) { G.roadHelp?.(c, u, env, all); if (def.vehicle === 'formula' && G.settings?.help) u.vehicle.assist = opts.assist ?? G.settings.help; }
+      if (u.player && c && u.vehicle.M) { G.roadHelp?.(c, u, env, all); if (def.vehicle === 'formula' && G.settings?.help) u.vehicle.assist = opts.assist ?? G.settings.help; }
       if (rc && u.player) rc.road(u, w, dt);          // after G.roadHelp
       u.vehicle.step(dt, w);
       if (u.player) edge(u.vehicle);
