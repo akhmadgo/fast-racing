@@ -148,7 +148,7 @@ const netView = () => { const R = net.room, race = net.race; return { role: net.
 const again = () => { if (net?.room && (ui.screen === 'lobby' || ui.screen === 'netresults')) ui.show(ui.screen, netView()); };
 function netEvent(k, d) {
   if (k === 'room') { if (ui.screen === 'netwait') ui.show('lobby', netView()); else again(); }
-  else if (k === 'load') { ui.tags([]); start({ ...d.def, online: true }, d.def.vehicle, d); }
+  else if (k === 'load') { ui.tags([]); start({ ...d.def, online: true }, d.def.vehicle, { race: d }); }
   else if (k === 'go') net.onGo?.();
   else if (k === 'table') { if (run?.net === d) for (const r of d.table) if (r.st === 'done' && r.id < 100 && r.id !== net.id && !(d.said ||= new Set()).has(r.id)) { d.said.add(r.id); if (ui.playing) ui.toast(`${d.grid.find(g => g.id === r.id).name} finished.`); } again(); }
   else if (k === 'left' || k === 'joined') { if (net && ui.screen !== 'lobby') ui.toast(`${d.name} ${k === 'left' ? 'left' : 'joined the room'}.`); }
