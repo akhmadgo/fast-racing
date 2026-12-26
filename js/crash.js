@@ -156,10 +156,14 @@ function solve(dt, rounds) {
     if (!c.mu) continue; slide(c); let a = c.j1 - (UX * c.sx + UY * c.sy + UZ * c.sz) / c.K1, b = c.j2 - (UX * c.tx + UY * c.ty + UZ * c.tz) / c.K2; const l = hypot(a, b), m = c.mu * c.jn; if (l > m) { a *= m / l; b *= m / l; } const p = a - c.j1, q = b - c.j2; c.j1 = a; c.j2 = b; if (p || q) both(c, p * c.sx + q * c.tx, p * c.sy + q * c.ty, p * c.sz + q * c.tz); }
 }
 const motion = P => { let E = P.m * (P.vx ** 2 + P.vy ** 2 + P.vz ** 2); if (P.v.kind !== 'drone') { const M = P.M, I = P.V.I; for (let i = 0; i < 3; i++) E += I[i] * (P.ox * M[i * 3] + P.oy * M[i * 3 + 1] + P.oz * M[i * 3 + 2]) ** 2; for (const s of P.s) if (s.t === WHEEL) E += s.Iw * P.om[s.i] ** 2; } return E / 2; };
+const again = (P, v) => { const { cx, cy, cz, vx, vy, vz } = v; v.vx = v.vy = v.vz = 0; v.ox = P.ox - v.ox; v.oy = P.oy - v.oy; v.oz = P.oz - v.oz; v.turn(P.rem); v.cx = cx; v.cy = cy; v.cz = cz; v.vx = vx; v.vy = vy; v.vz = vz; };
+// P.rem: how long the car already moved with the speed it had before the push. That stretch is redone with the new speed, turning included.
+// For things at rest it is half a step (the speed that gravity and springs gave them is only taken away here): without it they sink a
+// little every step, are lifted out again, and stiff springs turn that into a motion that never dies.
 function write(P, mx, my, mz) {                             // back to the vehicle; m: how far it has to be moved
   const v = P.v; if (v.remote) { const g = P.ghost ||= { x: 0, y: 0, z: 0, a: 0, b: 0, c: 0, vx: v.vx, vy: v.vy, vz: v.vz }; g.x = P.vx - v.vx; g.y = P.vy - v.vy; g.z = P.vz - v.vz; g.a = P.ox - v.ox; g.b = P.oy - v.oy; g.c = P.oz - v.oz; return; }
   mx += (P.vx - v.vx) * P.rem; my += (P.vy - v.vy) * P.rem; mz += (P.vz - v.vz) * P.rem; v.vx = P.vx; v.vy = P.vy; v.vz = P.vz;
-  if (v.kind === 'drone') { v.x += mx; v.y += my; v.z += mz; v.moved = true; return; } v.ox = P.ox; v.oy = P.oy; v.oz = P.oz; for (const s of P.s) if (s.t === WHEEL) v.wheels[s.i].omega = P.om[s.i]; v.cx += mx; v.cy += my; v.cz += mz; v.pose(); }
+  if (v.kind === 'drone') { v.x += mx; v.y += my; v.z += mz; v.moved = true; return; } if (P.rem) again(P, v); v.ox = P.ox; v.oy = P.oy; v.oz = P.oz; for (const s of P.s) if (s.t === WHEEL) v.wheels[s.i].omega = P.om[s.i]; v.cx += mx; v.cy += my; v.cz += mz; v.pose(); }
 
 // ---------- vehicle against vehicle ----------
 const list = [];
@@ -187,7 +191,7 @@ function pair(A, B, D, dt) {
     const n = ceil(D / .18), at = q => meets(A, B, x + ux * (q - 1), y + uy * (q - 1), z + uz * (q - 1), ux, uy, uz, -.15 * D);
     for (let i = 0; i <= n; i++) if (at(i / n)) { let lo = max(0, i - 1) / n, hi = i / n; if (i) for (let q = 0; q < 6; q++) { const m = (lo + hi) / 2; if (at(m)) hi = m; else lo = m; } s = hi; break; } }
   else if (x * x + y * y + z * z > far * far) return 0;
-  const first = nc, X = x + ux * (s - 1), Y = y + uy * (s - 1), Z = z + uz * (s - 1), rem = (1 - s) * dt, sx = A.x, sy = A.y, sz = A.z; A.x = B.x + X; A.y = B.y + Y; A.z = B.z + Z; NEAR = D < .05 ? .02 : 0;
+  const first = nc, X = x + ux * (s - 1), Y = y + uy * (s - 1), Z = z + uz * (s - 1), rem = (D < .05 ? .5 : 1 - s) * dt, sx = A.x, sy = A.y, sz = A.z; A.x = B.x + X; A.y = B.y + Y; A.z = B.z + Z; NEAR = D < .05 ? .02 : 0;
   for (const a of A.s) if (a.on) for (const b of B.s) if (b.on && overlap(A, a, B, b, X, Y, Z)) touch(A, a, B, b, X, Y, Z);
   NEAR = VX = VY = VZ = 0; A.x = sx; A.y = sy; A.z = sz; if (nc === first) return 0; A.last = B.last = 1; A.rem = max(A.rem, rem); B.rem = max(B.rem, rem);
   for (let i = first; i < nc; i++) { const c = C[i], w = (c.a.t === WHEEL) + (c.b.t === WHEEL); c.mu = w === 2 ? CR.mu.tyres : w ? CR.mu.tyreBody : CR.mu.body;      // a wing gives way: it cannot stop a car
