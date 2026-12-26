@@ -1,4 +1,4 @@
-// Online racing without a network: three players on a pretend one with delay, jitter and loss. node tests/net.test.cjs
+// Online racing without a network: three players on a pretend one with delay, jitter and loss. node tests/net.test.cjs, and with the word hosts: what happens when the host goes
 const { worldData, env } = require('./race.lib.cjs'), fs = require('fs'), path = require('path');
 require('vm').runInThisContext(fs.readFileSync(path.join(__dirname, '..', 'js/net.js'), 'utf8'), { filename: 'js/net.js' });
 let fails = 0; const ok = (c, t) => { console.log((c ? 'ok   ' : 'FAIL ') + t); if (!c) fails++; };
@@ -9,11 +9,13 @@ const fake = ({ delay = 150, jitter = 30, loss = 0.05, seed = 5 } = {}) => {
   const rnd = G.rng(seed), q = []; let t = 0, n = 0;
   const net = { get t() { return t; }, bytes: 0, delay, loss, jitter,
     run(to) { for (;;) { let b = -1; for (let i = 0; i < q.length; i++) if (q[i].at <= to && (b < 0 || q[i].at < q[b].at || q[i].at === q[b].at && q[i].n < q[b].n)) b = i; if (b < 0) break; const e = q.splice(b, 1)[0]; t = Math.max(t, e.at); e.f(); } t = to; },
+    wires: new Map(), wire(pid) {      // a pretend introduction service: dial an address, get a link
+      const w = { pid, dead: false, links: [], onlink: l => l.close(), dial: to => new Promise((yes, no) => { const o = net.wires.get(to); q.push({ at: t + net.delay * 4, n: n++, f: () => { if (w.dead || !o || o.dead || o.asleep) return no(Error('gone')); const [a, b] = net.pair(); a.pid = to; b.pid = pid; a.w = w; b.w = o; w.links.push(a); o.links.push(b); yes(a); o.onlink(b); } }); }), die() { w.dead = true; w.links.forEach(l => l.cut()); }, close() { w.dead = true; } }; net.wires.set(pid, w); return w; },
     pair() {
-      const mk = () => ({ onmsg() {}, onfast() {}, onclose() {}, dead: false, last: 0 }), a = mk(), b = mk();
+      const mk = () => ({ onmsg() {}, onfast() {}, onclose() {}, dead: false, get closed() { return this.dead; }, last: 0 }), a = mk(), b = mk();
       for (const [x, y] of [[a, b], [b, a]]) {
-        x.send = m => { if (x.dead) return; let d = net.delay + rnd() * net.jitter; while (rnd() < net.loss) d += net.delay * 2 + 50; x.last = Math.max(x.last + .01, t + d); q.push({ at: x.last, n: n++, f: () => !y.dead && y.onmsg(m) }); };      // reliable: a lost packet comes late, in order
-        x.fast = m => { net.bytes += m.byteLength; if (x.dead || rnd() < net.loss) return; q.push({ at: t + net.delay + rnd() * net.jitter, n: n++, f: () => !y.dead && y.onfast(m) }); };
+        x.send = m => { if (x.dead) return; let d = net.delay + rnd() * net.jitter; while (rnd() < net.loss) d += net.delay * 2 + 50; x.last = Math.max(x.last + .01, t + d); q.push({ at: x.last, n: n++, f: () => !y.dead && !y.w?.asleep && y.onmsg(m) }); };      // reliable: a lost packet comes late, in order
+        x.fast = m => { net.bytes += m.byteLength; if (x.dead || rnd() < net.loss) return; q.push({ at: t + net.delay + rnd() * net.jitter, n: n++, f: () => !y.dead && !y.w?.asleep && y.onfast(m) }); };
         x.close = () => { if (x.dead) return; x.dead = true; q.push({ at: Math.max(x.last + .01, t + net.delay), n: n++, f: () => { if (!y.dead) { y.dead = true; y.onclose(); } } }); x.onclose(); }; x.cut = () => { x.dead = y.dead = true; };
       }
       return [a, b];
@@ -23,7 +25,8 @@ const fake = ({ delay = 150, jitter = 30, loss = 0.05, seed = 5 } = {}) => {
 // A computer: its own clock, its own session, its own copy of the race.
 function player(net, name, clock, host) {
   const p = { name, log: [], ev: null, sim: -3, skill: .8, end: null }, now = () => net.t + clock, on = (k, d) => { p.log.push([k, d]); if (k === 'load') p.wait = d; if (k === 'end') p.end = d.why; };
-  if (host) { const [a, b] = net.pair(); p.link = b; host.s.accept(a); p.s = G.makeGuest({ link: b, me: { name, color: N.COLORS[0] }, now, on }); } else p.s = G.makeHost({ me: { name, color: N.COLORS[0] }, now, random: G.rng(3), on });
+  const wire = p.wire = net.wire(host ? 'guest-' + name + clock : 'host-' + name), o = { me: { name, color: N.COLORS[0] }, now, on, wire, random: G.rng(3) };
+  if (host) { const [a, b] = net.pair(); p.link = b; a.pid = wire.pid; b.pid = host.wire.pid; b.w = wire; a.w = host.wire; wire.links.push(b); host.wire.links.push(a); host.s.accept(a); p.s = G.makeSeat({ ...o, link: b }); } else { p.s = G.makeSeat(o); p.s.online(wire.pid, 'ABCDEFGHJKLM'); }
   p.start = async () => { const r = p.r = p.wait; p.wait = null; const data = await worldData(r.def.world); p.sim = -3; p.ev = G.makeEvent(r.def, { data, env: env(r.def.world), seed: r.seed, players: r.players(), remote: r.place }); r.bind(p.ev); p.s.loaded(); };
   p.frame = () => { p.s.tick(); if (!p.ev || p.r !== p.s.race) return; const to = p.r.time(); if (to == null) return; while (p.sim + STEP <= to) { p.sim += STEP; p.r.t = p.sim; p.ev.step(STEP, p.input ? p.input(p) : p.ev.autopilot(p.skill)); p.r.after(p.sim); } };
   return p;
@@ -33,7 +36,26 @@ const starts = async L => { for (const p of L) if (p.wait) await p.start(); };
 const car = (p, id) => p.ev.units.find(u => u.id === id).vehicle;
 const table = p => JSON.stringify((p.s.race.table || []).map(r => [r.id, r.st, r.ms]));
 
+// Dialling is asynchronous, so these runs give promises a chance between pictures.
+const roll = async (net, L, ms, each) => { const end = net.t + ms; while (net.t < end) { net.run(net.t + 1000 / 60); await null; await null; for (const p of L) p.frame(); each?.(); } };
+async function hosts() {
+  const room = async (n, seed) => { const net = fake({ delay: 60, jitter: 15, loss: .03, seed }), H = player(net, 'Ann', 5000), L = [H]; for (let i = 1; i < n; i++) { L.push(player(net, ['', 'Bo', 'Cy', 'Di'][i], i * 77777, H)); await roll(net, L, 900); } await roll(net, L, 1500); return { net, L, H }; };
+  const race = async (R, bots = 1, load = true) => { const [h, ...g] = R.L; h.s.setup({ event: 'earth-buggy', bots }); for (const p of g) p.s.setMe({ ready: true }); await roll(R.net, R.L, 800); h.s.start(); await roll(R.net, R.L, 600); if (load) { await starts(R.L); await roll(R.net, R.L, 500); } };
+  const quit = (R, p, how = 'leave') => { if (how === 'leave') { p.s.leave(); } else p.wire.die(); p.gone = true; R.L = R.L.filter(q => q !== p); if (how === 'leave') setTimeout(() => {}, 0); };
+  const finish = async R => { let i = 0; while (!R.L.every(p => p.s.race?.final) && i++ < 260) await roll(R.net, R.L, 1000); await roll(R.net, R.L, 1500); };
+  const agree = (R, t) => { const T = R.L[0].s.race.table; ok(R.L.every(p => p.s.race.final && table(p) === table(R.L[0])) && R.L.every(p => T.find(r => r.id === p.s.id).st === 'done'), `${t}: everybody left has the same result ${table(R.L[0])}`); }, boss = R => R.L.filter(p => p.s.role === 'host').map(p => p.name).join();
+  const flow = R => { const a = R.L.map(p => [p.sim, p.ev.player.dist]); return () => R.L.every((p, i) => p.sim > a[i][0] && p.ev.player.dist > a[i][1] + 5); };
+  { const R = await room(4, 1); quit(R, R.H); await roll(R.net, R.L, 4000); ok(boss(R) === 'Bo' && R.L.every(p => p.s.room.players.length === 3 && !p.end), 'host leaves in the lobby: the next in line runs the room'); const N1 = player(R.net, 'Eve', 9, R.L[0]); R.L.push(N1); await roll(R.net, R.L, 2000); ok(N1.s.room?.players.length === 4, 'new friends can still join'); await race(R); ok(R.L.every(p => p.ev), 'and the next race starts'); await finish(R); agree(R, 'race under the second host'); }
+  { const R = await room(3, 2); await race(R, 1, false); quit(R, R.H); await starts(R.L); await roll(R.net, R.L, 5000); ok(R.L.every(p => p.r.at != null && p.ev.units.length === 4), 'host leaves while the race loads: it starts anyway'); await finish(R); agree(R, 'left while loading'); }
+  { const R = await room(3, 3); await race(R); await roll(R.net, R.L, 1800); ok(R.H.sim < 0 && R.L.every(p => p.r.at != null), 'in the countdown'); quit(R, R.H); await roll(R.net, R.L, 5000); ok(R.L.every(p => p.sim > 0) && Math.abs(R.L[0].sim - R.L[1].sim) < .06, 'host leaves in the countdown: Go comes on time for all'); await finish(R); agree(R, 'left in the countdown'); }
+  for (const how of ['leave', 'die']) { const R = await room(4, how === 'die' ? 5 : 4); await race(R, 2); await roll(R.net, R.L, 30000); const bot = R.L[1].ev.units.find(u => u.driver), f = flow(R), s0 = bot.vehicle.x; let x = bot.vehicle.x, z = bot.vehicle.z, hop = 0; quit(R, R.H, how); await roll(R.net, R.L, how === 'die' ? 11000 : 5000, () => { const v = bot.vehicle; hop = Math.max(hop, Math.hypot(v.x - x, v.z - z)); x = v.x; z = v.z; }); ok(f() && boss(R) === 'Bo', `host ${how === 'die' ? 'dies silently' : 'leaves'} mid race: all own cars kept driving, Bo took over`); ok(Math.abs(x - s0) + Math.abs(z) > 0 && hop < 4, `the computer rival carries on, largest hop ${hop.toFixed(1)} m`); ok(R.L.every(p => p.s.race.table.find(r => r.id === 1).st === 'left'), 'the old host is out of the race'); await finish(R); agree(R, how === 'die' ? 'silent death' : 'left mid race'); ok(R.L[0].s.race.table.filter(r => r.id >= 100).every(r => r.ms > 0), 'rivals have times'); for (const p of R.L.slice(1)) p.s.setMe({ ready: true }); await roll(R.net, R.L, 800); ok(R.L[0].s.start(), 'race again under the new host'); }
+  { const R = await room(4, 6); await race(R); R.H.skill = .97; R.L.slice(1).forEach(p => p.skill = .5); let i = 0; while (R.H.ev.state !== 'done' && i++ < 200) await roll(R.net, R.L, 1000); await roll(R.net, R.L, 1500); const ms = R.H.s.race.table.find(r => r.id === 1).ms; quit(R, R.H); await finish(R); agree(R, 'left after finishing'); ok(R.L[0].s.race.table.find(r => r.id === 1).ms === ms, 'the finish time of the old host still counts'); }
+  { const R = await room(4, 7); await race(R); await roll(R.net, R.L, 20000); quit(R, R.H, 'die'); await roll(R.net, R.L, 1000); quit(R, R.L[0], 'die'); const f = flow(R); await roll(R.net, R.L, 24000); ok(boss(R) === 'Cy' && f(), 'two hosts die within a second: the third takes over'); quit(R, R.L[0]); await roll(R.net, R.L, 4000); ok(boss(R) === 'Di' && R.L.length === 1, 'and the last one goes on alone'); await finish(R); agree(R, 'last one alone'); }
+  { const R = await room(3, 8); await race(R); await roll(R.net, R.L, 15000); const late = player(R.net, 'Late', 1, R.H); R.L.splice(1, 0, late); await roll(R.net, R.L, 2000); for (const p of R.L) if (p !== R.H) p.wire.links.forEach(l => l.cut()); R.H.wire.links.forEach(l => l.cut()); await roll(R.net, R.L, 9000); ok(boss(R) === 'Ann' && R.L.every(p => p.s.room.players.length === 4 && !p.s.lost), 'the connection breaks for a moment: everybody is back with the same host'); await finish(R); const T = R.L.filter(p => p !== late); ok(T.every(p => table(p) === table(R.H) && p.s.race.table.find(r => r.id === p.s.id).st === 'done'), 'and nobody lost the race'); }
+  { const R = await room(3, 9); await race(R); await roll(R.net, R.L, 15000); const rest = R.L.slice(1); R.H.wire.asleep = true; await roll(R.net, rest, 14000); R.H.wire.asleep = false; ok(rest[0].s.role === 'host', 'a host that sleeps is replaced'); await roll(R.net, R.L, 25000); ok(R.H.log.some(l => l[0] === 'deposed'), 'when it wakes up it knows that the others went on'); }
+}
 (async () => {
+  if (process.argv[2] === 'hosts') { await hosts(); console.log(fails ? `${fails} FAILED` : 'All host tests passed'); process.exit(fails ? 1 : 0); }
   // ----- names, codes, packets -----
   ok(N.cleanName('  <b>Ann\u202e\u0000\n  Lee</b> and more ') === '<b>Ann Lee</b> a', 'names: 16 characters, no control or direction characters'); ok(N.cleanName({}) === '' && N.cleanName('😀'.repeat(30)).length <= 16, 'names: wrong types and emoji are safe');
   const c = N.makeCode(); ok(/^[A-Z2-9]{12}$/.test(c) && N.readCode('#room=' + c) === c && N.readCode('#room=../x') === null, 'room code round trip');
@@ -76,12 +98,13 @@ const table = p => JSON.stringify((p.s.race.table || []).map(r => [r.id, r.st, r
   L.link.send(JSON.stringify({ k: 'finish', race: H.s.race.no, ms: 4000, best: null })); spin(net, live, 1500); ok(H.s.race.table.find(r => r.id === L.s.id).st === 'dnf', 'an impossible finish time does not count');
   B.link.cut(); const left = live.filter(p => p !== B), ghost = A.ev.units.find(u => u.id === B.s.id); spin(net, left, 5000); ok(ghost.away && !ghost.gone, 'a silent car stops being solid'); spin(net, left, 13000); ok(ghost.gone && H.s.race.table.find(r => r.id === B.s.id).st === 'left' && A.log.some(l => l[0] === 'left'), 'a player who drops out is taken off the track'); ok(!A.end && A.ev.state !== 'countdown', 'the others keep racing');
   H.s.setAway(true); H.input = () => ({ gas: 0, brake: .3 }); spin(net, left, 1500); ok(A.ev.units.find(u => u.id === 1).away, 'the host\'s car shows as away');
-  H.s.leave(); await new Promise(r => setTimeout(r, 300)); spin(net, left, 1500); ok(A.end === 'host' && L.end === 'host', 'everybody hears that the host left');
+  ok(H.s.race.no === A.s.race.no, 'one race number');
 
   // ----- not enough people, too many people -----
   { const n2 = fake({ delay: 20, jitter: 2, loss: 0 }), h = player(n2, 'Host', 0), g = []; ok(!h.s.start(), 'nobody races alone online'); for (let i = 0; i < 6; i++) { g.push(player(n2, 'P' + i, i * 1000, h)); spin(n2, [h, ...g], 400); } spin(n2, [h, ...g], 1500); ok(h.s.room.players.length === 6 && g[5].end === 'full', 'six people fit, the seventh is told the room is full');
     const six = [h, ...g.slice(0, 5)]; for (const p of g) if (!p.end) p.s.setMe({ ready: true }); h.s.setup({ event: 'earth-dunes', laps: 9, bots: 5 }); spin(n2, six, 500); ok(h.s.room.laps === 5, 'laps stay in range'); h.s.start(); ok(h.s.race.grid.length === 8, 'eight cars at most'); spin(n2, six, 300); for (const p of six) if (p !== g[4] && p.wait) await p.start(); spin(n2, six, 63000);
     ok(h.s.room.phase === 'race' && g[4].log.some(l => l[0] === 'sitout') && h.s.race.table.find(r => r.id === g[4].s.id).st === 'left', 'somebody who cannot load the world does not block the others'); }
+  { const f = { ...G.EVENTS.find(e => e.id === 'mars-final'), vehicle: 'formula', world: 'nowhere' }; const L = N.quickest({ ...f, laps: 1 }); ok(L > 1000 * 600 / 95 && N.quickest({ ...f, laps: 5 }) > L * 4.9 && N.quickest(N.eventDef('mars-final', 2)) > N.quickest({ ...f, laps: 2 }), `shortest time that counts at 95 m/s: ${(L / 1000).toFixed(1)} s a lap`); }
   // ----- single player is untouched -----
   { const def = G.EVENTS.find(e => e.id === 'earth-buggy'), data = await worldData('earth'), mk = () => G.makeEvent(def, { data, env: env('earth'), seed: 1 }), go = () => { const ev = mk(); for (let i = 0; i < 1200; i++) ev.step(STEP, ev.autopilot(.9)); return ev.units.map(u => u.vehicle.x).join(); }; ok(go() === go() && !mk().units.some(u => u.vehicle.remote), 'single-player events have no remote cars'); }
   console.log(fails ? `${fails} FAILED` : 'All net tests passed'); process.exit(fails ? 1 : 0);

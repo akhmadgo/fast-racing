@@ -3,8 +3,9 @@
 // See docs/ONLINE.md for the messages and the reasons.
 //
 // Three parts. (1) Logic: makeHost, makeGuest, Race, Track. Pure: no THREE, no DOM, no timers of its own, so tests drive it with a
-// pretend network and clock. (2) Transport: peerHost, peerJoin, both give links. (3) A steady timer that also works in background tabs.
-// Link: { send(text), fast(ArrayBuffer), close(), onmsg, onfast, onclose }. fast may lose or reorder packets.
+// pretend network and clock. makeSeat keeps a player in the
+// room while the host changes. (2) Transport: peerHost, peerJoin give a wire and links. (3) A steady timer that also works in background tabs.
+// Link: { pid = address of the other side, send(text), fast(ArrayBuffer), close(), onmsg, onfast, onclose }. fast may lose or reorder packets.
 //
 // Everything that arrives is untrusted: sizes, rates, types and ranges are checked first, and a guest can only speak for its own car.
 {
@@ -23,6 +24,8 @@ const readCode = hash => { const m = /[#&]room=([A-Za-z0-9]+)/.exec(String(hash 
 const events = () => (G.EVENTS || []).filter(e => e.kind === 'race');
 const lapsFor = d => d.closed ? [1, max(5, d.laps || 1)] : [1, 1];
 function eventDef(id, laps) { const d = events().find(e => e.id === id); if (!d) return null; const [a, b] = lapsFor(d), n = clamp(laps | 0, a, b); return { ...d, laps: n, limit: max(600, 1.5 * (d.limit || 600) * n / (d.laps || 1)) }; }
+// No car is faster than this over a whole race: its own top speed with some help from a hill, 95 m/s at most, and corners cut by a tenth.
+const quickest = d => { const V = G.SPEC?.[d.vehicle] && G.vehicleSpec(d.vehicle, G.WORLDS?.[d.world]), top = min(95, V?.vmax > 5 ? V.vmax * 1.15 : 95); return courseLength(d) * 0.9 / top * 1000; };
 const courseLength = d => { const p = d.points || []; let L = 0; for (let i = 1; i < p.length; i++) L += hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L * (d.closed ? d.laps : 0.8); };
 
 // ---------- car states: 71 bytes each, little endian ----------
@@ -116,11 +119,12 @@ class Race {
   players() { return this.grid.map(g => ({ id: g.id, name: g.name, color: g.color, driver: g.driver, skill: g.skill, control: g.id === this.sess.id ? 'me' : g.driver && this.sess.role === 'host' ? 'ai' : 'remote' })); }
   place = (u, dt) => { const k = this.tracks.get(u.id); if (!k) return; const s = k.newest; k.place(u.vehicle, this.t, dt); if (s) { u.away = !!(s.flags & F.away) || this.t - s.t > 1.2; if (!u.finished) this.ev.setPassed(u, s.passed); } };
   left() { const T = this.table?.filter(r => r.st === 'done' && r.id < 100).map(r => r.ms / 1000); return T?.length && !this.final && this.at != null ? max(0, WAIT - (this.t - min(...T))) : null; }      // seconds before the race is closed for those still driving
-  bind(ev) { this.ev = ev; this.apply(); }
+  bind(ev) { this.ev = ev; this.apply(); this.promote(); }
+  promote() { if (this.sess.role !== 'host') return; for (const g of this.grid) if (g.driver) { this.ev?.adopt(g.id); this.tracks.delete(g.id); } }      // this computer became the host: the computer rivals are ours now
   time(local) { return this.at == null ? null : (this.sess.clock(local) - this.at) / 1000; }           // seconds since Go, negative during the countdown
   after(t) {                                               // once per physics step, t = race time of the step just made
     this.t = t; const ev = this.ev, me = ev.units.find(u => u.player); me.away = this.sess.away;
-    if (!this.told && ev.result) { this.told = true; const ms = me.finished ? Math.round(me.time * 1000) : null; this.sess.finished(this, ms, me.lapTimes.length ? Math.round(min(...me.lapTimes) * 1000) : null); }
+    if (!this.told && ev.result) { this.told = true; const best = me.lapTimes.length ? Math.round(min(...me.lapTimes) * 1000) : null, ms = me.finished ? Math.round(me.time * 1000) : null; this.result = { ms, best }; this.sess.finished(this, ms, best); }
     if (t - this.sent < RATE - 1e-4) return; this.sent = t - this.sent > 0.2 ? t : this.sent + RATE; this.sess.states(this, t);
   }
   take(s, from) {                                          // a snapshot of somebody else's car
@@ -136,17 +140,22 @@ class Race {
 const bucket = (rate, burst) => { let n = burst, t = null; return now => { if (t !== null) n = min(burst, n + (now - t) / 1000 * rate); t = now; if (n < 1) return false; n--; return true; }; };
 const parse = s => { if (typeof s !== 'string' || s.length > 6000) return null; try { const m = JSON.parse(s); return m && typeof m === 'object' && !Array.isArray(m) && typeof m.k === 'string' ? m : null; } catch { return null; } };
 const nothing = () => {};
-const SILENCE = 15000, LOADING = 60000, WAIT = 120;        // ms without a word before a player counts as gone; ms to load a world; s the others get after the first friend is home
+const SILENCE = 15000, LOADING = 60000, WAIT = 120;        // ms without a word before a guest counts as gone; ms to load a world; s the others get after the first friend is home
+const QUIET = { lobby: 7000, loading: 20000, race: 4000 }, GRACE = 7000, HANDOVER = 16000, TURN = 6000, RETRY = 3000;      // ms: host silent; guest cut off; everybody finds the new host; time per successor; first the old host once more
+const PID = /^[\w-]{1,64}$/;
 
-G.makeHost = ({ me, now, random = Math.random, on = nothing }) => {
-  const people = [], pending = new Set(); let nextId = 2, raceNo = 0, race = null, deadline = 0, firstHome = null, dirty = true;
+// resume: what a guest knew when the host left. The new host keeps ids, clock, room, race and results. pid: this computer's address at the introduction service.
+G.makeHost = ({ me, now, random = Math.random, on = nothing, resume = null, pid = '' }) => {
+  const people = [], pending = new Set(); let nextId = 2, raceNo = 0, race = null, deadline = 0, firstHome = null, dirty = true, code = resume?.room.code || ''; const base = resume?.offset || 0, clk = () => now() + base;
   const first = ['circuit-gp', 'earth-buggy'].map(id => events().find(e => e.id === id)).find(Boolean) || events()[0], room = { phase: 'lobby', event: first?.id, laps: first?.laps || 1, bots: 2 };
-  const S = { role: 'host', id: 1, away: false, get race() { return race; }, clock: (l = now()) => l, synced: true };
+  const S = { role: 'host', id: resume?.id || 1, away: resume?.away || false, get race() { return race; }, clock: (l = now()) => l + base, synced: true, people };
   const free = c => !people.some(p => p.color === c), color = (want, p) => COLORS.includes(want) && (p?.color === want || free(want)) ? want : p?.color || COLORS.find(free);
-  const self = { id: 1, name: cleanName(me.name) || 'Host', color: COLORS.includes(me.color) ? me.color : COLORS[0], ready: true, away: false, link: null, ping: 0 }; people.push(self);
+  let self; if (resume) { for (const q of resume.room.players) if (!q.host) people.push({ id: q.id, name: q.name, color: q.color, ready: q.ready, away: q.away, ping: q.ping, pid: q.pid, link: null, heard: now(), lost: now() + HANDOVER - GRACE, passed: resume.race?.tracks.get(q.id)?.newest?.passed || 0 }); self = people.find(q => q.id === S.id); Object.assign(self, { ready: true, lost: 0, ping: 0, loaded: resume.race?.ready ? resume.race.no : 0 }); nextId = max(...resume.room.players.map(q => q.id)) + 1; Object.assign(room, { event: resume.room.event, laps: resume.room.laps, bots: resume.room.bots }); }
+  else people.push(self = { id: 1, name: cleanName(me.name) || 'Host', color: COLORS.includes(me.color) ? me.color : COLORS[0], ready: true, away: false, link: null, ping: 0, pid });
   const send = (p, m) => p.link?.send(JSON.stringify(m)), all = m => { const t = JSON.stringify(m); for (const p of people) p.link?.send(t); };
   const inRace = p => !!race && !race.final && race.table?.some(r => r.id === p.id && r.st === 'race');
-  const view = () => ({ ...room, players: people.map(p => ({ id: p.id, name: p.name, color: p.color, ready: p.ready, away: p.away, racing: inRace(p), ping: p.ping, host: p.id === 1 })) });
+  const view = () => ({ ...room, code, host: S.id, players: people.map(p => ({ id: p.id, name: p.name, color: p.color, ready: p.ready, away: p.away || !!p.lost, racing: inRace(p), has: !!race && !race.final && race.table.some(r => r.id === p.id && r.st !== 'left'), cut: !!p.lost, ping: p.ping, host: p === self, pid: p.pid })) });
+  S.online = (id, c) => { self.pid = id; code = c; change(); flush(); }; Object.defineProperty(S, 'code', { get: () => code });
   Object.defineProperty(S, 'room', { get: view }); const change = () => { dirty = true; };
   const flush = () => { if (!dirty) return; dirty = false; all({ k: 'room', ...view() }); on('room', view()); };
   const unique = (name, p) => { let n = cleanName(name) || 'Driver ' + (p?.id || nextId), i = 2; while (people.some(q => q !== p && q.name === n)) n = cleanName([...n.replace(/ \d$/, '')].slice(0, 14).join('')) + ' ' + i++; return n; };
@@ -155,24 +164,33 @@ G.makeHost = ({ me, now, random = Math.random, on = nothing }) => {
   S.accept = link => {
     if (pending.size > 8) return link.close(); const g = { link, born: now(), p: null, strikes: 0, ctl: bucket(15, 60), fast: bucket(45, 90) }; pending.add(g);
     const strike = (n = 1) => { if ((g.strikes += n) > 150) { link.close(); gone(g); } };
-    link.onclose = () => gone(g);
-    link.onmsg = t => { if (g.out) return; if (!g.ctl(now())) return strike(); const m = parse(t); if (!m) return strike(5); if (g.p) g.p.heard = now(); if (!g.p) return m.k === 'hello' ? hello(g, m) : strike(5); if (!Object.hasOwn(ON, m.k) || ON[m.k](g.p, m) === false) strike(); };
+    link.onclose = () => { const p = g.p; if (!p || g.out || p.g !== g) return p ? 0 : gone(g); p.link = null; p.lost = now(); change(); };      // cut off: it may find its way back
+    link.onmsg = t => { if (g.out) return; if (!g.ctl(now())) return strike(); const m = parse(t); if (!m) return strike(5); if (g.p) g.p.heard = now(); if (!g.p) return m.k === 'hello' ? hello(g, m) : m.k === 'back' ? back(g, m) : strike(5); if (!Object.hasOwn(ON, m.k) || ON[m.k](g.p, m) === false) strike(); };
     link.onfast = b => { if (g.out || !g.p) return; if (!g.fast(now())) return strike(); const d = decode(b), s = d?.cars[0]; if (!d || d.cars.length !== 1 || s.id !== g.p.id) return strike(5); g.p.heard = now(); if (!race || d.race !== (race.no & 255) || !race.table.some(r => r.id === s.id && r.st !== 'left')) return; if (race.take(s)) { g.p.passed = s.passed; race.latest.set(s.id, s); } };
   };
   const refuse = (g, why) => { g.out = true; pending.delete(g); g.link.send(JSON.stringify({ k: 'deny', why, v: VERSION })); g.closeAt = now() + 800; closing.add(g); }, closing = new Set();
   function hello(g, m) {
     if (m.v !== VERSION) return refuse(g, 'version'); if (people.length >= MAX_PEOPLE) return refuse(g, 'full');
-    const p = { id: nextId, link: g.link, ready: false, away: false, heard: now(), ping: 0, g }; p.name = unique(m.name, p); p.color = color(m.color); if (++nextId > 90) nextId = 2; while (people.some(q => q.id === nextId) || race?.grid.some(q => q.id === nextId)) nextId++;
+    const p = { id: nextId, link: g.link, ready: false, away: false, heard: now(), ping: 0, g, lost: 0, pid: PID.test(g.link.pid) ? g.link.pid : '' }; p.name = unique(m.name, p); p.color = color(m.color); if (++nextId > 90) nextId = 2; while (people.some(q => q.id === nextId) || race?.grid.some(q => q.id === nextId)) nextId++;
     people.push(p); g.p = p; pending.delete(g); send(p, { k: 'welcome', v: VERSION, id: p.id }); send(p, { k: 'room', ...view() }); on('joined', { name: p.name }); change(); flush();
   }
-  function gone(g) { pending.delete(g); if (g.out) return; g.out = true; const p = g.p; if (!p) return; const i = people.indexOf(p); if (i >= 0) people.splice(i, 1); on('left', { name: p.name }); mark(p.id, 'left'); change(); flush(); }
+  // Somebody returns, to this host or to the one that took over. Its address at the introduction service proves who it is.
+  function back(g, m) {
+    const p = people.find(q => q !== self && q.id === m.id && q.pid && q.pid === g.link.pid); if (!p) return hello(g, m); if (m.v !== VERSION) return refuse(g, 'version');
+    const old = p.g, quiet = now() - p.heard; pending.delete(g); if (old) { old.out = true; old.link.close(); } Object.assign(p, { link: g.link, g, lost: 0, heard: now(), ready: m.ready === true, away: m.away === true }); g.p = p; if (isInt(m.race, 0, 1e6)) raceNo = max(raceNo, m.race);
+    const live = race && race.grid.some(q => q.id === p.id) && race.table.find(q => q.id === p.id).st !== 'left'; send(p, { k: 'welcome', v: VERSION, id: p.id, race: live ? race.no : 0 }); send(p, { k: 'room', ...view() });
+    if (live) { if (m.race !== race.no) send(p, race.load); if (m.race === race.no && m.loaded === true) p.loaded = race.no; if (race.at == null && m.race === race.no && isNum(m.at, clk() - 9000, clk() + 9000)) { race.at = m.at; room.phase = 'race'; on('go', race); } if (race.at != null) send(p, { k: 'go', race: race.no, at: race.at }); send(p, { k: 'table', race: race.no, final: race.final, rows: race.table }); if (m.race === race.no && m.done && typeof m.done === 'object' && inRace(p)) home(p, m.done.ms, m.done.best, quiet + 15000); }       // it may have crossed the line while nobody heard it, not long before
+    change(); flush();
+  }
+  function gone(g) { pending.delete(g); if (g.out) return; g.out = true; const p = g.p; if (p) bury(p); }
+  function bury(p) { const i = people.indexOf(p); if (p.g) p.g.out = true; if (i >= 0) people.splice(i, 1); on('left', { name: p.name }); mark(p.id, 'left'); change(); flush(); }
   const ON = {
     set(p, m) { if (m.name !== undefined) p.name = unique(m.name, p); if (m.color !== undefined) p.color = color(m.color, p); if (m.ready !== undefined) p.ready = m.ready === true; change(); },
-    ping(p, m) { if (!isNum(m.a, 0, 1e15)) return false; if (isInt(m.rtt, 0, 9999) && abs(m.rtt - p.ping) > 20) { p.ping = m.rtt; change(); } send(p, { k: 'pong', a: m.a, b: now() }); },
+    ping(p, m) { if (!isNum(m.a, 0, 1e15)) return false; if (isInt(m.rtt, 0, 9999) && abs(m.rtt - p.ping) > 20) { p.ping = m.rtt; change(); } send(p, { k: 'pong', a: m.a, b: clk() }); },
     away(p, m) { p.away = m.on === true; change(); },
     loaded(p, m) { if (race && m.race === race.no) p.loaded = race.no; },
     finish(p, m) { if (!race || m.race !== race.no || !inRace(p)) return; home(p, m.ms, m.best); },
-    leave(p) { p.link.close(); gone(p.g); }
+    leave(p) { const g = p.g; gone(g); g.link.close(); }
   };
 
   // ----- setting up and starting -----
@@ -186,18 +204,18 @@ G.makeHost = ({ me, now, random = Math.random, on = nothing }) => {
     const skill = id => { const r = (d.rivals || []).find(q => Array.isArray(q) && q[0] === id); return r ? r[1] : 0.3; };
     const grid = [...who.map(p => ({ id: p.id, name: p.name, color: p.color })), ...names.map((id, i) => ({ id: 100 + i, name: G.DRIVERS[id].name, color: BOT_COLORS[i], driver: id, skill: skill(id) }))];
     for (let i = grid.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [grid[i], grid[j]] = [grid[j], grid[i]]; }
-    const m = { k: 'load', race: ++raceNo, seed: 1 + Math.floor(random() * 1e6), event: d.id, laps: d.laps, grid }; race = new Race(S, m); race.table = grid.map(g => ({ id: g.id, st: 'race', ms: null, best: null })); firstHome = null; deadline = now() + LOADING; room.phase = 'loading';
+    const m = { k: 'load', race: ++raceNo, seed: 1 + Math.floor(random() * 1e6), event: d.id, laps: d.laps, grid }; race = new Race(S, m); race.load = m; race.table = grid.map(g => ({ id: g.id, st: 'race', ms: null, best: null })); firstHome = null; deadline = now() + LOADING; room.phase = 'loading';
     for (const p of people) { p.loaded = 0; p.passed = 0; if (who.includes(p) && p !== self) { p.ready = false; send(p, m); } } change(); flush(); on('load', race); return true;
   };
   S.loaded = () => { self.loaded = race?.no; };
-  function go() { for (const p of people) if (p.loaded !== race.no && inRace(p)) mark(p.id, 'left', true); race.at = now() + 3800; room.phase = 'race'; all({ k: 'go', race: race.no, at: race.at }); table(); change(); flush(); on('go', race); }
+  function go() { for (const p of people) if (p.loaded !== race.no && inRace(p)) mark(p.id, 'left', true); race.at = clk() + 3800; room.phase = 'race'; all({ k: 'go', race: race.no, at: race.at }); table(); change(); flush(); on('go', race); }
 
   // ----- the race: the host decides the order from the finish times -----
   function mark(id, st, quietly) { const r = race && !race.final && race.table.find(q => q.id === id); if (!r || r.st !== 'race') return; r.st = st; if (!quietly) table(); }
-  function home(p, ms, best) {
+  function home(p, ms, best, late) {
     const r = race.table.find(q => q.id === p.id); if (!r || r.st !== 'race' || race.at == null) return; const t = race.time() * 1000, need = race.ev?.need || 0;
-    if (ms === null || !isInt(ms, 1, 36e6) || ms < courseLength(race.def) / 120 * 1000 || p !== self && p.passed < need - 3) r.st = 'dnf';                                           // out of time, or faster than any car here can drive
-    else { r.st = 'done'; r.ms = p === self ? ms : clamp(ms, Math.round(t - 8000), Math.round(t + 250)); r.best = isInt(best, 1000, r.ms) ? best : null; firstHome ??= race.time(); }
+    if (ms === null || !isInt(ms, 1, 36e6) || ms < quickest(race.def) || p !== self && !late && p.passed < need - 3) r.st = 'dnf';                                           // out of time, or faster than any car here can drive
+    else { r.st = 'done'; r.ms = p === self ? ms : clamp(ms, Math.round(t - (late || 8000)), Math.round(t + 250)); r.best = isInt(best, 1000, r.ms) ? best : null; firstHome ??= race.time(); }
     table();
   }
   S.finished = (q, ms, best) => home(self, ms, best);
@@ -209,35 +227,43 @@ G.makeHost = ({ me, now, random = Math.random, on = nothing }) => {
   }
   S.endRace = () => { if (!race || race.final || race.at == null) return; for (const r of race.table) if (r.id < 100 && r.st === 'race') r.st = 'dnf'; table(); };
   S.states = (q, t) => {                                   // one packet per guest: my car, the computer rivals and the news from the other guests
-    if (race !== q || race.final && race.t - (q.quietAt ??= race.t) > 3) return; const own = []; for (const u of q.ev.units) if (!u.remote && !u.gone) { own.push(readCar(u, t, u.player && S.away)); if (u.ai && u.finished) { const r = q.table.find(k => k.id === u.id); if (r?.st === 'race' && !race.final) { r.st = 'done'; r.ms = Math.round(u.time * 1000); r.best = u.lapTimes.length ? Math.round(min(...u.lapTimes) * 1000) : null; q.late = true; } } }
+    if (race !== q || race.final && race.t - (q.quietAt ??= race.t) > 3) return; const own = []; for (const u of q.ev.units) if (!u.remote && !u.gone) { own.push(readCar(u, t, u.player && S.away)); if (u.ai && u.finished) { const r = q.table.find(k => k.id === u.id); if (r?.st === 'race' && !race.final) { r.st = 'done'; r.ms = Math.round(u.time * 1000); r.best = u.lapTimes.length && !u.adopted ? Math.round(min(...u.lapTimes) * 1000) : null; q.late = true; } } }
     if (q.late) { q.late = false; table(); } const fresh = [...q.latest.values()]; q.latest.clear();
     for (const p of people) if (p.link && p.loaded === q.no) p.link.fast(encode(q.no, [...own, ...fresh.filter(s => s.id !== p.id)]));
   };
   S.tick = () => {
     const t = now(); for (const g of [...pending]) if (t - g.born > 10000) { g.link.close(); gone(g); } for (const g of [...closing]) if (t > g.closeAt) { closing.delete(g); g.link.close(); }
-    for (const p of [...people]) if (p.link && t - p.heard > (room.phase === 'loading' ? LOADING : SILENCE)) { p.link.close(); gone(p.g); }
+    for (const p of [...people]) if (p !== self && (p.lost ? t - p.lost > GRACE : t - p.heard > (room.phase === 'loading' ? LOADING : SILENCE))) { const l = p.link; bury(p); l?.close(); }
     if (room.phase === 'loading' && self.loaded === race.no && (t > deadline || people.every(p => p.loaded === race.no || !inRace(p)))) go();
     if (room.phase === 'race' && race.at != null && firstHome !== null && race.time() - firstHome > WAIT) S.endRace(); if (room.phase === 'race' && race.time() > race.def.limit + 10) S.endRace(); flush();
   };
-  S.leave = () => { all({ k: 'bye' }); const l = people.map(p => p.link).filter(Boolean); people.length = 1; setTimeout(() => l.forEach(q => q.close()), 250); };
+  if (resume) {                                            // carry on where the last host stopped
+    const r = race = resume.race; if (r) { raceNo = r.no; r.sess = S; r.load ||= { k: 'load', race: r.no, seed: r.seed, event: r.def.id, laps: r.def.laps, grid: r.grid }; r.table ||= r.grid.map(g => ({ id: g.id, st: 'race', ms: null, best: null })); r.promote(); room.phase = r.final ? 'lobby' : r.at == null ? 'loading' : 'race'; deadline = now() + LOADING;
+      const T = r.table.filter(q => q.st === 'done' && q.id < 100).map(q => q.ms / 1000); if (T.length) firstHome = min(...T); if (!r.final) { for (const q of r.table) if (q.st === 'race' && q.id < 100 && !people.some(p => p.id === q.id)) q.st = 'left'; if (r.result && inRace(self)) home(self, r.result.ms, r.result.best); else if (r.at != null) table(); else r.apply(); } }
+    change(); }
+  S.leave = () => { all({ k: 'bye' }); const l = people.map(p => p.link).filter(Boolean); people.splice(0, people.length, self); setTimeout(() => l.forEach(q => q.close()), 250); };
   return S;
 };
 
 G.makeGuest = ({ link, me, now, on = nothing }) => {
-  let race = null, room = null, heard = now(), born = now(), ended = false, pingAt = 0, pings = 0, offset = 0, have = false, aim = 0; const samples = [], ctl = bucket(40, 120), fast = bucket(70, 140);
+  let race = null, room = null, heard = now(), born = now(), ended = false, pingAt = 0, pings = 0, offset = 0, have = false, aim = 0, lost = false; const samples = [], mine = { ready: false }, ctl = bucket(40, 120), fast = bucket(70, 140);
   const S = { role: 'guest', id: 0, away: false, get race() { return race; }, get room() { return room; }, get synced() { return have; }, rtt: 0, clock: (l = now()) => l + offset };
-  const send = m => link.send(JSON.stringify(m)), end = why => { if (ended) return; ended = true; link.close(); on('end', { why }); };
-  link.onclose = () => end(room ? 'lost' : 'closed');
-  link.onfast = b => { if (ended || !race || !fast(now())) return; const d = decode(b); if (!d || d.race !== (race.no & 255)) return; heard = now(); for (const s of d.cars) if (s.id !== S.id) race.take(s); };
-  link.onmsg = t => { if (ended || !ctl(now())) return; const m = parse(t); if (!m) return; heard = now(); try { if (Object.hasOwn(ON, m.k)) ON[m.k](m); } catch (e) { console.warn('A message from the host was ignored:', e.message); } };
+  const send = m => { if (!lost) link.send(JSON.stringify(m)); }, end = why => { if (ended) return; if (room && ['host', 'lost'].includes(why)) return cut(why === 'host'); ended = true; link.close(); on('end', { why }); };
+  // The connection to the host is gone, but this car drives on. The Seat below finds the host again or the next one.
+  const cut = bye => { if (lost) return; lost = true; link.onclose = link.onmsg = link.onfast = nothing; link.close(); on('cut', { bye }); };
+  S.relink = l => { link.onclose = link.onmsg = link.onfast = nothing; if (link !== l) link.close(); link = l; lost = false; heard = now(); samples.length = 0; pings = 0; pingAt = 0; listen(); const r = race && !race.final ? race : null, me1 = room.players.find(p => p.id === S.id) || {}; send({ k: 'back', v: VERSION, id: S.id, name: me1.name, color: me1.color, ready: mine.ready, away: S.away, race: race?.no || 0, loaded: !!r?.ready, at: r?.at ?? null, done: r?.result || null }); lost = 'asking'; };
+  Object.defineProperty(S, 'lost', { get: () => lost }); S.end = why => { room = null; lost = false; end(why); };
+  S.snapshot = () => ({ id: S.id, room, race, offset, away: S.away });
+  const listen = () => { link.onclose = () => end(room ? 'lost' : 'closed'); link.onfast = b => { if (ended || !race || !fast(now())) return; const d = decode(b); if (!d || d.race !== (race.no & 255)) return; heard = now(); for (const s of d.cars) if (s.id !== S.id) race.take(s); };
+    link.onmsg = t => { if (ended || !ctl(now())) return; const m = parse(t); if (!m) return; heard = now(); try { if (Object.hasOwn(ON, m.k)) ON[m.k](m); } catch (e) { console.warn('A message from the host was ignored:', e.message); } }; };
   const color = c => /^#[0-9a-f]{6}$/.test(c) ? c : '#cccccc';
   const ON = {
     deny(m) { end(['version', 'full'].includes(m.why) ? m.why : 'closed'); },
     bye() { end('host'); },
-    welcome(m) { if (m.v !== VERSION) return end('version'); if (isInt(m.id, 2, 99)) S.id = m.id; },
-    room(m) { if (!S.id || !['lobby', 'loading', 'race'].includes(m.phase) || !Array.isArray(m.players) || m.players.length > MAX_PEOPLE || !eventDef(m.event, 1) || !isInt(m.laps, 1, 99) || !isInt(m.bots, 0, 5)) return;
-      const was = room, L = m.players.filter(p => p && isInt(p.id, 1, 99)).map(p => ({ id: p.id, name: cleanName(p.name) || 'Driver', color: color(p.color), ready: p.ready === true, away: p.away === true, racing: p.racing === true, ping: isInt(p.ping, 0, 9999) ? p.ping : 0, host: p.id === 1 }));
-      room = { phase: m.phase, event: m.event, laps: m.laps, bots: m.bots, players: L }; if (was) { for (const p of was.players) if (!L.some(q => q.id === p.id)) on('left', { name: p.name }); for (const p of L) if (!was.players.some(q => q.id === p.id)) on('joined', { name: p.name }); } on('room', room); },
+    welcome(m) { if (m.v !== VERSION) return end('version'); if (isInt(m.id, 1, 99)) S.id = m.id; if (lost) { lost = false; on('found', {}); if (race && !race.final && m.race !== race.no) on('sitout', race); } },
+    room(m) { if (!S.id || !['lobby', 'loading', 'race'].includes(m.phase) || !Array.isArray(m.players) || m.players.length > MAX_PEOPLE || !eventDef(m.event, 1) || !isInt(m.laps, 1, 99) || !isInt(m.bots, 0, 5) || !isInt(m.host, 1, 99) || !m.players.some(p => p?.id === m.host)) return;
+      const was = room, L = m.players.filter(p => p && isInt(p.id, 1, 99)).map(p => ({ id: p.id, name: cleanName(p.name) || 'Driver', color: color(p.color), ready: p.ready === true, away: p.away === true, racing: p.racing === true, has: p.has === true, cut: p.cut === true, ping: isInt(p.ping, 0, 9999) ? p.ping : 0, host: p.id === m.host, pid: PID.test(p.pid) ? p.pid : '' }));
+      const mine1 = L.find(p => p.id === S.id); if (mine1) mine.ready = mine1.ready; room = { code: CODE.test(m.code) ? m.code : '', host: m.host, phase: m.phase, event: m.event, laps: m.laps, bots: m.bots, players: L }; if (was) { for (const p of was.players) if (!L.some(q => q.id === p.id)) on('left', { name: p.name }); for (const p of L) if (!was.players.some(q => q.id === p.id)) on('joined', { name: p.name }); } on('room', room); },
     pong(m) { if (!isNum(m.a, 0, 1e15) || !isNum(m.b, 0, 1e15)) return; const t = now(), rtt = t - m.a; if (!(rtt >= 0 && rtt < 5000)) return; samples.push({ rtt, off: m.b + rtt / 2 - t, t }); if (samples.length > 16) samples.shift();
       const best = samples.reduce((a, b) => b.rtt + (t - b.t) / 2000 < a.rtt + (t - a.t) / 2000 ? b : a); aim = best.off; S.rtt = Math.round(samples.reduce((n, q) => n + q.rtt, 0) / samples.length); if (!have || race?.at == null) { offset = aim; have = true; } },   // the quickest answer tells the time best
     load(m) { if (!S.id || !isInt(m.race, 1, 1e6) || !isInt(m.seed, 1, 1e9) || !eventDef(m.event, 1) || !isInt(m.laps, 1, 99) || !Array.isArray(m.grid) || m.grid.length < 1 || m.grid.length > MAX_CARS) return;
@@ -247,14 +273,37 @@ G.makeGuest = ({ link, me, now, on = nothing }) => {
     table(m) { if (!race || m.race !== race.no || !Array.isArray(m.rows) || m.rows.length !== race.grid.length) return; const rows = m.rows.map(r => r && race.grid.some(g => g.id === r.id) && ['race', 'done', 'est', 'dnf', 'left'].includes(r.st) && { id: r.id, st: r.st, ms: isInt(r.ms, 1, 36e6) ? r.ms : null, best: isInt(r.best, 1, 36e6) ? r.best : null }); if (!rows.every(Boolean) || new Set(rows.map(r => r.id)).size !== rows.length || rows.some(r => r.st === 'done' && r.ms === null)) return;
       race.table = rows; race.final = m.final === true; race.apply(); if (rows.find(r => r.id === S.id).st === 'left') on('sitout', race); else on('table', race); }
   };
-  S.setMe = m => send({ k: 'set', ...m }); S.setAway = v => { if (S.away === !!v) return; S.away = !!v; send({ k: 'away', on: S.away }); };
-  S.loaded = () => send({ k: 'loaded', race: race.no }); S.finished = (q, ms, best) => send({ k: 'finish', race: q.no, ms, best });
-  S.states = (q, t) => { if (race !== q || q.final && q.t - (q.quietAt ??= q.t) > 3) return; const u = q.ev.units.find(k => k.player); link.fast(encode(q.no, [readCar(u, t, S.away)])); };
-  S.tick = () => { if (ended) return; const t = now(); if (t - heard > (room?.phase === 'loading' ? LOADING : SILENCE)) return end(room ? 'lost' : 'timeout'); if (!S.id && t - born > 20000) return end('timeout');
+  S.setMe = m => { if (typeof m.ready === 'boolean') mine.ready = m.ready; send({ k: 'set', ...m }); }; S.setAway = v => { if (S.away === !!v) return; S.away = !!v; send({ k: 'away', on: S.away }); };
+  S.loaded = () => { race.ready = true; send({ k: 'loaded', race: race.no }); }; S.finished = (q, ms, best) => send({ k: 'finish', race: q.no, ms, best });
+  S.states = (q, t) => { if (lost || race !== q || q.final && q.t - (q.quietAt ??= q.t) > 3) return; const u = q.ev.units.find(k => k.player); link.fast(encode(q.no, [readCar(u, t, S.away)])); };
+  S.tick = () => { if (ended || lost) return; const t = now(); if (t - heard > (room ? QUIET[room.phase] : SILENCE)) return end(room ? 'lost' : 'timeout'); if (!S.id && t - born > 20000) return end('timeout');
     if (t >= pingAt) { pings++; pingAt = t + (pings < 10 ? 250 : 1000); send({ k: 'ping', a: t, rtt: S.rtt }); }
     const d = aim - offset; if (d) offset += abs(d) > 250 ? d : clamp(d, -0.4, 0.4); };     // small steps, so nobody sees the clock move
   S.leave = () => { if (!ended) { ended = true; send({ k: 'leave' }); setTimeout(() => link.close(), 200); } };
-  send({ k: 'hello', v: VERSION, name: cleanName(me.name), color: me.color }); return S;
+  listen(); send({ k: 'hello', v: VERSION, name: cleanName(me.name), color: me.color }); return S;
+};
+
+// ---------- a seat in a room: stays the same while the host changes ----------
+// Everybody knows the list of players in the order they joined, each with an address. When the host goes, the first one still there takes over;
+// (people in a running race before people who wait), the others call the same address. Nobody has to vote. wire: { pid, onlink, dial(pid, ms) -> Promise of a link, close() }.
+G.makeSeat = ({ me, now, random, on = nothing, wire = null, link = null }) => {
+  let s = null, job = null, held = [], left = false, last = null, slept = false;
+  const seat = { get inner() { return s; }, get lost() { return !!job; }, onhost: nothing }, hear = (k, d) => { if (left) return; if (k === 'cut') return begin(d.bye); if (k === 'found') { job = null; drop(); return on('host', { name: s.room.players.find(p => p.host)?.name, me: false }); } on(k, d); };
+  const drop = () => { for (const h of held) h.link.close(); held = []; }, take = l => { if (left) return l.close(); if (s?.role === 'host') return s.accept(l); if (held.length > 6) return l.close(); const h = { link: l, born: now(), said: [] }; l.onmsg = m => h.said.length < 40 && h.said.push(m); l.onclose = () => { held = held.filter(q => q !== h); }; held.push(h); };
+  const plug = w => { wire = w; w.onlink = take; };
+  function begin(bye) { const R = s.room, old = R.players.find(p => p.host); job = { t0: now() + (bye || !old?.pid ? 0 : RETRY), next: 0, busy: false, old: bye ? null : old?.pid, n: 0, line: R.players.filter(p => !p.host && (p.pid || p.id === s.id)).sort((a, b) => b.has - a.has || a.cut - b.cut) }; on('lost', { name: old?.name, bye }); }
+  function seek() {                                        // called often while the host is missing
+    const t = now(), j = job, turn = Math.floor((t - j.t0) / TURN), who = turn < 0 ? { pid: j.old } : j.line[min(turn, j.line.length - 1)]; if (who.id === s.id) return become(); if (j.ask && (t > j.ask.end || j.ask.link.closed)) { j.ask = null; }
+    if (j.busy || j.ask || t < j.next || !who.pid) return; const pid = j.old && ++j.n % 3 === 0 ? j.old : who.pid; j.busy = true;
+    wire.dial(pid, turn < 0 ? RETRY : TURN).then(l => { j.busy = false; if (job !== j || left) return l.close(); j.ask = { link: l, end: now() + 5000 }; s.relink(l); }, () => { j.busy = false; j.next = now() + 500; });
+  }
+  function become() { job = null; const snap = s.snapshot(); s = G.makeHost({ me, now, random, on: hear, resume: snap }); const H = held; held = []; s.online(wire.pid, snap.room.code); for (const h of H) { s.accept(h.link); for (const m of h.said) h.link.onmsg(m); } on('host', { name: s.room.players.find(p => p.host).name, me: true }); seat.onhost(snap.room.code); on('room', s.room); }
+  for (const k of ['role', 'id', 'room', 'race', 'synced', 'rtt', 'code']) Object.defineProperty(seat, k, { get: () => s[k] });
+  for (const k of ['clock', 'setMe', 'setAway', 'setup', 'start', 'canStart', 'waitingFor', 'endRace', 'loaded', 'accept', 'online']) seat[k] = (...a) => s[k]?.(...a);
+  seat.plug = plug; seat.tick = () => { const t = now(); if (last !== null && t - last > QUIET.race && s.role === 'host' && s.people.length > 1) slept = true; last = t; if (left) return; for (const h of [...held]) if (t - h.born > 12000) h.link.close(); if (job) seek(); else s.tick();
+    if (slept && s.role === 'host') { if (s.people.length < 2) { slept = false; on('deposed', {}); } else if (s.people.every(p => !p.lost && (!p.link || t - p.heard < 2000))) slept = false; } };       // this computer slept so long that the others went on with a new host
+  seat.leave = () => { left = true; drop(); s.leave(); };
+  if (wire) plug(wire); s = link ? G.makeGuest({ link, me, now, on: hear }) : G.makeHost({ me, now, random, on: hear, pid: wire?.pid || '' }); return seat;
 };
 
 // ---------- transport: PeerJS, loaded only when somebody opens a room ----------
@@ -264,33 +313,37 @@ let libJob = null; const loadLib = () => globalThis.Peer ? Promise.resolve() : l
 const framed = () => { try { return self.origin === 'null' || window.top !== window || !/^https?:$/.test(location.protocol); } catch { return true; } };
 let blocked = false; if (typeof document !== 'undefined') document.addEventListener('securitypolicyviolation', e => { if (/connect|script/.test(e.effectiveDirective) && /peerjs/.test(e.blockedURI)) blocked = true; });
 const reason = why => blocked || framed() && why !== 'gone' ? 'blocked' : why;
-const WHY = { 'browser-incompatible': 'browser', webrtc: 'network', 'peer-unavailable': 'gone', 'unavailable-id': 'taken' };
 function wrap(conn) {                                      // PeerJS only offers "unordered but always resent", so car states get a second channel that never resends
-  const link = { onmsg: nothing, onfast: nothing, onclose: nothing, send(t) { try { conn.send(t); } catch {} }, fast(b) { try { if (quick?.readyState === 'open') { if (quick.bufferedAmount < 30000) quick.send(b); } else if (!quick) conn.send(b); } catch {} }, close() { try { conn.close(); } catch {} shut(); } };
-  let quick = null, done = false; const shut = () => { if (!done) { done = true; link.onclose(); } }, take = d => typeof d === 'string' ? link.onmsg(d) : d instanceof ArrayBuffer && link.onfast(d);
+  const link = { closed: false, onmsg: nothing, onfast: nothing, onclose: nothing, send(t) { try { conn.send(t); } catch {} }, fast(b) { try { if (quick?.readyState === 'open') { if (quick.bufferedAmount < 30000) quick.send(b); } else if (!quick) conn.send(b); } catch {} }, close() { try { conn.close(); } catch {} shut(); } };
+  let quick = null, done = false; const shut = () => { if (!done) { done = link.closed = true; link.onclose(); } }, take = d => typeof d === 'string' ? link.onmsg(d) : d instanceof ArrayBuffer && link.onfast(d);
   try { quick = conn.peerConnection.createDataChannel('cars', { negotiated: true, id: 200, ordered: false, maxRetransmits: 0 }); quick.binaryType = 'arraybuffer'; quick.onmessage = e => e.data instanceof ArrayBuffer && link.onfast(e.data); } catch { quick = null; }
   conn.on('data', take); conn.on('close', shut); conn.on('error', shut); return link;
 }
-const options = () => ({ debug: 0, ...(G.Net.peerOptions || {}) });
-async function peerHost({ onlink, onservice = nothing }) { // resolves with { code, close } when friends can join
+const options = () => ({ debug: 0, ...(G.Net.peerOptions || {}) }), pause = ms => new Promise(r => setTimeout(r, ms));
+async function openPeer(id) {                              // one address at the introduction service: takes calls (onlink) and makes them (dial)
   await loadLib().catch(e => { throw bad(reason(e.why)); }); if (!globalThis.RTCPeerConnection) throw bad('browser');
-  for (let go = 0; ; go++) { const code = makeCode(); try { return await new Promise((ok, no) => {
-    let peer, up = false, closed = false, retry; try { peer = new Peer(PRE + code, options()); } catch { return no(bad(reason('service'))); }
-    const late = setTimeout(() => { if (!up) { peer.destroy(); no(bad(reason('service'))); } }, 15000);
-    peer.on('open', () => { onservice(true); if (up) return; up = true; clearTimeout(late); ok({ code, close() { closed = true; clearTimeout(retry); setTimeout(() => peer.destroy(), 400); } }); });
-    peer.on('connection', c => { if (c.serialization !== 'raw' || c.label !== 'race') return c.close(); let link = null; const t = setTimeout(() => { if (!link) c.close(); }, 20000); c.on('open', () => { clearTimeout(t); if (!closed) onlink(link = wrap(c)); }); });
-    peer.on('error', e => { if (!up) { clearTimeout(late); peer.destroy(); no(bad(WHY[e.type] === 'taken' ? 'taken' : reason(WHY[e.type] === 'browser' ? 'browser' : 'service'))); } });
-    peer.on('disconnected', () => { if (!up || closed) return; onservice(false); clearTimeout(retry); retry = setTimeout(() => { if (!closed && !peer.destroyed && peer.disconnected) try { peer.reconnect(); } catch {} }, 3000); });      // friends already here are not affected
-  }); } catch (e) { if (e.why !== 'taken' || go > 3) throw e.why === 'taken' ? bad('service') : e; } }
-}
-async function peerJoin(code) {                            // resolves with a link to the host
-  if (!CODE.test(code)) throw bad('gone'); await loadLib().catch(e => { throw bad(reason(e.why)); }); if (!globalThis.RTCPeerConnection) throw bad('browser');
   return new Promise((ok, no) => {
-    let peer, found = false, up = false; try { peer = new Peer(PRE + 'guest-' + makeCode(), options()); } catch { return no(bad(reason('service'))); }
-    const fail = why => { if (up) return; up = true; clearTimeout(late); peer.destroy(); no(bad(reason(why))); }, late = setTimeout(() => fail(found ? 'network' : 'service'), 25000);
-    peer.on('open', () => { if (up) return; found = true; const c = peer.connect(PRE + code, { reliable: true, serialization: 'raw', label: 'race' }); c.on('open', () => { if (up) return; up = true; clearTimeout(late); const l = wrap(c), shut = l.close; l.close = () => { shut(); setTimeout(() => peer.destroy(), 300); }; ok(l); }); c.on('error', () => fail('network')); c.on('close', () => fail('network')); });
-    peer.on('error', e => fail(WHY[e.type] || (found && e.type === 'network' ? 'network' : 'service')));
+    let peer, up = false, closed = false, retry; const calls = new Map(), wire = { pid: id, onlink: l => l.close(), closed: false }; try { peer = new Peer(id, options()); } catch { return no(bad(reason('service'))); }
+    const stop = why => { clearTimeout(late); closed = true; peer.destroy(); no(bad(why)); }, late = setTimeout(() => { if (!up) stop(reason('service')); }, 15000), label = (c, l) => { l.pid = c.peer; return l; };
+    wire.close = () => { closed = wire.closed = true; clearTimeout(retry); setTimeout(() => peer.destroy(), 400); };
+    wire.dial = (to, ms = 20000) => new Promise((yes, fail) => {
+      if (closed || peer.disconnected) return fail(bad('service')); const c = peer.connect(to, { reliable: true, serialization: 'raw', label: 'race' }); let done = false; const end = why => { if (done) return; done = true; clearTimeout(t); if (calls.get(to) === end) calls.delete(to); try { c.close(); } catch {} fail(bad(reason(why))); }, t = setTimeout(() => end('network'), ms); calls.set(to, end);
+      c.on('open', () => { if (done) return; done = true; clearTimeout(t); calls.delete(to); yes(label(c, wrap(c))); }); c.on('error', () => end('network')); c.on('close', () => end('network')); });
+    peer.on('open', () => { if (up) return; up = true; clearTimeout(late); ok(wire); });
+    peer.on('connection', c => { if (c.serialization !== 'raw' || c.label !== 'race') return c.close(); let open = false; const t = setTimeout(() => { if (!open) c.close(); }, 20000); c.on('open', () => { open = true; clearTimeout(t); if (!closed) wire.onlink(label(c, wrap(c))); }); });
+    peer.on('error', e => { if (!up) return stop(e.type === 'unavailable-id' ? 'taken' : reason(e.type === 'browser-incompatible' ? 'browser' : 'service')); if (e.type === 'peer-unavailable') { const l = [...calls].filter(([k]) => String(e.message).endsWith(k)); for (const [, f] of l.length ? l : calls) f('gone'); } });
+    peer.on('disconnected', () => { if (!up || closed) return; clearTimeout(retry); retry = setTimeout(() => { if (!closed && !peer.destroyed && peer.disconnected) try { peer.reconnect(); } catch {} }, 2000); });      // friends already here are not affected
   });
+}
+async function peerHost() { for (let i = 0; ; i++) { const code = makeCode(); try { return { code, wire: await openPeer(PRE + code) }; } catch (e) { if (e.why !== 'taken' || i > 3) throw e.why === 'taken' ? bad('service') : e; } } }
+async function peerJoin(code, patience = 0) { if (!CODE.test(code)) throw bad('gone'); const wire = await openPeer(PRE + 'guest-' + makeCode()), end = Date.now() + patience; for (;;) try { return { wire, link: await wire.dial(PRE + code) }; } catch (e) { if (e.why !== 'gone' || Date.now() > end) { wire.close(); throw e; } await pause(1500); } }
+// After the host has gone the invite link should lead to the new one. The old address is free at once when the host left, and only after a while
+// when its computer died; until then a new link is used as well. news(code) is told which link to send now.
+function keepLink(code, onlink, news) {
+  let closed = false; const got = [], own = async c => { const w = await openPeer(PRE + c); if (closed) return w.close(); w.onlink = onlink; got.push(w); return true; }, t0 = Date.now(); let spare = !CODE.test(code);
+  (async () => { while (!closed && CODE.test(code)) { try { await own(code); if (!closed) news(code); return; } catch { if (!spare && Date.now() - t0 > 6000) { spare = true; second(); } await pause(3000); } } })();
+  const second = async () => { while (!closed) { const c = makeCode(); try { await own(c); if (!closed && got.length === 1) news(c); return; } catch { await pause(3000); } } }; if (spare) second();
+  return { close() { closed = true; got.forEach(w => w.close()); } };
 }
 const invite = code => (framed() ? PUBLIC : location.href.split('#')[0]) + '#room=' + code;
 
@@ -301,5 +354,5 @@ function ticker(f, ms = 33) {
   return () => { w?.terminate(); clearInterval(id); if (url) URL.revokeObjectURL(url); };
 }
 
-G.Net = { VERSION, MAX_PEOPLE, MAX_CARS, COLORS, PUBLIC, SIZE, FLAGS: F, cleanName, makeCode, readCode, events, eventDef, lapsFor, encode, decode, readCar, Track, Race, peerHost, peerJoin, invite, framed, ticker };
+G.Net = { VERSION, MAX_PEOPLE, MAX_CARS, COLORS, PUBLIC, SIZE, FLAGS: F, cleanName, makeCode, readCode, events, eventDef, lapsFor, encode, decode, readCar, Track, Race, quickest, peerHost, peerJoin, keepLink, invite, framed, ticker };
 }

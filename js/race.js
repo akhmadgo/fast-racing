@@ -558,6 +558,11 @@ G.makeEvent = (def, opts = {}) => {
   ev.recover = () => { me.vehicle.recover(); if (c) locate(me); };
   ev.restart = restart;
   ev.need = need; ev.project = project;
+  ev.adopt = id => {                              // the computer that drove this unit has gone: this one carries on from what it last saw
+    const u = ev.units.find(q => q.id === id), v = u?.vehicle; if (!u || !u.remote || u.gone) return; u.remote = u.away = v.remote = false; u.adopted = true; u.missed = u.behind = false; u.px = v.x; u.py = v.y; u.pz = v.z;
+    for (const w of v.wheels) w.ux = w.uy = 0; v.hand = v.hold = false; u.ai = (drone ? makePilot : makeDriver)(ev, u, u.skill, u, seed * 101 + u.grid * 13); if (u.finished) return;
+    locate(u); while (u.passed < need && u.s > gateS(u.passed + 1)) ev.setPassed(u, u.passed + 1); if (u.passed >= need) finish(u);     // it may have rolled through a gate since the last news
+  };
   ev.drop = id => { const u = ev.units.find(q => q.id === id); if (u && !u.player) { u.gone = true; u.vehicle.x = 1e6; ev.rivals = ev.units.filter(q => !q.player && !q.gone); } };
   ev.skip = s => { if (ev.state === 'countdown') { const k = Math.min(s, ev.countdown); ev.countdown -= k; s -= k; } ev.total += s; if (ev.state !== 'done') ev.clock = ev.total; };
   ev.setPassed = (u, k) => { u.passed = clamp(k, 0, need); u.lap = c && c.closed ? Math.min(laps, Math.floor(u.passed / G0) + 1) : 1; u.next = u.passed >= need ? u.next : c && c.closed ? (u.passed + 1) % G0 : u.passed + 1; };
