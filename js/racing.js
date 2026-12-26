@@ -22,7 +22,7 @@ globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot, mod = (a, n) => (a % n + n) % n;
 const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'), r3 = v => v == null ? null : Math.round(v * 1000) / 1000;
 // Game values, chosen for play and not measured. Real tyre stops take 2 to 3 s; a new nose takes about 10 s.
-const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 3, wing: 5, moved: 0.4, retireAfter: 10, free: 3, lost: 1.8, help: 3, runup: 420, wrecks: 2 };
+const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 3, wing: 5, moved: 0.4, retireAfter: 10, free: 3, tries: 2, lost: 1.8, help: 3, runup: 420, wrecks: 2 };
 const HZ = 20;                                    // ghost samples a second
 
 const R = G.Racing = { RULES };
@@ -126,7 +126,7 @@ R.make = (ev, H) => {
     total = race() ? R.lightPlan(H.seed, run).total : 3; ev.countdown = total; ev.lights = race() ? { on: 0, out: false } : null;
     units.forEach((u, q) => {
       const v = u.vehicle, w = G.rng(H.seed * 53 + q * 11 + run);
-      Object.assign(u, { gx: v.x, gz: v.z, penalty: 0, warnings: 0, falseStart: false, stops: 0, retired: false, wrecks: 0, gone: false, deleted: false, qtime: null, lapsDone: 0, t0: 0, sx: u.s, offT: 0, offFrom: 0, offHit: false, onT: 1, hitT: 9, slowT: 0, outT: 0, trace: new Float32Array(Math.ceil(laps * L / HZ) + 4), traceN: 0, sect: [], lastSect: null, bestSect: [null, null, null], free: 0, downT: 0, lapTimes: [], react: 0.15 + 0.35 * (1 - (u.skill ?? 0.8)) + 0.2 * w(), pit: { in: false, call: false, want: false,  asked: 0, s: 0, lat: 0, work: 0, need: 0, done: false, tyre: null } });
+      Object.assign(u, { gx: v.x, gz: v.z, penalty: 0, warnings: 0, falseStart: false, stops: 0, retired: false, wrecks: 0, gone: false, deleted: false, qtime: null, qlaps: 0, qbest: null, lapsDone: 0, t0: 0, sx: u.s, offT: 0, offFrom: 0, offHit: false, onT: 1, hitT: 9, slowT: 0, outT: 0, trace: new Float32Array(Math.ceil(laps * L / HZ) + 4), traceN: 0, sect: [], lastSect: null, bestSect: [null, null, null], free: 0, downT: 0, lapTimes: [], react: 0.15 + 0.35 * (1 - (u.skill ?? 0.8)) + 0.2 * w(), pit: { in: false, call: false, want: false,  asked: 0, s: 0, lat: 0, work: 0, need: 0, done: false, tyre: null } });
       v.gone = false; v.draft = v.dirty = 0;
       if (flying()) { u.passed = -1; u.next = 0; }
       if (v.service && !u.player && local(u)) v.service({ tyres: w() < 0.5 ? 'soft' : 'hard', wing: false });
@@ -210,7 +210,10 @@ R.make = (ev, H) => {
       if (ev.phase === 'trial' && good) { if (rec) { const v = u.vehicle; rec.p.push([v.x, v.y, v.z, v.yaw]); best = { time: t, sectors: u.sect.slice(), tyre: v.tyres?.compound, p: rec.p }; R.ghost.save(def, best); ev.saved = true; } }
       if (race() && good) { me.lapTrace[c.n] = t; trace = me.lapTrace.slice(); best3 = u.sect.slice(); }
     }
-    if (ev.phase === 'quali') { if (u.qtime == null) { u.qtime = ok ? t : Infinity; if (u === me) log(u, 'quali', ok ? '' : 'Your lap did not count because you left the track. You start from the back.'); } relap(u); return true; }
+    if (ev.phase === 'quali') { if (u.qtime == null) {       // a person has RULES.tries timed laps and the best one counts, a rival has one
+        u.qlaps++; if (ok) u.qbest = Math.min(u.qbest ?? Infinity, t); const more = (u.player || u.control === 'remote') && u.qlaps < RULES.tries; if (!more) u.qtime = u.qbest ?? Infinity;
+        if (u === me) log(u, 'quali', !more ? '' : ok ? 'That lap counts. One more lap to beat it.' : 'Lap 2 of 2 starts now. This one can count.'); }
+      relap(u); return true; }
     if (ev.phase === 'trial') { if (!ok) { relap(u); H.say('That lap did not count. A new timed lap starts now.', 5); return true; } return false; }
     u.t0 = ev.total; startLap(u);
     if (u.passed < need && units.some(o => o.finished && o.lapsDone >= laps)) { if (u === me) H.say('The winner has finished, so your race ends here too.', 5); H.finish(u); return true; }
@@ -223,7 +226,7 @@ R.make = (ev, H) => {
   const onRoad = u => kinds ? wheels(u.vehicle).some(([x, z]) => { const k = kindAt(x, z); return k === 'asphalt' || k === 'kerb' || k === 'pit'; }) : wheels(u.vehicle).some(([x, z]) => Math.abs((x - c.pts[u.i][0]) * c.nx[u.i] + (z - c.pts[u.i][1]) * c.nz[u.i]) <= c.hw + 0.8);
   function limits(u, h) {
     const v = u.vehicle, ok = v.airborne || u.pit.in || u.pit.near || onRoad(u);
-    if (!ok) { if (u.offT === 0) { u.offFrom = Math.max(v.speed || 0, 1); u.offHit = u.hitT < 1.5; let b = 0; for (let j = -12; j <= 12; j++) b += c.k[c.ix(u.i + j)]; u.offIn = Math.abs(b) > 0.05 && b * u.lat > 0; } u.offT += h; u.onT = 0; if (u.offT > 0.12 && flying() && !u.deleted && u.passed >= 0 && u.qtime == null) { u.deleted = true; if (u === me) { ev.timing.deleted = true; log(u, 'deleted', 'All four wheels left the track. This lap will not count.'); } } return; }
+    if (!ok) { if (u.offT === 0) { u.offFrom = Math.max(v.speed || 0, 1); u.offHit = u.hitT < 1.5; let b = 0; for (let j = -12; j <= 12; j++) b += c.k[c.ix(u.i + j)]; u.offIn = Math.abs(b) > 0.05 && b * u.lat > 0; } u.offT += h; u.onT = 0; if (u.offT > 0.12 && flying() && !u.deleted && u.passed >= 0 && u.qtime == null) { u.deleted = true; if (u === me) { ev.timing.deleted = true; log(u, 'deleted', ev.phase !== 'quali' ? 'All four wheels left the track. This lap will not count.' : u.qlaps + 1 < RULES.tries ? 'You left the track, so this lap will not count. You get one more lap after it.' : u.qbest != null ? 'You left the track, so this lap will not count. Your first lap still counts.' : 'You left the track, so this lap will not count. You start from your usual place.'); } } return; }
     if (u.offT > 0 && (u.onT += h) > 0.3) { const long = u.offT; u.offT = 0; if (!race() || long < 0.12) return;
       if (u.offHit || (v.speed || 0) < u.offFrom * 0.7) return;                   // pushed off, or it cost plenty of time already: no warning
       if (u === me && assist() === 'full' && !u.offIn) return;                       // with full help only a cut across the inside of a bend counts
@@ -260,12 +263,15 @@ R.make = (ev, H) => {
       if (ev.total > 12 && (v.speed || 0) < 6 && d > 15 && d < 350) { ev.flag = { kind: 'yellow', text: 'Danger ahead: a slow car on the track. Slow down.' }; return; }
       if (!u.finished && u.sx - me.sx > L - 80 && L - d < 80 && u.along > 5) ev.flag = { kind: 'blue', text: 'A faster car is about to lap you. Let it pass.' }; }
   }
-  function endQuali(dt) {
+  function endQuali(dt, now) {
     const e = t => t == null ? 1e8 : t === Infinity ? 1e9 : t;
     if (!ev.quali) {
-      const men = units.filter(u => u.player || u.control === 'remote'), left = ev.total > (def.limit || 600) || (host && men.some(u => u.qtime != null) && (hintT += dt) > 45); if (!men.every(u => u.qtime != null) && !left) return; if (!host) return;
-      for (const u of units) if (u.qtime == null) u.qtime = local(u) && u.passed >= 0 && !u.deleted && u.sx > L * 0.4 ? lapTime(u) / clamp(u.sx / L, 0.1, 1) : Infinity;
-      const rows = units.slice().sort((a, b) => e(a.qtime) - e(b.qtime) || a.grid0 - b.grid0); ev.quali = { left: 7, rows: rows.map((u, q) => ({ place: q + 1, id: u.id, name: u.name, color: u.color, player: !!u.player, time: Number.isFinite(u.qtime) ? r3(u.qtime) : null })) };
+      const men = units.filter(u => u.player || u.control === 'remote'), left = now || ev.total > (def.limit || 600) || (host && men.some(u => u.qtime != null) && (hintT += dt) > 45); if (!men.every(u => u.qtime != null) && !left) return; if (!host) return;
+      for (const u of units) if (u.qtime == null) u.qtime = u.qbest ?? (local(u) && u.passed >= 0 && !u.deleted && u.sx > L * 0.4 ? lapTime(u) / clamp(u.sx / L, 0.1, 1) : Infinity);
+      const rows = units.slice().sort((a, b) => e(a.qtime) - e(b.qtime) || a.grid0 - b.grid0);
+      // Qualifying must not cost a person a place for leaving the track: without a time (alone also with a slow one) they start where they would have without it, online 4th at best
+      for (const u of men.slice().sort((a, b) => a.grid0 - b.grid0)) { const q = rows.indexOf(u), floor = men.length > 1 ? Math.max(u.grid0, 3) : u.grid0; if (q > floor && (men.length < 2 || !Number.isFinite(u.qtime))) { rows.splice(q, 1); rows.splice(floor, 0, u); } }
+      ev.quali = { left: 7, rows: rows.map((u, q) => ({ place: q + 1, id: u.id, name: u.name, color: u.color, player: !!u.player, time: Number.isFinite(u.qtime) ? r3(u.qtime) : null })) };
     }
     if (host && (ev.quali.left -= dt) <= 0) startRace(ev.quali.rows.map(r => r.id));
   }
@@ -398,7 +404,7 @@ R.make = (ev, H) => {
         Object.assign(u, { penalty: r.penalty, warnings: r.warnings, falseStart: r.falseStart, stops: r.stops, retired: r.retired, lapTimes: r.lapTimes || [], lapsDone: r.lapsDone ?? u.lapsDone, qtime: r.qtime === -1 ? Infinity : r.qtime }); u.gone = u.vehicle.gone = !!r.gone; u.pit.in = !!r.pit; if (r.wear && u.vehicle.tyres) u.vehicle.tyres.wear = r.wear.slice(); if (r.finished) { u.time = r.time; u.lapsDone = r.lapsDone; } }
     },
     nextTyre() { const v = me.vehicle; if (!v.service || (!race() && ev.state !== 'countdown')) return null; if (ev.state === 'countdown') { tyre = v.tyres?.compound === 'soft' ? 'hard' : 'soft'; v.service({ tyres: tyre, wing: false }); return tyre; } return me.pit.tyre = (me.pit.tyre || nextFor(v)) === 'soft' ? 'hard' : 'soft'; },
-    nextIs: () => me.pit.tyre || nextFor(me.vehicle), callPit() { me.pit.call = true; }, wantPit() { if (!rules.mayPit || ev.state !== 'running') return null; if (!me.pit.want && me.lap >= laps) { H.say('This is the last lap. A stop would only cost you time.', 4); return false; } me.pit.want = !me.pit.want; me.pit.off = 0; H.say(me.pit.want ? 'Pit stop at the end of this lap. The line will lead you in.' : 'No pit stop. Carry on racing.', 4); return me.pit.want; }, get mayPit() { return fixable() && race() && !me.finished && !me.pit.in; }, get wantsPit() { return !!me.pit.want; }, skipQuali() { if (ev.phase === 'quali' && host) startRace(null); }, startRace
+    nextIs: () => me.pit.tyre || nextFor(me.vehicle), callPit() { me.pit.call = true; }, wantPit() { if (!rules.mayPit || ev.state !== 'running') return null; if (!me.pit.want && me.lap >= laps) { H.say('This is the last lap. A stop would only cost you time.', 4); return false; } me.pit.want = !me.pit.want; me.pit.off = 0; H.say(me.pit.want ? 'Pit stop at the end of this lap. The line will lead you in.' : 'No pit stop. Carry on racing.', 4); return me.pit.want; }, get mayPit() { return fixable() && race() && !me.finished && !me.pit.in; }, get wantsPit() { return !!me.pit.want; }, skipQuali() { if (ev.phase !== 'quali' || !host || ev.quali) return; if (me.qbest != null && !units.some(u => u.control === 'remote')) endQuali(0, true); else startRace(null); }, get tries() { return { lap: Math.min(me.qlaps + 1, RULES.tries), of: RULES.tries, best: me.qbest }; }, startRace
   };
   return { restart, adopt, spot, pre, post, pilot, drive, road, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0)).map(u => u.vehicle),
     clock: () => !flying() ? ev.total : me.passed < 0 ? 0 : lapTime(me) };
