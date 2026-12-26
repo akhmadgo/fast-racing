@@ -98,7 +98,7 @@ R.make = (ev, H) => {
   function spot(q) {                              // starting position of grid place q (0 = front)
     const g = data.track?.grid?.[q]; if (race() && g) return [g.x, g.z, g.yaw];
     if (race()) { const i = c.ix(-Math.round((8 + q * 8) / c.ds)), [x, z] = c.at(i, (q % 2 ? 1 : -1) * Math.min(3, c.hw * 0.4)); return [x, z, c.yawC[i]]; }
-    const n = units.length, up = Math.min(def.flying || RULES.runup, L * 0.3), gap = Math.min(60, L * 0.15 / n), i = c.ix(-Math.round((up + (n - 1 - q) * gap) / c.ds)), [x, z] = c.at(i, 0); return [x, z, c.yawC[i]];
+    const n = units.length, up = Math.min(def.flying || RULES.runup, L * 0.3), gap = Math.min(60, L * 0.15 / n), i = c.ix(-Math.round((up + q * gap) / c.ds)), [x, z] = c.at(i, 0); return [x, z, c.yawC[i]];
   }
   // Recover on the circuit: back on the track where nobody is, and for a moment no other car can touch it. Without this two cars that
   // recover on the same spot hit each other for ever. A broken wing stays broken: the pits mend it.
