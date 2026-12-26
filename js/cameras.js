@@ -60,7 +60,7 @@ G.makeCameras = cam => {
   // The heading looks a little into the bend, the picture widens with speed, and the view never rolls with the car.
   function single(dt, v, d, calm, eye) {
     const hv = Math.hypot(v.vx, v.vz), k = Math.min(1, hv / 90), back = v.vf < -2, travel = hv > 4 && !back ? Math.atan2(-v.vx, -v.vz) : v.yaw, off = wrap(travel - v.yaw), sit = s.view === 1 || s.view === 2;
-    const want = v.yaw + (Math.abs(off) < 1.2 ? off * .6 : 0) + Math.max(-.12, Math.min(.12, (v.oy || 0) * .16)); s.yaw += wrap(want - s.yaw) * ease(dt, (7 + 5 * k) * (.12 + .88 * s.soft ** 2)); let fov;
+    const want = v.yaw + (Math.abs(off) < 1.2 ? off * .6 : 0) + Math.max(-.12, Math.min(.12, (v.oy || 0) * .16)); s.yaw += wrap(want - s.yaw) * ease(dt, (12 + 5 * k) * (.12 + .88 * s.soft ** 2)); let fov;
     s.push = (s.push || 0) + (Math.max(-1, Math.min(1, (v.gforce ? v.gforce[1] : 0) / 4)) - (s.push || 0)) * ease(dt, 5);      // + speeding up, - braking
     if (sit) {
       const roof = s.view === 2; tmp.set(...(roof ? [0, 1.28, .78] : eye || [0, .81, .22])); qa.set(...v.q); p.copy(tmp.applyQuaternion(qa)).add(t.set(v.x, v.y, v.z)); cam.position.copy(p); if (!calm) cam.position.y += (roof ? .004 : .003) * k * Math.sin(v.x * 1.7 + v.z * 2.1);
