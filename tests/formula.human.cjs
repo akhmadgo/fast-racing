@@ -14,6 +14,6 @@ module.exports = function human(ev, u, { delay = 0.25, look = 0.9, dead = 0.06, 
         let safe = 8; for (let n = 0; n < 12; n++) safe = Math.min(90, Math.sqrt(care * G.FORMULA.grip(safe, ev.env) / k)); if (s > safe + 1 && (s * s - safe * safe) / (2 * Math.max(d, 1)) > 0.5 * G.FORMULA.decel(s, ev.env)) brake = 1; }
       q.push([t + delay, { gas: brake ? 0 : 1, brake, steer }]); }
     while (q.length && q[0][0] <= t) key = q.shift()[1];
-    return { gas: go('gas', key.gas, 5, 9, dt), brake: go('brake', key.brake, 6, 12, dt), steer: go('steer', key.steer, 3.2, 6, dt), handbrake: false, lean: 0 }; };
+    return { gas: go('gas', key.gas, 20, 30, dt), brake: go('brake', key.brake, 20, 30, dt), steer: go('steer', key.steer, 30, 30, dt), handbrake: false, lean: 0 }; };
   Object.defineProperty(drive, 'key', { get: () => key }); return drive;      // key: what is held down now, for real key presses
 };

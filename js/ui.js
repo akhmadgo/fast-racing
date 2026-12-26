@@ -186,9 +186,9 @@ G.readInput = kind => {
     const o = { fwd: k('KeyW') - k('KeyS'), right: k('KeyD') - k('KeyA'), up: k('ArrowUp', 'Space') - k('ArrowDown', 'ShiftLeft', 'ShiftRight'), turn: k('ArrowRight') - k('ArrowLeft') };
     return { fwd: clamp(go('fwd', o.fwd, 7, 12) + tch.r[1] - X(3), -1, 1), right: clamp(go('right', o.right, 7, 12) + tch.r[0] + X(2), -1, 1), up: clamp(go('up', o.up, 7, 12) + tch.l[1] - X(1), -1, 1), turn: clamp(go('turn', o.turn, 5, 10) + tch.l[0] + X(0), -1, 1), manual, recover: rec };
   }
-  const st = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft');
-  return { gas: clamp(go('gas', k('KeyW', 'ArrowUp'), 5, 9) + tch.gas + B(7), 0, 1), brake: clamp(go('brake', k('KeyS', 'ArrowDown'), 6, 12) + tch.brake + B(6), 0, 1),
-    steer: clamp(go('steer', st, 3.2, 6) + tch.steer + X(0), -1, 1), handbrake: !!(keys.Space || tch.hb || B(0) > .5), lean: clamp(go('lean', k('KeyE') - k('KeyQ'), 4, 6) - X(3), -1, 1), boost: !!(k('ShiftLeft', 'ShiftRight', 'Enter') || tch.boost || B(1) > .5 || B(5) > .5), recover: rec };
+  const st = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), F = kind === 'formula';      // the single-seater shapes key presses itself (js/formula.js): smoothing them here as well felt like lag
+  return { gas: clamp(go('gas', k('KeyW', 'ArrowUp'), F ? 20 : 5, F ? 30 : 9) + tch.gas + B(7), 0, 1), brake: clamp(go('brake', k('KeyS', 'ArrowDown'), F ? 20 : 6, F ? 30 : 12) + tch.brake + B(6), 0, 1),
+    steer: clamp(go('steer', st, F ? 30 : 3.2, F ? 30 : 6) + tch.steer + X(0), -1, 1), handbrake: !!(keys.Space || tch.hb || B(0) > .5), lean: clamp(go('lean', k('KeyE') - k('KeyQ'), 4, 6) - X(3), -1, 1), boost: !!(k('ShiftLeft', 'ShiftRight', 'Enter') || tch.boost || B(1) > .5 || B(5) > .5), recover: rec };
 };
 G.readInput.clear = () => { dropKeys(); flip1 = false; for (const a in axes) axes[a] = 0; };
 
