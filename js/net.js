@@ -60,17 +60,19 @@ function readCar(u, t, away) {                             // the state of a car
 // ---------- a remote car: snapshots in, smooth motion out ----------
 // Snapshots carry the sender's race time. The car is read a little in the past, between two snapshots (that hides jitter and loss),
 // and then moved forward to the present along its own arc and over the terrain both computers know. Corrections fade in instead of jumping.
+const EASE = 11;                                         // 1/s: a correction starts and ends gently, like a damped spring, and is over after about 0.3 s
 const LEAD = 0.5;                                          // seconds a car may be projected; after that it waits for news
 const lerp = (a, b, f) => a + (b - a) * f, mix4 = (a, b, f) => { const s = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1, q = a.map((v, i) => v * (1 - f) + b[i] * s * f), l = hypot(...q) || 1; return q.map(v => v / l); };
 const qmul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 const slope = (g, x, z) => { const a = g(x - 1, z) - g(x + 1, z), b = g(x, z - 1) - g(x, z + 1), l = 1 / hypot(a, 2, b); return [a * l, 2 * l, b * l]; };
 class Track {
-  constructor() { this.buf = []; this.age = 0.1; this.dev = 0.02; this.delay = 0.15; this.off = [0, 0, 0]; this.last = null; this.n = 0; }
+  constructor() { this.buf = []; this.age = 0.1; this.dev = 0.02; this.delay = 0.15; this.off = [0, 0, 0]; this.ov = [0, 0, 0]; this.last = null; this.n = 0; }
   push(s, now) {                                           // now: race time here
     const b = this.buf, top = b[b.length - 1]; if (top && s.t < top.t - 1 || b.some(q => q.t === s.t)) return false; if (s.t > now + 0.5) return false;
     let i = b.length; while (i && b[i - 1].t > s.t) i--; b.splice(i, 0, s); if (b.length > 40) b.shift();
     const a = clamp(now - s.t, 0, 2), k = this.n++ ? 0.08 : 1; this.dev += (abs(a - this.age) - this.dev) * k * 0.7; this.age += (a - this.age) * k; return true;
   }
+  quiet(t) { const s = this.newest; return !!s && t - s.t > max(LEAD, this.age + 0.3); }                 // no news for longer than a car may be projected: it stands still from here on, so it must not be solid
   get newest() { return this.buf[this.buf.length - 1] || null; }
   sample(t) {
     const b = this.buf; let i = b.length - 1; if (i < 0) return null; while (i > 0 && b[i].t > t) i--; const s = b[i], e = b[i + 1]; if (!e || t <= s.t || e.tele !== s.tele || e.t - s.t > 1) return s;
@@ -82,7 +84,10 @@ class Track {
     const s = this.sample(now - this.delay); if (!s) return; const g = v.data.ground, air = !!(s.flags & F.air), crashed = !!(s.flags & F.crashed), quiet = now - s.t > LEAD + 0.05, L = clamp(now - s.t, 0, LEAD) * (crashed ? 0.4 : 1);
     const w = clamp(s.o[1], -3, 3), h = w * L / 2, b = air || abs(w) > 1.2 ? 0 : h, c1 = cos(b), s1 = sin(b), c2 = cos(2 * b), s2 = sin(2 * b), [vx, vy, vz] = s.v;
     // braking and gaining speed go on as they were: at 80 m/s a single-seater loses 10 m/s in the time the news takes
-    const sp = hypot(vx, vz), e = this.sample(s.t - 0.1), T = e && e.tele === s.tele && !air && !crashed && sp > 3 ? s.t - e.t : 0, gain = T > 0.03 ? clamp((sp - hypot(e.v[0], e.v[2])) / T, -55, 15) * L / sp : 0, k1 = max(0.2, 1 + gain / 2), k2 = max(0.05, 1 + gain);
+    const sp = hypot(vx, vz), e = this.sample(s.t - 0.07), e2 = this.sample(s.t - 0.14), T = e && e2.tele === s.tele && !air && !crashed && sp > 3 ? min(s.t - e.t, e.t - e2.t) : 0, m1 = T > 0.03 ? hypot(e.v[0], e.v[2]) : 0;
+    const most = v.kind === 'formula' ? 55 : v.env.g * 1.1;      // no more than its tyres can do
+    // A bump changes the speed once, a brake keeps changing it: only what both halves of the last 0.14 s agree on goes on
+    const g1 = T > 0.03 ? (sp - m1) / (s.t - e.t) : 0, g2 = T > 0.03 ? (m1 - hypot(e2.v[0], e2.v[2])) / (e.t - e2.t) : 0, gain = g1 * g2 > 0 ? clamp(abs(g1) < abs(g2) ? g1 : g2, -most, min(most, 15)) * L / sp : 0, k1 = max(0.2, 1 + gain / 2), k2 = max(0.05, 1 + gain);
     const X = (vx * c1 + vz * s1) * L * k1, Z = (vz * c1 - vx * s1) * L * k1;
     const p = [s.p[0] + X, s.p[1], s.p[2] + Z]; let q = s.q, V = [(vx * c2 + vz * s2) * k2, vy, (vz * c2 - vx * s2) * k2];
     if (L > 0.001 && hypot(vx, vz) > 0.3) {
@@ -93,7 +98,7 @@ class Track {
     if (quiet) { const k = max(0, 1 - (now - s.t - LEAD) * 3); V = V.map(e => e * k); }
     // corrections: whatever the target moved beyond its own speed becomes an offset that fades out
     // Sideways that is an offset over the ground; the height above the ground is smoothed by itself, so the car never sinks in.
-    const z = this.last, off = this.off, go = z && z.tele === s.tele; if (go) { for (const i of [0, 2]) off[i] = (off[i] + z.p[i] + V[i] * dt - p[i]) * exp(-dt / 0.12); if (hypot(off[0], off[2]) > 12 + sp * 0.25) off.fill(0); } else off.fill(0);
+    const z = this.last, off = this.off, go = z && z.tele === s.tele; if (go) { const f = exp(-EASE * dt), ov = this.ov; for (const i of [0, 2]) { const o = off[i] + z.p[i] + V[i] * dt - p[i], n = ov[i] + EASE * o; off[i] = (o + n * dt) * f; ov[i] = (ov[i] - EASE * n * dt) * f; } if (hypot(off[0], off[2]) > 12 + sp * 0.25) { off.fill(0); ov.fill(0); } } else { off.fill(0); this.ov.fill(0); }
     const high = p[1] - g(p[0], p[2]); this.high = go ? this.high + (high - this.high) * (1 - exp(-dt / 0.04)) : high;
     const turn = go ? mix4(z.q, q, 1 - exp(-dt / 0.035)) : q; this.last = { p, q: turn, tele: s.tele };
     v.cx = p[0] + off[0]; v.cz = p[2] + off[2]; v.cy = g(v.cx, v.cz) + this.high; [v.vx, v.vy, v.vz] = V; [v.ox, v.oy, v.oz] = s.o; for (let i = 0; i < 4; i++) v.q[i] = turn[i]; v.basis(); v.pose();
@@ -116,18 +121,24 @@ class Track {
 
 // ---------- one race, the same object on every computer ----------
 class Race {
-  constructor(sess, m) { Object.assign(this, { sess, no: m.race, seed: m.seed, def: eventDef(m.event, m.laps), grid: m.grid, at: null, table: null, final: false, tracks: new Map(), ev: null, sent: -99, told: false, latest: new Map(), rules: new Map(), ruled: 0, logN: 0 });
+  constructor(sess, m) { Object.assign(this, { sess, no: m.race, seed: m.seed, def: eventDef(m.event, m.laps), grid: m.grid, at: null, table: null, final: false, tracks: new Map(), ev: null, sent: -99, told: false, latest: new Map(), rules: new Map(), lent: new Set(), ruled: 0, logN: 0 });
     this.circuit = !!G.Racing?.on(this.def); this.lead = this.circuit ? G.Racing.lightPlan(this.seed, 1).total : 3; this.t = -this.lead; this.wait = this.circuit ? 200 : WAIT;      // lead: seconds from the start of the count to Go. Everybody works out the same moment for the lights
     for (const g of m.grid) if (!this.mine(g)) this.tracks.set(g.id, new Track()); }
   mine(g) { return g.id === this.sess.id || g.driver && this.sess.role === 'host'; }
   players() { return this.grid.map(g => ({ id: g.id, name: g.name, color: g.color, driver: g.driver, skill: g.skill, control: g.id === this.sess.id ? 'me' : g.driver && this.sess.role === 'host' ? 'ai' : 'remote' })); }
-  place = (u, dt) => { const k = this.tracks.get(u.id); if (!k) return; const s = k.newest; k.place(u.vehicle, this.t, dt); if (s) { u.free = s.flags & F.free ? 1 : 0; u.away = !!(s.flags & F.away) || this.t - s.t > 1.2; if (!u.finished) this.ev.setPassed(u, s.passed); } };
+  place = (u, dt) => { const k = this.tracks.get(u.id); if (!k) return; const s = k.newest; k.place(u.vehicle, this.t, dt); if (s) { u.free = s.flags & F.free ? 1 : 0; u.away = !!(s.flags & F.away) || k.quiet(this.t); if (!u.finished) this.ev.setPassed(u, s.passed); } };
   left() { const T = this.table?.filter(r => r.st === 'done' && r.id < 100).map(r => r.ms / 1000); return T?.length && !this.final && this.at != null ? max(0, this.wait - (this.t - min(...T))) : null; }      // seconds before the race is closed for those still driving
   bind(ev) { this.ev = ev; this.apply(); this.promote(); }
-  promote() { if (this.sess.role !== 'host') return; for (const g of this.grid) if (g.driver) { this.ev?.adopt(g.id); this.tracks.delete(g.id); } }      // this computer became the host: the computer rivals are ours now
+  promote() { if (this.sess.role !== 'host') return; for (const g of this.grid) if (g.driver) { this.ev?.adopt(g.id); this.lent.delete(g.id); this.tracks.delete(g.id); } }      // this computer became the host: the computer rivals are ours now
+  // The computer rivals never stand still when their news stops: every computer drives them on by itself until the host, the old or the new one, is heard again.
+  mind(t) {
+    for (const [id, k] of this.tracks) { const u = id >= 100 && k.newest && this.ev.units.find(q => q.id === id); if (!u || u.gone) continue; const quiet = k.quiet(t);
+      if (quiet && !this.lent.has(id) && t > 0 && !this.final) { this.lent.add(id); this.ev.adopt(id); }
+      else if (!quiet && this.lent.delete(id)) { const v = u.vehicle; this.ev.giveBack(id); k.last = { p: [v.cx, v.cy, v.cz], q: [...v.q], tele: k.newest.tele }; k.off.fill(0); k.ov.fill(0); u.finished = this.table?.find(r => r.id === id)?.st === 'done'; } }
+  }
   time(local) { return this.at == null ? null : (this.sess.clock(local) - this.at) / 1000; }           // seconds since Go, negative during the countdown
   after(t) {                                               // once per physics step, t = race time of the step just made
-    this.t = t; const ev = this.ev, me = ev.units.find(u => u.player); me.away = this.sess.away;
+    this.t = t; this.mind(t); const ev = this.ev, me = ev.units.find(u => u.player); me.away = this.sess.away;
     if (!this.told && ev.result) { this.told = true; const best = me.lapTimes.length ? Math.round(min(...me.lapTimes) * 1000) : null, ms = me.finished ? Math.round(me.time * 1000) : null; this.result = { ms, best, laps: this.circuit ? me.lapsDone : this.def.laps, pen: this.circuit ? me.penalty : 0 }; this.sess.finished(this, this.result); }
     if (this.circuit) { const n = ev.rules.log.at(-1)?.n || 0; if (t - this.ruled > 0.5 || n !== this.logN) { this.ruled = t; this.logN = n; for (const u of ev.units) if (!u.remote) this.rules.set(u.id, ruleRow(ev.rules.snapshot().rows[u.id], this.def.laps)); this.sess.rules(this); } }
     if (t - this.sent < RATE - 1e-4) return; this.sent = t - this.sent > 0.2 ? t : this.sent + RATE; this.sess.states(this, t);
@@ -144,7 +155,7 @@ class Race {
 }
 
 // ---------- both roles ----------
-const ruleRow = (r, laps) => !r || typeof r !== 'object' ? null : { penalty: isNum(r.penalty, 0, 600) ? r.penalty : 0, warnings: isInt(r.warnings, 0, 999) ? r.warnings : 0, falseStart: r.falseStart === true, stops: isInt(r.stops, 0, 99) ? r.stops : 0, retired: r.retired === true, gone: r.gone === true, lapsDone: isInt(r.lapsDone, 0, laps) ? r.lapsDone : 0, lapTimes: Array.isArray(r.lapTimes) ? r.lapTimes.slice(0, laps).filter(t => isNum(t, 1, 36000)) : [], qtime: null, pit: r.pit === true };
+const ruleRow = (r, laps) => !r || typeof r !== 'object' ? null : { penalty: isNum(r.penalty, 0, 600) ? r.penalty : 0, warnings: isInt(r.warnings, 0, 999) ? r.warnings : 0, falseStart: r.falseStart === true, stops: isInt(r.stops, 0, 99) ? r.stops : 0, retired: r.retired === true, gone: r.gone === true, lapsDone: isInt(r.lapsDone, 0, laps) ? r.lapsDone : 0, lapTimes: Array.isArray(r.lapTimes) ? r.lapTimes.slice(0, laps).filter(t => isNum(t, 1, 36000)) : [], qtime: null, pit: r.pit === true, wear: Array.isArray(r.wear) && r.wear.length === 4 && r.wear.every(w => isNum(w, 0, 1)) ? r.wear : null };
 const newRow = g => ({ id: g.id, st: 'race', ms: null, best: null, laps: 0, pen: 0 });
 const bucket = (rate, burst) => { let n = burst, t = null; return now => { if (t !== null) n = min(burst, n + (now - t) / 1000 * rate); t = now; if (n < 1) return false; n--; return true; }; };
 const parse = s => { if (typeof s !== 'string' || s.length > 6000) return null; try { const m = JSON.parse(s); return m && typeof m === 'object' && !Array.isArray(m) && typeof m.k === 'string' ? m : null; } catch { return null; } };

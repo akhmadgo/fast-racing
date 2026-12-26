@@ -44,7 +44,7 @@ Everybody has the same list of players, in the order they joined, with each one'
 
 1. A host that leaves says so. A host that dies is missed after 4 s in a race, 7 s in the room, 20 s while a race loads. In the silent case everybody calls the old host once more for 3 s, so a short break of the connection changes nothing.
 2. The next in line becomes host at once. The others call its address in the background and prove who they are by their own address, which only they can use. If the introduction service says that it is not there either, or nothing works for 15 s, the one after it takes over, and so on. A player whose connection is slower than that is on their own, finishes alone, and has to open the link again.
-3. The new host keeps the race clock, seed, grid, table and player numbers. It drives the computer rivals on from where it last saw them. Finish times already in the table stay. Guests who finished meanwhile report again. Players who do not return within 40 s count as gone.
+3. The new host keeps the race clock, seed, grid, table and player numbers. The computer rivals never stop: as soon as their news stays away, every computer drives them on by itself, and the version of the new host counts once it is heard. Finish times already in the table stay. Guests who finished meanwhile report again. Players who do not return within 40 s count as gone.
 4. All the time every car is driven by its own computer, so nobody loses control.
 5. The new host takes over the address in the invite link. That works at once after a normal leave. After a silent death the old address can stay taken for a while, so after 6 s the room also gets a new link and says so.
 
@@ -58,7 +58,7 @@ A host that slept and wakes up finds nobody, and joins the others again through 
 - Every computer judges the cars it drives: track limits, false start, pit stops. It sends the result as `rules` (twice a second and after every new entry in `ev.rules.log`). The host passes the rows on. Everybody checks them with `ruleRow`, and `ev.rules.apply()` shows them. Who has finished and who has left comes only from the host's table.
 - `finish` also carries the laps driven and the penalty seconds. When the winner is home, a slower car finishes at the end of its lap, with fewer laps. The order is laps first, then time plus penalty.
 - A car that has just recovered carries the flag `free`. No car can touch it on any computer.
-- After a change of host the new one has every row already. The computer rivals go on with fresh tyres of the same kind, because wear is not sent.
+- After a change of host the new one has every row already. The rows include the wear of the tyres, so the computer rivals go on with the tyres they had.
 - Fast cars are moved to the present with their turn and with their braking. Measured in Node at 150 ms, 30 ms jitter and 5% loss, up to 91 m/s: median error 0.09 m, 95% 0.8 m, 99% 2 m.
 
 ## Trust
