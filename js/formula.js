@@ -254,7 +254,7 @@ G.roadHelp = (c, u, env, all = []) => {
   R.k = c.calm.k[at]; R.turn = clamp(hx * fz - hz * fx, -1, 1); R.lat = u.lat; R.hw = c.hw; const j = i + s * 0.1 / c.ds, a = Math.floor(j), q = v.most ? min(1, v.most / max(FORMULA.grip(s, env, c.mu[i]), 1)) : 1;
   R.safe = (c.calm.plan[c.ix(a)] * (1 - j + a) + c.calm.plan[c.ix(a + 1)] * (j - a)) * sqrt(clamp(q, 0.4, 1)); if (hx * fx + hz * fz < 0.3) { R.turn = 0; R.k = 0; R.safe = 99; }
   R.car = 99; const m = v.M; for (const o of all) { if (o === v || o.gone) continue; const dx = o.x - v.x, dz = o.z - v.z; if (dx * dx + dz * dz > 14400) continue; const f = -(dx * m[6] + dz * m[8]) - 5.2, r = dx * m[0] + dz * m[2], vf = -(o.vx * m[6] + o.vz * m[8]), T = clamp(f / max(v.vf - vf, 1), 0, 0.7), r1 = r + ((o.vx - v.vx) * m[0] + (o.vz - v.vz) * m[2]) * T;
-    if (f > -2.5 && min(abs(r), abs(r1)) < 1.9) R.car = min(R.car, sqrt(max(0, vf) ** 2 + 2 * 11 * max(0, f - 0.8))); }      // a car right in front: the speed that still allows to stop behind it. Steering out ends this at once
+    if (f > -2.5 && min(abs(r), abs(r1)) < 1.9) R.car = min(R.car, max(4, sqrt(max(0, vf) ** 2 + 2 * 11 * max(0, f - 0.8)))); }      // a car right in front: the speed that still allows to stop behind it. Steering out ends this at once, and it never holds the car below 4 m/s, so nobody gets stuck behind a stopped car
 };
 
 // ---------- computer driver ----------
