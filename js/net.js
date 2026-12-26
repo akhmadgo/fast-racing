@@ -150,7 +150,7 @@ const bucket = (rate, burst) => { let n = burst, t = null; return now => { if (t
 const parse = s => { if (typeof s !== 'string' || s.length > 6000) return null; try { const m = JSON.parse(s); return m && typeof m === 'object' && !Array.isArray(m) && typeof m.k === 'string' ? m : null; } catch { return null; } };
 const nothing = () => {};
 const SILENCE = 15000, LOADING = 60000, WAIT = 120;        // ms without a word before a guest counts as gone; ms to load a world; s the others get after the first friend is home
-const QUIET = { lobby: 7000, loading: 20000, race: 4000 }, GRACE = 7000, HANDOVER = 16000, TURN = 6000, RETRY = 3000;      // ms: host silent; guest cut off; everybody finds the new host; time per successor; first the old host once more
+const QUIET = { lobby: 7000, loading: 20000, race: 4000 }, GRACE = 7000, HANDOVER = 40000, TURN = 15000, RETRY = 3000;      // ms: host silent; guest cut off; everybody finds the new host; time per successor; first the old host once more
 const PID = /^[\w-]{1,64}$/;
 
 // resume: what a guest knew when the host left. The new host keeps ids, clock, room, race and results. pid: this computer's address at the introduction service.
@@ -305,16 +305,17 @@ G.makeSeat = ({ me, now, random, on = nothing, wire = null, link = null }) => {
   const seat = { get inner() { return s; }, get lost() { return !!job; }, onhost: nothing }, hear = (k, d) => { if (left) return; if (k === 'cut') return begin(d.bye); if (k === 'found') { job = null; drop(); return on('host', { name: s.room.players.find(p => p.host)?.name, me: false }); } on(k, d); };
   const drop = () => { for (const h of held) h.link.close(); held = []; }, take = l => { if (left) return l.close(); if (s?.role === 'host') return s.accept(l); if (held.length > 6) return l.close(); const h = { link: l, born: now(), said: [] }; l.onmsg = m => h.said.length < 40 && h.said.push(m); l.onclose = () => { held = held.filter(q => q !== h); }; held.push(h); };
   const plug = w => { wire = w; w.onlink = take; };
-  function begin(bye) { const R = s.room, old = R.players.find(p => p.host); job = { t0: now() + (bye || !old?.pid ? 0 : RETRY), next: 0, busy: false, old: bye ? null : old?.pid, n: 0, line: R.players.filter(p => !p.host && (p.pid || p.id === s.id)).sort((a, b) => b.has - a.has || a.cut - b.cut) }; on('lost', { name: old?.name, bye }); }
+  function begin(bye) { const R = s.room, old = R.players.find(p => p.host); job = { i: bye || !old?.pid ? 0 : -1, since: now(), gone: 0, next: 0, busy: false, old: bye ? null : old?.pid, n: 0, line: R.players.filter(p => !p.host && (p.pid || p.id === s.id)).sort((a, b) => b.has - a.has || a.cut - b.cut) }; on('lost', { name: old?.name, bye }); }
   function seek() {                                        // called often while the host is missing
-    const t = now(), j = job, turn = Math.floor((t - j.t0) / TURN), who = turn < 0 ? { pid: j.old } : j.line[min(turn, j.line.length - 1)]; if (who.id === s.id) return become(); if (j.ask && (t > j.ask.end || j.ask.link.closed)) { j.ask = null; }
+    const t = now(), j = job; if (t - j.since > (j.i < 0 ? RETRY : TURN) || j.i >= 0 && j.gone > 5 && !j.ask) { j.i = min(j.i + 1, j.line.length - 1); j.since = t; j.gone = 0; }      // too slow, or the introduction service says that this computer is not there
+    const turn = j.i, who = turn < 0 ? { pid: j.old } : j.line[turn]; if (who.id === s.id) return become(); if (j.ask && (t > j.ask.end || j.ask.link.closed)) { j.ask = null; }
     if (j.busy || j.ask || t < j.next || !who.pid) return; const pid = j.old && ++j.n % 3 === 0 ? j.old : who.pid; j.busy = true;
-    wire.dial(pid, turn < 0 ? RETRY : TURN).then(l => { j.busy = false; if (job !== j || left) return l.close(); j.ask = { link: l, end: now() + 5000 }; s.relink(l); }, () => { j.busy = false; j.next = now() + 500; });
+    wire.dial(pid, turn < 0 ? RETRY : TURN).then(l => { j.busy = false; if (job !== j || left) return l.close(); j.ask = { link: l, end: now() + 8000 }; s.relink(l); }, e => { j.busy = false; j.next = now() + 700; if (turn === j.i && pid === who.pid) j.gone = e?.why === 'gone' ? j.gone + 1 : 0; });
   }
   function become() { job = null; const snap = s.snapshot(); s = G.makeHost({ me, now, random, on: hear, resume: snap }); const H = held; held = []; s.online(wire.pid, snap.room.code); for (const h of H) { s.accept(h.link); for (const m of h.said) h.link.onmsg(m); } on('host', { name: s.room.players.find(p => p.host).name, me: true }); seat.onhost(snap.room.code); on('room', s.room); }
   for (const k of ['role', 'id', 'room', 'race', 'synced', 'rtt', 'code']) Object.defineProperty(seat, k, { get: () => s[k] });
   for (const k of ['clock', 'setMe', 'setAway', 'setup', 'start', 'canStart', 'waitingFor', 'endRace', 'loaded', 'accept', 'online']) seat[k] = (...a) => s[k]?.(...a);
-  seat.plug = plug; seat.tick = () => { const t = now(); if (last !== null && t - last > QUIET.race && s.role === 'host' && s.people.length > 1) slept = true; last = t; if (left) return; for (const h of [...held]) if (t - h.born > 12000) h.link.close(); if (job) seek(); else s.tick();
+  seat.plug = plug; seat.tick = () => { const t = now(); if (last !== null && t - last > QUIET.race && s.role === 'host' && s.people.length > 1) slept = true; last = t; if (left) return; for (const h of [...held]) if (t - h.born > TURN + 3000) h.link.close(); if (job) seek(); else s.tick();
     if (slept && s.role === 'host') { if (s.people.length < 2) { slept = false; on('deposed', {}); } else if (s.people.every(p => !p.lost && (!p.link || t - p.heard < 2000))) slept = false; } };       // this computer slept so long that the others went on with a new host
   seat.leave = () => { left = true; drop(); s.leave(); };
   if (wire) plug(wire); s = link ? G.makeGuest({ link, me, now, on: hear }) : G.makeHost({ me, now, random, on: hear, pid: wire?.pid || '' }); return seat;

@@ -43,8 +43,8 @@ When cars touch, each computer moves only its own car. A car with nobody at the 
 Everybody has the same list of players, in the order they joined, with each one's address at the introduction service. So all know who is next, without a vote: people in the running race first, then people who wait, then people who were already cut off.
 
 1. A host that leaves says so. A host that dies is missed after 4 s in a race, 7 s in the room, 20 s while a race loads. In the silent case everybody calls the old host once more for 3 s, so a short break of the connection changes nothing.
-2. The next in line becomes host at once. The others call its address in the background and prove who they are by their own address, which only they can use. If it does not answer within 6 s, the one after it takes over, and so on.
-3. The new host keeps the race clock, seed, grid, table and player numbers. It drives the computer rivals on from where it last saw them. Finish times already in the table stay. Guests who finished meanwhile report again. Players who do not return within 16 s count as gone.
+2. The next in line becomes host at once. The others call its address in the background and prove who they are by their own address, which only they can use. If the introduction service says that it is not there either, or nothing works for 15 s, the one after it takes over, and so on. A player whose connection is slower than that is on their own, finishes alone, and has to open the link again.
+3. The new host keeps the race clock, seed, grid, table and player numbers. It drives the computer rivals on from where it last saw them. Finish times already in the table stay. Guests who finished meanwhile report again. Players who do not return within 40 s count as gone.
 4. All the time every car is driven by its own computer, so nobody loses control.
 5. The new host takes over the address in the invite link. That works at once after a normal leave. After a silent death the old address can stay taken for a while, so after 6 s the room also gets a new link and says so.
 
@@ -52,7 +52,7 @@ A host that slept and wakes up finds nobody, and joins the others again through 
 
 ## The circuit
 
-`circuit-gp` is the first choice in the room, with 1 to 5 laps. Qualifying is not offered online.
+`circuit-gp` can be chosen in the room, with 1 to 5 laps. Qualifying is not offered online.
 
 - The start lights need no message: the wait before they go out comes from the shared seed, and "Go" is one moment on the host's clock (`Race.lead` seconds after the count starts).
 - Every computer judges the cars it drives: track limits, false start, pit stops. It sends the result as `rules` (twice a second and after every new entry in `ev.rules.log`). The host passes the rows on. Everybody checks them with `ruleRow`, and `ev.rules.apply()` shows them. Who has finished and who has left comes only from the host's table.
