@@ -115,7 +115,7 @@ class Formula extends G.Ground {
       const up = 1 / (0.2 + v / 300), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st > was && was >= 0 ? up : 2.6 * up), dt * (st < was && was <= 0 ? up : 2.6 * up)); st = this.cmd;
       // On the road, a key turns the car up to 15 degrees (slow) or 6 degrees (fast) away from the way the road goes, instead of ever tighter: letting
       // go makes it run along the road again. With no key the help uses a third of the grip at most, so bends still have to be steered.
-      if (road && !this.airborne) { const edge = road.lat * sign(st), way = st * clamp(0.28 - v * 0.0022, 0.10, 0.26) * (edge > 0 ? clamp((road.hw + 0.4 - edge) / 2.6, 0.45, 1) : 1);
+      if (road && !this.airborne) { const edge = road.lat * sign(st), way = st * clamp(0.28 - v * 0.0022, 0.10, 0.26) * (edge > 0 ? clamp((road.hw + 0.4 - edge) / 2.6, 0.12, 1) : 1);
         const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 2.8 * v * (road.turn + way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = 0.34 + 0.66 * min(1, abs(st) * 1.8);
         const on = clamp((v - 6) / 6, 0, 1) * clamp((0.75 - abs(road.turn)) / 0.25, 0, 1) * clamp((road.hw + 9 - abs(road.lat)) / 4, 0, 1); st += (clamp(a, -reach, reach) - st) * on; }
     } else this.cmd = st;
