@@ -383,7 +383,7 @@ R.make = (ev, H) => {
       for (const id in s.rows || {}) { const u = byId(id), r = s.rows[id]; if (!u || local(u)) continue; if (r.finished && !u.finished) { u.lapsDone = r.lapsDone; H.finish(u); }
         Object.assign(u, { penalty: r.penalty, warnings: r.warnings, falseStart: r.falseStart, stops: r.stops, retired: r.retired, lapTimes: r.lapTimes || [], qtime: r.qtime === -1 ? Infinity : r.qtime }); u.gone = u.vehicle.gone = !!r.gone; u.pit.in = !!r.pit; if (r.finished) { u.time = r.time; u.lapsDone = r.lapsDone; } }
     },
-    nextTyre() { const v = me.vehicle; if (!v.service || !race()) return null; if (ev.state === 'countdown') { tyre = v.tyres?.compound === 'soft' ? 'hard' : 'soft'; v.service({ tyres: tyre, wing: false }); return tyre; } return me.pit.tyre = (me.pit.tyre || nextFor(v)) === 'soft' ? 'hard' : 'soft'; },
+    nextTyre() { const v = me.vehicle; if (!v.service || (!race() && ev.state !== 'countdown')) return null; if (ev.state === 'countdown') { tyre = v.tyres?.compound === 'soft' ? 'hard' : 'soft'; v.service({ tyres: tyre, wing: false }); return tyre; } return me.pit.tyre = (me.pit.tyre || nextFor(v)) === 'soft' ? 'hard' : 'soft'; },
     nextIs: () => me.pit.tyre || nextFor(me.vehicle), callPit() { me.pit.call = true; }, skipQuali() { if (ev.phase === 'quali' && host) startRace(null); }, startRace
   };
   return { restart, spot, pre, post, pilot, drive, road, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0)).map(u => u.vehicle),
