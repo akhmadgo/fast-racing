@@ -16,6 +16,9 @@ const { abs, min, max, hypot, sqrt, sign, exp, ceil } = Math, clamp = (v, a, b) 
 // All are ESTIMATES. The single-seater's are set near the crash tests its structures have to pass: nose 15 m/s, rear 11 m/s, side
 // 10 m/s with 780 kg (https://formula1-dictionary.net/crash_test.html, a secondary source).
 G.CRASH = {
+  // Closing speed, m/s: up to the first nothing breaks, from the second on the tables below count in full. steady: a push below this (m/s2, after the
+  // first 0.15 s) is leaning and rubbing, not a hit; it does not add up. Estimates, set for play.
+  soft: [5, 9], steady: 20,
   formula: { scratch: 0.6, fwing: [1.2, 4.5], rwing: [2, 6], susp: [2.5, 9], front: 15, rear: 11, side: 10, top: 7 },
   quad: { scratch: 0.8, fwing: [2.5, 7.5], rwing: [2.5, 7.5], susp: [3, 11], front: 8, rear: 8, side: 8, top: 6 },
   buggy: { scratch: 0.8, fwing: [3, 9], rwing: [3, 9], susp: [3.5, 13], front: 10, rear: 10, side: 10, top: 8 },
@@ -144,8 +147,10 @@ const slide = c => { UX = UY = UZ = 0; add(c.A, c.a, c.x, c.y, c.z, 1); if (c.B)
 const both = (c, jx, jy, jz) => { push(c.A, c.a, jx, jy, jz, c.x, c.y, c.z); if (c.B) push(c.B, c.b, -jx, -jy, -jz, c.u, c.v, c.w); };
 const mass = (c, x, y, z) => ease(c.A, c.a, x, y, z, c.x, c.y, c.z) + (c.B ? ease(c.B, c.b, x, y, z, c.u, c.v, c.w) : 0);
 
+// how fast the vehicles themselves close in at a point. The spin of a wheel pushes, but it is no hit
+const near = c => { const A = c.A, B = c.B; let a = A.vx + A.oy * c.z - A.oz * c.y, b = A.vy + A.oz * c.x - A.ox * c.z, d = A.vz + A.ox * c.y - A.oy * c.x; if (B) { a -= B.vx + B.oy * c.w - B.oz * c.v; b -= B.vy + B.oz * c.u - B.ox * c.w; d -= B.vz + B.ox * c.v - B.oy * c.u; } return -(a * c.nx + b * c.ny + d * c.nz); };
 function solve(dt, rounds) {
-  for (let i = 0; i < nc; i++) { const c = C[i], { nx, ny, nz } = c; slide(c); const vn = UX * nx + UY * ny + UZ * nz; c.v0 = -vn; c.K = mass(c, nx, ny, nz); c.g = 0; c.go = 0;
+  for (let i = 0; i < nc; i++) { const c = C[i], { nx, ny, nz } = c; slide(c); const vn = UX * nx + UY * ny + UZ * nz; c.v0 = near(c); c.K = mass(c, nx, ny, nz); c.g = 0; c.go = 0;
     // sideways directions: the first one along the motion of a turning tyre
     let sx = UX - vn * nx, sy = UY - vn * ny, sz = UZ - vn * nz; c.slip = hypot(sx, sy, sz); const W = c.a.t === WHEEL ? c.a.ax : c.b && c.b.t === WHEEL ? c.b.ax : null; if (W && abs(W[0] * nx + W[1] * ny + W[2] * nz) < .9) { sx = W[1] * nz - W[2] * ny; sy = W[2] * nx - W[0] * nz; sz = W[0] * ny - W[1] * nx; }
     let l = hypot(sx, sy, sz); if (l < 1e-4) { if (abs(nx) < .7) { sx = 0; sy = nz; sz = -ny; } else { sx = -nz; sy = 0; sz = nx; } l = hypot(sx, sy, sz); } c.sx = sx / l; c.sy = sy / l; c.sz = sz / l; c.tx = ny * c.sz - nz * c.sy; c.ty = nz * c.sx - nx * c.sz; c.tz = nx * c.sy - ny * c.sx; c.K1 = mass(c, c.sx, c.sy, c.sz); c.K2 = mass(c, c.tx, c.ty, c.tz);
@@ -230,7 +235,7 @@ function post(P, v, x, z, top, g, dt, face) {                     // upright edg
 }
 
 // ---------- damage ----------
-const lose = (r, a, b) => clamp((b - r[0]) / (r[1] - r[0]), 0, 1) - clamp((a - r[0]) / (r[1] - r[0]), 0, 1);     // share lost as one hit grows from a to b
+const lost = (r, b) => clamp((b - r[0]) / (r[1] - r[0]), 0, 1), lose = (r, a, b) => lost(r, b) - lost(r, a);     // share lost in a hit of b; as one hit grows from a to b
 // v.hits: the last 12 hits, oldest first: { n: running number, t: time on the vehicle's clock (s), v: closing speed (m/s), dv: jump in speed (m/s), place: 'front' | 'rear' | 'left' | 'right' | 'top' | 'under',
 //   wheel: 0..3 or -1, other: 'vehicle' | 'concrete' | 'rail' | 'tyres' | 'rock' | 'ground', who: the other vehicle or null (left out of JSON), x, y, z, broke: parts lost in it ['fwing', 'susp2', ...] }
 function note(v, other, who, place, wheel, x, y, z) { const H = v.hits ||= [], h = { n: v.hitCount = (v.hitCount || 0) + 1, t: v.clock || 0, last: v.clock || 0, v: 0, dv: 0, place, wheel, other, who, x, y, z, broke: [], zones: {} }; Object.defineProperty(h, 'who', { enumerable: false }); H.push(h); if (H.length > 12) H.shift(); return h; }
@@ -244,18 +249,21 @@ function wound(c, P, O, s) {
   const place = q.part === 'fwing' ? 'front' : q.part === 'rwing' ? 'rear' : abs(ny) > .75 ? ny < 0 ? 'top' : 'under' : abs(nz) > abs(nx) * .9 ? nz > 0 ? 'front' : 'rear' : lx < 0 ? 'left' : 'right';
   hurt(v, c.jn / P.m * (K ? K.hurt : 1), c.v0, place, q.t === WHEEL ? q.i : -1, lx, lz, c.wall ? c.wall.kind || 'concrete' : 'vehicle', who, c.A.x + c.x, c.A.y + c.y, c.A.z + c.z);
 }
-// One hit lasts several steps and has several points: they are added up, and the damage is that of the sum.
+// One contact is one hit, however long it lasts. The pushes of its steps and points are added up, a steady push leaks away again, and the
+// damage is that of the highest sum so far: rubbing on after a hit costs nothing more.
+const leak = (z, t, h) => { if (t > h.top + .15) z.sum = max(0, z.sum - CR.steady * (t - z.t)); z.t = t; };
 function hurt(v, dv, speed, place, wheel, lx, lz, other, who, x, y, z) {
-  const T = table(v), H = v.hits ||= [], t = v.clock || 0; let h = null; for (let i = H.length - 1; i >= 0 && i > H.length - 5; i--) if (H[i].other === other && H[i].who === who && t - H[i].last < .12 && t - H[i].t < .6) { h = H[i]; break; }
-  if (!h) { if (dv < .02) return; h = note(v, other, who, place, wheel, x, y, z); } h.last = t; if (speed > h.v) { h.v = speed; h.place = place; h.wheel = wheel; h.x = x; h.y = y; h.z = z; }
+  const T = table(v), H = v.hits ||= [], t = v.clock || 0; let h = null; for (let i = H.length - 1; i >= 0 && i > H.length - 5; i--) if (H[i].other === other && H[i].who === who && t - H[i].last < .3) { h = H[i]; break; }
+  if (!h) { if (dv < .02) return; h = note(v, other, who, place, wheel, x, y, z); h.all = { sum: 0, peak: 0, w: 0, t }; h.top = t; } h.last = t; if (speed > h.v) { h.v = speed; h.top = t; h.place = place; h.wheel = wheel; h.x = x; h.y = y; h.z = z; }
   if (speed > .8) { v.impact = max(v.impact || 0, speed); if (speed > 1.5 && !h.counted) { h.counted = true; v.impacts++; } }
-  const key = wheel >= 0 ? 'w' + wheel : place, a = h.zones[key] || 0, b = h.zones[key] = a + dv, F = v.health ||= G.freshHealth(), had = [F.fwing, F.rwing, ...F.susp], bend = (i, k) => { F.susp[i] = max(0, F.susp[i] - lose(T.susp, a * k, b * k)); }, wide = min(1, abs(lx) / max(.2, v.V.tw[0] / 2));
-  if (wheel >= 0) bend(wheel, 1); else if (place === 'front') { F.fwing = max(0, F.fwing - lose(T.fwing, a, b)); bend(lx < 0 ? 0 : 1, .25 + .4 * wide); bend(lx < 0 ? 1 : 0, .15); } else if (place === 'rear') { F.rwing = max(0, F.rwing - lose(T.rwing, a, b)); bend(lx < 0 ? 2 : 3, .25 + .4 * wide); bend(lx < 0 ? 3 : 2, .15); }
+  const key = wheel >= 0 ? 'w' + wheel : place, Z = h.zones[key] ||= { sum: 0, peak: 0, w: 0, t }, w = clamp((h.v - CR.soft[0]) / (CR.soft[1] - CR.soft[0]), 0, 1), grow = q => { leak(q, t, h); q.sum += dv; const a = q.peak, u = q.w; q.peak = max(a, q.sum); q.w = w; return [a, u]; }, [a, wa] = grow(Z), b = Z.peak;
+  const F = v.health ||= G.freshHealth(), had = [F.fwing, F.rwing, ...F.susp], cost = (r, k = 1) => w * lost(r, b * k) - wa * lost(r, a * k), bend = (i, k) => { F.susp[i] = max(0, F.susp[i] - cost(T.susp, k)); }, wide = min(1, abs(lx) / max(.2, v.V.tw[0] / 2));
+  if (wheel >= 0) bend(wheel, 1); else if (place === 'front') { F.fwing = max(0, F.fwing - cost(T.fwing)); bend(lx < 0 ? 0 : 1, .25 + .4 * wide); bend(lx < 0 ? 1 : 0, .15); } else if (place === 'rear') { F.rwing = max(0, F.rwing - cost(T.rwing)); bend(lx < 0 ? 2 : 3, .25 + .4 * wide); bend(lx < 0 ? 3 : 2, .15); }
   else if (place === 'left' || place === 'right') { const f = clamp(.5 - lz / v.V.base, 0, 1), r = place === 'left' ? 0 : 1; bend(r, .75 * f); bend(2 + r, .75 * (1 - f)); }
   [F.fwing, F.rwing, ...F.susp].forEach((k, i) => { if (k <= 0 && had[i] > 0) h.broke.push(i < 2 ? ['fwing', 'rwing'][i] : 'susp' + (i - 2)); });
   // the whole vehicle
-  const lim = place === 'front' ? T.front : place === 'rear' ? T.rear : place === 'top' ? T.top : T.side, u0 = h.dv / lim, u = (h.dv += dv) / lim, g = k => max(0, min(k, 1) - .6) * .9; F.body = max(0, F.body - max(0, min(u, 1) - .3) * .7 + max(0, min(u0, 1) - .3) * .7);
-  if (v.state === 'crashed') return; v.damage += g(u) - g(u0); const what = other === 'vehicle' ? 'another vehicle' : (CR.wall[other] || CR.wall.concrete).name;
+  const lim = place === 'front' ? T.front : place === 'rear' ? T.rear : place === 'top' ? T.top : T.side, [d0, w0] = grow(h.all), u0 = w0 * d0 / lim, u = w * (h.dv = h.all.peak) / lim, g = k => max(0, min(k, 1) - .6) * .9; F.body = clamp(F.body - max(0, min(u, 1) - .3) * .7 + max(0, min(u0, 1) - .3) * .7, 0, F.body);
+  if (v.state === 'crashed') return; v.damage += max(0, g(u) - g(u0)); const what = other === 'vehicle' ? 'another vehicle' : (CR.wall[other] || CR.wall.concrete).name;
   if (u >= 1 || v.damage >= 1) v.crash(u >= 1 ? `Hit ${what} at ${(h.v * KMH).toFixed(0)} km/h.` : 'Too many hard hits. The suspension broke.', h.dv * 1.3);
 }
 // Hits that ground.js finds itself: rocks (wheel 0..3, or 4 and up for the frame) and hard landings. They bend parts, bang() decides about the crash.
