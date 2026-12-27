@@ -351,7 +351,7 @@ G.makeUI = root => {
     requestAnimationFrame(() => { size(); hints(); }); hints(); tools();
 
     function map(ev, p, head) {
-      if (!mw) return; const R = mw / 2, sc = R / clamp(150 + Math.abs(num(p.speed)) * 7, 150, 460), st = getComputedStyle(html), ink = st.getPropertyValue('--ink'), hot = st.getPropertyValue('--hot'), gr = st.getPropertyValue('--ground'), c = Math.cos(head), s = Math.sin(head);
+      if (!mw) return; const R = mw / 2, sc = R / clamp(150 + Math.abs(num(p.speed)) * 7, 150, 460), { ink, hot, gr } = G.inks(), c = Math.cos(head), s = Math.sin(head);
       const P = (x, z) => { const dx = x - p.x, dz = z - p.z; return [R + (dx * c - dz * s) * sc, R + (dx * s + dz * c) * sc]; };
       ctx.clearRect(0, 0, mw, mw); ctx.save(); ctx.beginPath(); ctx.arc(R, R, R, 0, 7); ctx.clip(); const L = ev.line || [];
       if (L.length > 1) { ctx.beginPath(); L.forEach((a, i) => { const [x, y] = P(a[0] ?? a.x, a[1] ?? a.z); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); if (num(ev.def?.laps, 1) > 1 || ev.def?.closed) ctx.closePath(); ctx.lineJoin = 'round'; ctx.strokeStyle = ink; ctx.globalAlpha = .5; ctx.lineWidth = 5; if (ev.data?.track) { const k = ev.data.track, w = Math.max(7, 14 * sc), way = l => { ctx.beginPath(); l.forEach((a, i) => { const [x, y] = P(a[0], a[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); }; ctx.globalAlpha = 1; ctx.strokeStyle = gr; way(k.pit.pts); ctx.lineWidth = 6; ctx.stroke(); ctx.strokeStyle = '#8f979c'; ctx.lineWidth = 3; ctx.stroke(); way(k.pts); ctx.closePath(); ctx.strokeStyle = gr; ctx.lineWidth = w + 4; ctx.stroke(); ctx.strokeStyle = ink; ctx.lineWidth = w; } ctx.stroke(); ctx.globalAlpha = 1; }

@@ -38,11 +38,12 @@ void wetRoad(vec3 p,float off,float dist,float low,inout vec3 k,inout float roug
 // the picture and takes the colour it meets: cars, barriers, trees, lamps. What is not in the picture keeps the colour of the sky, which the road has drawn already.
 const POST = { decl: `${HEAD}
 vec2 wH2(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
+vec4 wT(vec2 p){return texture2D(tC,min(p*kM.xy,kM.zw));}
 vec2 wLens(vec2 u,float asp){if(wA.z<.03)return vec2(0.);vec2 p=u*vec2(asp,1.)*6.5,i=floor(p),h=wH2(i+3.);float t=wA.w*.22+h.x*5.,c=floor(t);t-=c;h=wH2(i*1.7+c*5.3);if(h.x>.07*wA.z+.01)return vec2(0.);vec2 f=p-i-.22-.56*wH2(i+c*9.1);f.y*=.86;float R=.05+.07*h.y,r=length(f)/R;return r<1.?-f*.16*sqrt(1.-r*r)*smoothstep(0.,.04,t)*smoothstep(1.,.75,t):vec2(0.);}
-vec3 wMirror(vec3 c,vec2 q,float z,vec2 tn,mat4 back){float k=-texture2D(tC,q).a;if(k<.015||z>220.)return c;
+vec3 wMirror(vec3 c,vec2 q,float z,vec2 tn,mat4 back){float k=-wT(q).a;if(k<.015||z>220.)return c;
  vec3 P=vec3((q*2.-1.)*tn*z,-z),W=(back*vec4(P,1.)).xyz;vec2 g=(wH2(floor(W.xz*24.)+floor(wA.w*8.)*wA.z)-.5)*vec2(.020,.020)*(1.+wA.z);vec3 N=normalize(vec3(g.x,1.,g.y)*mat3(back)),V=normalize(P),D=reflect(V,N);float t=.22+z*.012,a=0.,hit=0.;vec2 s=q;
  for(int i=0;i<15;i++){vec3 X=P+D*t;if(X.z>-.2)break;s=X.xy/(-X.z*tn)*.5+.5;if(s.y>1.||s.y<0.)break;s.x=clamp(s.x,.003,.997);float d=-X.z-zz(s);if(d>0.){if(d<t*.5+.5){float b=t;for(int j=0;j<4;j++){float m=(a+b)*.5;X=P+D*m;s=X.xy/(-X.z*tn)*.5+.5;s.x=clamp(s.x,.003,.997);if(-X.z-zz(s)>0.)b=m;else a=m;}hit=1.;t=b;break;}}a=t;t*=1.42;}
- if(hit<.5)return c;float e=smoothstep(1.,.93,s.y);vec2 v=vec2(0.,.0035+.010*min(t*.06,1.));vec3 m=min(texture2D(tC,s).rgb,vec3(6.))*.4+min(texture2D(tC,s+v).rgb,vec3(6.))*.3+min(texture2D(tC,max(s-v,vec2(0.))).rgb,vec3(6.))*.3;
+ if(hit<.5)return c;float e=smoothstep(1.,.93,s.y);vec2 v=vec2(0.,.0035+.010*min(t*.06,1.));vec3 m=min(wT(s).rgb,vec3(6.))*.4+min(wT(s+v).rgb,vec3(6.))*.3+min(wT(max(s-v,vec2(0.))).rgb,vec3(6.))*.3;
  return max(c+k*e*(m-wOver(vec3(.40,.54,.80),vec3(0.,.12,0.))),c*.35);}` };
 
 // The cars mirror a picture of the clear sky; under clouds they mirror the grey one. chunk: three's own code for that picture.
@@ -75,7 +76,7 @@ const TONE = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\
 // ---------- everything that moves ----------
 G.makeWeatherView = (world, ev, renderer) => {
   const T = G.THREE, P = ev.weather, scene = world.scene, W = world.cfg, rainy = !!P && !P.dry, sandy = !!P?.def.sand, junk = [], own = o => (junk.push(o), o), S = { cloud: 0, haze: 0, rain: 0, sand: 0, shine: 0, flash: 0, gold: 0 }, root = new T.Group(); root.name = 'weather'; scene.add(root);
-  const light = { value: new T.Color(.5, .5, .55) }, clock = { value: 0 }, quad = own(new T.PlaneGeometry(1, 1)), eye = new T.Vector3(), was = new T.Vector3(), vel = new T.Vector3(), dir = new T.Vector3(0, 0, -1), sz = new T.Vector2(); let time = 0, fresh = true, flash = 0, boltAt = 0, cover = 0, count = 0;
+  const light = { value: new T.Color(.5, .5, .55) }, clock = { value: 0 }, quad = own(new T.PlaneGeometry(1, 1)), eye = new T.Vector3(), was = new T.Vector3(), vel = new T.Vector3(), dir = new T.Vector3(0, 0, -1); let time = 0, fresh = true, flash = 0, boltAt = 0, cover = 0, count = 0;
   const calm = !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const inst = n => { const g = own(new T.InstancedBufferGeometry()); g.index = quad.index; g.setAttribute('position', quad.attributes.position); g.instanceCount = n; return g; }, draw = (g, m, order) => { const o = new T.Mesh(g, own(m)); o.frustumCulled = false; o.renderOrder = order; o.matrixAutoUpdate = false; root.add(o); return o; }, mat = (uniforms, vertexShader, fragmentShader) => new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms, vertexShader, fragmentShader: fragmentShader + TONE });
   const seeds = (g, n, s) => { const a = new Float32Array(n * 4), r = G.rng(s); for (let i = 0; i < a.length; i++) a[i] = r(); g.setAttribute('at', new T.InstancedBufferAttribute(a, 4)); };
@@ -100,7 +101,7 @@ G.makeWeatherView = (world, ev, renderer) => {
     draw(g, mat({ light, t: clock, map: { value: own(puffs(T)) } }, `attribute vec4 p,v,w;uniform float t;varying vec3 q;varying float hy;void main(){float a=t-p.w,l=a/max(w.x,.01);if(w.x<=0.||l<0.||l>1.){gl_Position=vec4(2.,2.,2.,1.);return;}vec3 c=p.xyz+v.xyz*(1.-exp(-1.9*a))/1.9-vec3(0.,.35*a*a,0.);float s=v.w*(1.+w.w*sqrt(l)),r=(w.z-.5)*(2.+l*1.4),cr=cos(r),sr=sin(r);vec4 m=viewMatrix*vec4(c,1.);vec2 e=mat2(cr,sr,-sr,cr)*position.xy*s;m.xy+=e;hy=c.y+dot(e,(viewMatrix*vec4(0.,1.,0.,0.)).xy)-p.y+.25;gl_Position=projectionMatrix*m;q=vec3((position.xy+.5+vec2(step(.5,fract(w.z*7.)),step(.5,fract(w.z*13.))))*.5,w.y*smoothstep(0.,.10,l)*(1.-l)*(1.-l*.35)*smoothstep(.8,4.5,-m.z));}`,
       'uniform vec3 light;uniform sampler2D map;varying vec3 q;varying float hy;void main(){vec4 c=texture2D(map,q.xy);gl_FragColor=vec4(light*(.62+.62*c.r),c.a*q.z*smoothstep(0.,.45,hy));'), 8); }
   function puff(x, y, z, vx, vy, vz, size, life, alpha, grow) { const i = head % NP * 12; data[i] = x; data[i + 1] = y; data[i + 2] = z; data[i + 3] = time; data[i + 4] = vx; data[i + 5] = vy; data[i + 6] = vz; data[i + 7] = size; data[i + 8] = life; data[i + 9] = alpha; data[i + 10] = random(); data[i + 11] = grow; head++; }
-  function spray(cars, dt, me) { const from = head, q = LOW() ? .4 : MID() ? .7 : 1;
+  function spray(cars, dt, me) { const from = head, q = (LOW() ? .4 : MID() ? .7 : 1) * (G.thrift ? .6 : 1);
     for (let c = 0; c < cars.length && c < 24; c++) { const v = cars[c], w = v.water; if (!w || v.speed < 9) { due[c] = 0; continue; } if (hypot(v.x - eye.x, v.z - eye.z) > 170) continue;
       let wet = 0; for (let e = 0; e < 4; e++) wet += min(1.2, w[e]) * (v.wheels[e].contact ? .25 : 0); if (wet < .03) continue; const k = min(1, v.speed / 70), mine = v === me ? .30 : 1; due[c] += dt * q * (12 + 54 * k) * min(1, .35 + wet); let n = min(6, due[c] | 0); due[c] -= n;
       while (n-- > 0) { const e = random() < .28 ? (random() < .5 ? 0 : 1) : (random() < .5 ? 2 : 3), u = v.wheels[e], a = random(), b = random() * 2 - 1, back = random() * dt, gx = u.gx || v.x, gz = u.gz || v.z, y = world.ground(gx, gz);
@@ -122,7 +123,7 @@ G.makeWeatherView = (world, ev, renderer) => {
       fresh = false; set(U.wA, o.wet, o.line, o.rain * (1 - cover), time % 600); cam.getWorldDirection(dir);
       if (drops) { const on = (sandy ? o.sand : o.rain) * (1 - cover), m = R.mid.value, f = R.off.value; drops.geometry.instanceCount = max(1, NR * min(1, .25 + .85 * on) | 0); R.k.value = on > .01 ? (sandy ? .34 : .40) * min(1, .4 + on) : 0;
         m.set(eye.x + dir.x * box[0] * .36, sandy ? world.ground(eye.x + dir.x * 10, eye.z + dir.z * 10) + 1.1 : eye.y + dir.y * 4 + 1.5, eye.z + dir.z * box[2] * .36); f.set(wrap(fall[0] * time - m.x + box[0] / 2, box[0]), wrap(fall[1] * time - m.y + box[1] / 2, box[1]), wrap(fall[2] * time - m.z + box[2] / 2, box[2]));
-        const D = R.dash.value.set((fall[0] - vel.x) * blur, (fall[1] - vel.y) * blur, (fall[2] - vel.z) * blur), l = D.length(); if (l > .85) D.multiplyScalar(.85 / l); renderer.getDrawingBufferSize(sz); const part = world.post?.part || 1; R.px.value.set(sz.x * .5 * part, sz.y * .5 * part); }
+        const D = R.dash.value.set((fall[0] - vel.x) * blur, (fall[1] - vel.y) * blur, (fall[2] - vel.z) * blur), l = D.length(); if (l > .85) D.multiplyScalar(.85 / l); R.px.value.set(G.dots.w * .5, G.dots.h * .5); }
       if (Z) { const m = Z.mid.value, c = me || eye, x = c.x + dir.x * 3, z = c.z + dir.z * 3; m.set(x, world.ground(x, z), z); Z.tilt.value.set((world.ground(x + 6, z) - world.ground(x - 6, z)) / 12, (world.ground(x, z + 6) - world.ground(x, z - 6)) / 12); Z.k.value = o.rain * (1 - cover) * (hypot(vel.x, vel.z) > 45 ? .5 : 1); }
       if (data) spray(cars, dt, me);
     },
