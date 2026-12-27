@@ -24,4 +24,4 @@ The single-seater is compared with published figures in `tests/formula.test.cjs`
 
 ## What is invented
 
-Fallowmere and Port Velane do not exist and copy no real track. The drivers, the companies on the boards and all event names are invented. The desert and the mountain use measured heights, and the courses on them are ours.
+Fallowmere, Port Velane and Castelmira do not exist and copy no real track. The drivers, the companies on the boards and all event names are invented. The desert and the mountain use measured heights, and the courses on them are ours.

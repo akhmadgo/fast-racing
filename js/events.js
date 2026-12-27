@@ -29,4 +29,5 @@ if (G.Circuit) { const base = { world: 'circuit', closed: true, points: G.Circui
     { ...base, id: 'circuit-trial', kind: 'trial', vehicle: 'formula', name: 'One fast lap', brief: 'Drive one lap in the single-seater as fast as you can, from a rolling start.', laps: 1, rivals: [], unit: 's', medals: {gold: 80, silver: 88, bronze: 112}, limit: 420, flying: 380 }] : []),
   { ...base, id: 'circuit-buggy', kind: 'race', vehicle: 'buggy', name: 'Fallowmere buggy race', brief: 'Race one lap of the asphalt circuit in the buggy against four rivals.', laps: 1, rivals: [['kesi',0.7],['rafa',0.5],['tova',0.25],['otto',0.05]], unit: 'place', medals: {gold: 1, silver: 2, bronze: 3}, limit: 900, grid: 2 }); }
 if (G.SPEC?.formula) G.EVENTS.push(...G.WORLDS?.harbour?.events || []);      // the night street circuit (js/harbour.js)
+if (G.SPEC?.formula) G.EVENTS.push(...G.WORLDS?.castelmira?.events || []);   // the hill town in the sun (js/castelmira.js)
 }

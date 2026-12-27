@@ -43,7 +43,7 @@ async function grids() {
 }
 async function catalogue() {
   ok(G.formatValue({ unit: 's' }, 59.96) === '1:00.0' && G.formatValue({ unit: 's' }, 119.97) === '2:00.0' && G.formatValue({ unit: 's' }, 5.04) === '0:05.0', 'times round before minutes are split out');     // counts and texts
-  const E = G.EVENTS, real = E.filter(e => e.medals), TR = ['circuit', 'harbour', 'alps', 'earth'], at = w => real.filter(e => e.world === w).length;
+  const E = G.EVENTS, real = E.filter(e => e.medals), TR = ['circuit', 'harbour', 'castelmira', 'alps', 'earth'], at = w => real.filter(e => e.world === w).length;
   for (const w of TR) { ok(G.WORLDS[w], w + ' exists'); ok(real.some(e => e.world === w && e.kind === 'race'), w + ' needs a race'); ok(real.some(e => e.world === w && e.kind === 'trial'), w + ' needs a time trial'); } ok(Object.keys(G.WORLDS).sort().join() === [...TR].sort().join(), 'only these tracks: ' + Object.keys(G.WORLDS)); ok(E.every(e => TR.includes(e.world) && ['race', 'trial', 'free'].includes(e.kind)), 'every event is a race, a trial or free driving');
   ok(new Set(E.map(e => e.id)).size === E.length, 'ids unique');
   for (const e of real) { ok(e.brief && (e.brief.match(/[.!?]/g) || []).length === 1 && e.brief.length < 140, e.id + ': brief must be one sentence'); const m = e.medals; ok(m.silver > m.gold && m.bronze > m.silver, e.id + ': medals out of order'); for (const r of e.rivals || []) ok(G.DRIVERS[r[0]], e.id + ': unknown driver ' + r[0]); }
