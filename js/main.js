@@ -12,20 +12,21 @@ lib.catch(() => {});
 function size() { if (!R) return; const top = { low: 1, medium: 1.5, high: 2 }[S.quality] || 2; R.setPixelRatio(Math.min(devicePixelRatio || 1, top)); R.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
 addEventListener('resize', size);
 
-function drop() { if (!run) return; const r = run; run = null; r.cast.forEach(c => c.model.dispose()); r.fx.dispose(); r.view.dispose(); r.line?.dispose(); world.clearDents(); }
-async function enter(id, me, tell) {                           // loads a world unless it is already here
-  await lib; if (me !== token) return false; if (world?.id === id && world.asked === !!G.Fine?.wanted(id)) return true; world?.dispose(); world = null; R.renderLists.dispose();
-  const w = await G.makeWorld(id, { renderer: R, onProgress: tell }); if (me !== token) { w.dispose(); return false; } world = w; return true;
+function drop() { if (!run) return; const r = run; run = null; r.cast.forEach(c => c.model.dispose()); r.fx.dispose(); r.view.dispose(); r.line?.dispose(); r.sky?.dispose(); world.clearDents(); }
+async function enter(id, me, tell, gold = 0) {                           // loads a world unless it is already here
+  await lib; if (me !== token) return false; if (world?.id === id && world.asked === !!G.Fine?.wanted(id) && world.gold === gold) return true; world?.dispose(); world = null; R.renderLists.dispose();
+  const w = await G.makeWorld(id, { renderer: R, gold, onProgress: tell }); if (me !== token) { w.dispose(); return false; } world = w; return true;
 }
 async function start(def, vehicle, { race = null, quali = false } = {}) {                    // race: an online race from js/net.js
   const me = ++token; drop();
   try {
     await lib; if (me !== token) return;
-    if (!await enter(def.world, me, p => me === token && ui.show('loading', { def, vehicle, progress: p * .85 }))) return;
+    const wid = race ? race.weather : G.Weather.next(def);
+    if (!await enter(def.world, me, p => me === token && ui.show('loading', { def, vehicle, progress: p * .85 }), G.Weather.find(def.world, wid)?.gold || 0)) return;
     ui.show('loading', { def, vehicle, progress: .88 }); await new Promise(r => setTimeout(r, 30));
-    const d = { ...def, vehicle: vehicle || def.vehicle }, W = world.cfg, ev = G.makeEvent(d, { data: world, env: { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, seed: race?.seed ?? 7, weather: race ? race.weather : G.Weather.next(d), quali: race ? race.quali : quali, host: race?.host, playerColor: '#e6542c', players: race?.players(), remote: race?.place });
+    const d = { ...def, vehicle: vehicle || def.vehicle }, W = world.cfg, ev = G.makeEvent(d, { data: world, env: { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, seed: race?.seed ?? 7, skySeed: race ? undefined : 1 + Math.random() * 1e6 | 0, weather: wid, quali: race ? race.quali : quali, host: race?.host, playerColor: '#e6542c', players: race?.players(), remote: race?.place });
     const cast = ev.units.map(u => { const model = G.makeModel(d.vehicle, { color: u.color, rider: true, world: def.world }); world.scene.add(model.root); model.root.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); return { u, v: u.vehicle, model, down: false }; });
-    const r = { def, ev, cast, me: cast.find(c => c.u.player), fx: G.makeFx(world.scene, world), view: G.makeCourseView(world.scene, world, ev), shown: false, after: 0, over: null, ground: 0, net: race || null, sim: race ? -race.lead : -3 };
+    const r = { def, ev, cast, me: cast.find(c => c.u.player), fx: G.makeFx(world.scene, world), view: G.makeCourseView(world.scene, world, ev), sky: Object.assign(G.makeWeatherView(world, ev, R), { bolt: b => audio.thunder(b) }), shown: false, after: 0, over: null, ground: 0, net: race || null, sim: race ? -race.lead : -3 };
     run = r; cams.reset(0); begin(); frame(0); if (!world.fine) R.compile(world.scene, cam); frame(0); frame(0); world.tune?.(cam);
     await new Promise(q => setTimeout(q, 60)); if (me !== token) return; if (race) { race.bind(ev); net.loaded(); if (race.at == null) { ui.show('loading', { def, progress: .98, step: 'Waiting for the others to load' }); await new Promise(q => { net.onGo = q; }); if (me !== token) return; } audio.pause(false); } ui.show('play', { def, vehicle: d.vehicle }); acc = 0; last = performance.now();
   } catch (e) { fail(e); if (me === token && race) { const code = room; closeNet(); drop(); ui.show('neterr', { why: 'world', code }); } else if (me === token) { drop(); ui.show('events', { world: def.world }); ui.toast('This track did not load. Check the connection and try again.', 6000); } }
@@ -36,7 +37,7 @@ function raceExtras(r) {
   const v = r.ev.ghost.vehicle, model = G.makeModel(v.kind, { color: '#bfe6ff', rider: true, world: r.def.world }); G.seeThrough(model.root); world.scene.add(model.root); r.cast.push({ u: { ghost: true }, v, model, down: false, ghost: true });
 }
 function raceLook(r) { if (!r.ev.rules) return; for (const c of r.cast) c.model.root.visible = c.ghost ? r.ev.ghost?.active : !c.v.gone; r.line?.update(S.help); }
-function begin() { const r = run; r.runN = r.ev.run; raceExtras(r); r.shown = false; r.after = 0; r.over = null; acc = 0; r.fx.clear(); world.clearDents(); r.cast.forEach(c => { c.down = false; c.was = null; c.model.reset(); }); cams.reset(cams.state.view); }
+function begin() { const r = run; r.runN = r.ev.run; raceExtras(r); r.shown = false; r.after = 0; r.over = null; acc = 0; r.fx.clear(); r.sky.clear(); world.clearDents(); r.cast.forEach(c => { c.down = false; c.was = null; c.model.reset(); }); cams.reset(cams.state.view); }
 
 const view = () => cams.state.view, eyes = () => view() === 1 && !cams.state.out;
 function physics(dt) {
@@ -59,12 +60,12 @@ function blended(draw) {
     if (!o.q) { delete o.q; return o; } const d = o.q.reduce((n, a, i) => n + a * p.q[i], 0) < 0 ? -1 : 1, q = o.q.map((a, i) => p.q[i] * d * (1 - k) + a * k), l = Math.hypot(...q) || 1; v.q = q.map(a => a / l); return o; });
   try { draw(); } finally { run?.cast.forEach((c, i) => Object.assign(c.v, real[i])); }
 }
-const focus = { x: 0, y: 0, z: 0 };
+const focus = { x: 0, y: 0, z: 0 }, skyCars = [];
 function frame(dt) {
   const r = run, p = r.me.v, free = r.me.u?.free > 0; if (free && !r.free) cams.reset(view()); r.free = free;     // put back on the road: look along it again
   for (const c of r.cast) c.model.update(c.v, dt); raceLook(r); r.me.model.firstPerson?.(eyes());
   cams.update(dt || STEP, p, world, { calm: calm.matches, eye: r.me.model.eye }); focus.x = p.x; focus.y = p.y; focus.z = p.z;
-  r.view.update(p); r.fx.update(r.cast.filter(c => !c.ghost && !c.v.gone).map(c => c.v), dt, cam); world.update(cam, focus, dt); r.ground = p.y - world.ground(p.x, p.z);
+  r.view.update(p); r.fx.update(r.cast.filter(c => !c.ghost && !c.v.gone).map(c => c.v), dt, cam); skyCars.length = 0; for (const c of r.cast) if (!c.ghost && !c.v.gone && !c.u.gone) skyCars.push(c.v); r.sky.update(cam, dt, skyCars, p); world.update(cam, focus, dt); r.ground = p.y - world.ground(p.x, p.z);
   R.info.reset(); world.draw(cam); t.draw = { tris: R.info.render.triangles, calls: R.info.render.calls };
 }
 function finish() {

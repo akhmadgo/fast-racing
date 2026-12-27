@@ -287,7 +287,7 @@ G.makeEvent = (def, opts = {}) => {
   const free = def.kind === 'free', isRace = def.kind === 'race';
   const ev = { def, data, env, state: 'countdown', clock: 0, total: 0, countdown: 3, next: 0, lap: 1, laps: def.laps || 1, place: 1, wrongWay: false, message: '', result: null, gates: [], line: [], course: null, units: [] };
   // Weather (js/weather.js). opts.weather: an id; without one the standard weather of the track. ev.weather is the plan of the whole race, ev.wx the state now.
-  const w0 = G.Weather, sky = ev.weather = w0 ? w0.plan(def.world, opts.weather ?? (w0.forced || null), { seed, laps: ev.laps }) : null; ev.wx = sky ? sky.at(0) : null; if (sky?.wind && env.wind !== undefined) { ev.env = { ...env, wind: (env.wind || 0) + sky.wind }; }
+  const w0 = G.Weather, sky = ev.weather = w0 ? w0.plan(def.world, opts.weather ?? (w0.forced || null), { seed: opts.skySeed ?? seed, laps: ev.laps }) : null; ev.wx = sky ? sky.at(0) : null; if (sky?.wind && env.wind !== undefined) { ev.env = { ...env, wind: (env.wind || 0) + sky.wind }; }
   if (sky && sky.mu !== 1) { const S = data.surface, m = new Map(); data = ev.data = Object.assign(Object.create(data), { surface: (x, z) => { const s = S(x, z), k = s.mu + s.roll * 1e3 + s.soft * 1e6; let q = m.get(k); if (!q || q.kind !== s.kind) { if (m.size > 400) m.clear(); m.set(k, q = { ...s, mu: s.mu * sky.mu }); } return q; } }); }
   const c = ev.course = free ? null : makeCourse(def, data), laps = ev.laps, rains = !!(c && sky && !sky.dry), tyres = def.vehicle === 'formula';
   if (rains) { c.roof = Float32Array.from(c.pts, ([x, z]) => W.roof && data.where ? W.roof(data.where(x, z)?.s ?? 0) : 0); if (!tyres) for (let i = 0; i < c.n; i++) c.mu[i] *= w0.grip('knob', sky.wettest); }

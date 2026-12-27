@@ -343,7 +343,7 @@ function skyMap(world) { if (world === 'circuit' && G.Fine?.sky) return G.Fine.s
 function lacquer(color, world, number) {                                                                 // the one material of a single-seater: lacquered paint, carbon fibre, rubber, cloth, visor and display
   const base = new T.Color(color), V0 = livery(base), V = V0.fine && world === 'circuit' && G.Fine?.on ? { ...V0, coat: V0.fine } : V0, low = G.settings?.quality === 'low', map = sheetOf(V, V.coat || '#' + base.getHexString(), number, low ? .5 : 1), dash = display(), own = '#' + base.getHexString(), col = [own, V.b, V.c, V.wing, V.end].map(c => new T.Color(c === own && V.coat || c));
   const u = { uPaint: { value: col[0] }, uTail: { value: .5 }, uHead: { value: 1 }, uDirt: { value: 0 }, uDust: { value: new T.Color(0xa8764a) }, uSpin: { value: 0 }, uCol: { value: col }, uPat: { value: V.pat }, uMarks: { value: map }, uScreen: { value: dash.t }, uBake: { value: G.Fine?.car?.t || null }, uSun: { value: 1 }, uSky: { value: 1 }, uNice: { value: world === 'circuit' && G.Fine?.on ? 1 : 0 } }, m = new T.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, clearcoatRoughness: .1, envMap: G.WORLDS?.[world]?.carSky?.(T) || skyMap(world), envMapIntensity: world === '' ? 1.15 : 1 }); m.userData.u = u; m.dash = dash.draw;
-  m.onBeforeCompile = s => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aM,aT;attribute vec2 aB;varying vec4 vM,vT;varying vec3 vO,vN,vU;varying vec2 vB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvM=aM;vT=aT;vB=aB;vO=position;vN=normal;vU=normalize(mat3(modelMatrix)*normal);');
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, u, G.WeatherView?.U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aM,aT;attribute vec2 aB;varying vec4 vM,vT;varying vec3 vO,vN,vU;varying vec2 vB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvM=aM;vT=aT;vB=aB;vO=position;vN=normal;vU=normalize(mat3(modelMatrix)*normal);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec4 vM,vT;varying vec3 vO,vN,vU;varying vec2 vB;uniform sampler2D uBake;uniform float uSun,uSky,uNice;uniform vec3 uPaint,uDust,uCol[5];uniform float uTail,uHead,uDirt,uSpin,uPat;uniform sampler2D uMarks,uScreen;uniform mat3 normalMatrix;
 float rise(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}
@@ -360,7 +360,7 @@ else if(uPat<4.5){float s=z*2.9+(y-.4)*2.6+a*1.1,w=.06+.5*rise(-1.9,1.6,z);d=w*.
 else{float e=abs(z+2.12)-.16,g=abs(z-1.12-.45*(y-.6))-.24;d=-min(e,g);m=edge(d);n=band(d+.022,.008);d=y-.535-.02*z;n=max(n,band(d,.006)*step(z,.7)*(1.-m));}
 return mix(mix(uCol[0],uCol[1],m),uCol[2],n);}
 float K,fibre,coat;vec3 tilt;`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
+      .replace('#include <envmap_physical_pars_fragment>', G.WeatherView ? G.WeatherView.cars(T.ShaderChunk.envmap_physical_pars_fragment) : '#include <envmap_physical_pars_fragment>').replace('#include <color_fragment>', `#include <color_fragment>
 K=floor(vT.z+.5);vec3 glow=diffuseColor.rgb;coat=0.;fibre=0.;tilt=vec3(0.);float rough=vM.x,ao=vT.w;vec3 cut=vec3(0.);if(vB.x>0.){vec4 k=texture2D(uBake,vB);ao=k.a;cut=k.xyz*2.-1.;}
 if(K>.5&&K<6.5){coat=1.;vec3 k=K<1.5?scheme(vO):uCol[int(K)-2];diffuseColor.rgb*=vB.x>0.?k*k*.16+k*.70:k*k*.18+k*.74;}
 else if(K>10.5&&K<11.5){diffuseColor.rgb*=mix(vec3(1.),uCol[0],vM.w);diffuseColor.rgb*=.82+.3*n3(vO*vec3(24.,60.,24.));}
@@ -481,7 +481,7 @@ G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust, number 
     firstPerson,
     // empty seat for a parked vehicle. Independent of firstPerson and kept through smash and reset: only a rider who is on board is thrown off.
     showRider(on) { if (pilot) pilot.g.visible = !!on; },
-    update(v, dt) { root.position.set(v.x, v.y, v.z); root.quaternion.set(v.q[0], v.q[1], v.q[2], v.q[3]); rig(v, dt); if (F1) looks(v); wear(v, dt); const u = mat.userData.u; u.uTail.value = F1 && v.brake <= .05 ? v.boost && v.boost.on ? .7 : performance.now() % 500 < 250 ? 2.4 : .5 : v.brake > .05 || v.hand ? 4 : .7; u.uDirt.value = F1 ? min(.3, .05 + (v.dist || 0) / 60000) : min(.55, .06 + (v.dist || 0) / 4000); if (debris.length) fly(v, dt); if (broken && v.state !== 'crashed') reset(); },
+    update(v, dt) { root.position.set(v.x, v.y, v.z); root.quaternion.set(v.q[0], v.q[1], v.q[2], v.q[3]); rig(v, dt); if (F1) looks(v); wear(v, dt); const u = mat.userData.u; u.uTail.value = F1 && v.brake <= .05 ? v.boost && v.boost.on ? .7 : performance.now() % 500 < 250 ? v.water && v.water[0] > .1 ? 5 : 2.4 : .5 : v.brake > .05 || v.hand ? 4 : .7; u.uDirt.value = F1 ? min(.3, .05 + (v.dist || 0) / 60000) : min(.55, .06 + (v.dist || 0) / 4000); if (debris.length) fly(v, dt); if (broken && v.state !== 'crashed') reset(); },
     smash, detach, reset, triangles() { let n = 0; for (const o of all) n += o.geometry.index.count / 3; return n; },
     dispose() { clear(); root.removeFromParent(); mat.dispose(); soil?.dispose(); } };
 };
