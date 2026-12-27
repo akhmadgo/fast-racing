@@ -15,8 +15,17 @@ F.glb = async blob => {                                      // our own GLB file
   return o; };
 F.fetch = async (files, tell = () => {}) => { let got = 0; const all = Object.values(files).reduce((a, b) => a + b, 0), out = {};
   await Promise.all(Object.entries(files).map(async ([f, mb]) => { const r = await fetch(DIR + f); if (!r.ok) throw Error(f + ' ' + r.status); const b = await r.blob(); out[f] = f.endsWith('.json') ? JSON.parse(await b.text()) : f.endsWith('.webp') ? await createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }) : f.endsWith('.gz') ? await F.glb(b) : b; tell((got += mb) / all); })); return out; };
+F.loadCar = async () => {                                    // the detailed single-seater; without it the one from models.js is used
+  if (F.car !== undefined) return; F.car = null;
+  try { const get = async f => { const r = await fetch('data/car/' + f); if (!r.ok) throw Error(f + ' ' + r.status); return r.blob(); }, [g, b] = await Promise.all([get('car.glb.gz').then(F.glb), get('car.webp').then(b => createImageBitmap(b, { colorSpaceConversion: 'none' }))]), T = G.THREE, L = {}, N = b.width, d = new Uint8Array(N * N * 4);
+    for (let k = 0; k < 4; k++) { const c = new OffscreenCanvas(N, N), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(b, 0, -N * k); const p = x.getImageData(0, 0, N, N).data; for (let i = k, j = 0; i < d.length; i += 4, j += 4) d[i] = p[j]; await new Promise(r => setTimeout(r)); }
+    for (const [n, { g: q }] of Object.entries(g)) { const c = q.attributes.position.count, C = q.attributes.COLOR_0.array, M = q.attributes._m.array, X = q.attributes._t.array, col = new Float32Array(c * 3), aM = new Float32Array(c * 4), aT = new Float32Array(c * 4); for (let i = 0; i < c; i++) { for (let k = 0; k < 3; k++) col[i * 3 + k] = (C[i * 4 + k] / 255) ** 2; for (let k = 0; k < 4; k++) aM[i * 4 + k] = M[i * 4 + k] / 255 * (k === 2 ? 2 : 1); const on = X[i * 4] > 0; aT[i * 4] = on ? X[i * 4] / 65535 * 2 - 1 : -1; aT[i * 4 + 1] = on ? X[i * 4 + 1] / 65535 * 2 - 1 : -1; aT[i * 4 + 2] = round(X[i * 4 + 2] / 257); aT[i * 4 + 3] = X[i * 4 + 3] / 65535; }
+      q.setAttribute('color', new T.BufferAttribute(col, 3)); q.setAttribute('aM', new T.BufferAttribute(aM, 4)); q.setAttribute('aT', new T.BufferAttribute(aT, 4)); q.setAttribute('aB', q.attributes.uv1); for (const k of ['COLOR_0', '_m', '_t', 'uv1']) q.deleteAttribute(k); q.computeBoundingSphere(); q.computeBoundingBox(); L[n] = q; }
+    const t = new T.DataTexture(d, N, N); t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; F.car = { L, t };
+  } catch (e) { console.warn('Detailed car not loaded, the plain one stays.', e); } };
 F.load = async (R, tell) => {
   let I; try { I = await F.fetch(FILES, tell); } catch (e) { console.warn('Detailed look not loaded, the plain look stays.', e); F.on = false; return null; }
+  await F.loadCar();
   const T = G.THREE, aniso = min(8, R.capabilities.getMaxAnisotropy()), junk = [], own = o => (junk.push(o), o);
   const tex = (d, w, h, { srgb, rep = true, fmt } = {}) => { const t = new T.DataTexture(d, w, h, fmt); t.wrapS = t.wrapT = rep ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; if (srgb) t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true; return own(t); };
   const pic = (b, o = {}) => { const t = new T.Texture(b); t.flipY = false; t.wrapS = o.repS ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = o.aniso || aniso; if (o.srgb) t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true; return own(t); };
@@ -27,11 +36,12 @@ F.load = async (R, tell) => {
   const gC = pixels(I['grass-c.webp']), gH = pixels(I['grass-h.webp']), nn = new Uint8Array(N4); slopes(gH, n, .55, (i, x, y) => { i *= 4; nn[i] = x; nn[i + 1] = y; gC[i + 3] = gH[i]; }); await tick();
   const vC = pixels(I['gravel-c.webp']), vH = pixels(I['gravel-h.webp']); slopes(vH, n, .9, (i, x, y) => { i *= 4; nn[i + 2] = x; nn[i + 3] = y; vC[i + 3] = vH[i]; }); await tick();
   const lS = pixels(I['light-sky.webp']), lD = pixels(I['light-sun.webp']); for (let i = 0; i < lS.length; i += 4) lS[i + 3] = lD[i]; const lw = I['light-sky.webp'].width, lh = I['light-sky.webp'].height, C = I['corner.json'], [x0, z0, x1, z1] = C.rect; await tick();
+  F.shadeAt = (x, z) => { const u = (x - x0) / (x1 - x0), v = (z - z0) / (z1 - z0); if (u < 0 || v < 0 || u >= 1 || v >= 1) return [1, 1]; const i = ((v * lh | 0) * lw + (u * lw | 0)) * 4; return [lS[i + 3] / 255, min(1, (lS[i + 1] / 255) ** 2 * .6 / .249)]; };      // how much sun and sky a car gets here
   const U = { tSky: { value: pic(I['sky.webp'], { repS: true }) }, tAs: { value: tex(as, n, n) }, tGr: { value: tex(new Uint8Array(gC.buffer), n, n, { srgb: true }) }, tNn: { value: tex(nn, n, n) }, tGv: { value: tex(new Uint8Array(vC.buffer), n, n, { srgb: true }) }, tWe: { value: Object.assign(pic(I['wear-c.webp'], { repS: true }), { wrapT: T.RepeatWrapping }) }, tLM: { value: tex(new Uint8Array(lS.buffer), lw, lh, { rep: false }) }, lmR: { value: new T.Vector4(x0, z0, 1 / (x1 - x0), 1 / (z1 - z0)) } };
   // the same sky for the cars' reflections, with the road below the horizon
   const skyRow = pixels(I['sky.webp']), sw = I['sky.webp'].width, W = 512, H = 256, hd = new Uint16Array(W * H * 4), hf = T.DataUtils.toHalfFloat, st = sw / W; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const o = (j * W + i) * 4, up = j >= H / 2; let c = [.075, .078, .08]; if (up) { const y = (H - 1 - j) * st; c = [0, 0, 0]; for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) { const u = (((i + .5) / W - .25 + 1) % 1 * sw + b * st / 4 | 0) % sw, k = ((y + a * st / 4 | 0) * sw + u) * 4; for (let q = 0; q < 3; q++) { const v = min(.985, skyRow[k + q] / 255) ** 2; c[q] += v / (1 - v) / 16; } } } else { const t = min(1, (H / 2 - j) / 14); c = c.map((v, q) => [.05, .065, .03][q] * (1 - t) + v * t); } for (let q = 0; q < 3; q++) hd[o + q] = hf(c[q]); hd[o + 3] = hf(1); }
   const sky = new T.DataTexture(hd, W, H, T.RGBAFormat, T.HalfFloatType); sky.mapping = T.EquirectangularReflectionMapping; sky.minFilter = sky.magFilter = T.LinearFilter; sky.wrapS = T.RepeatWrapping; sky.needsUpdate = true; own(sky); F.sky = sky; F.on = true;
-  return { I, U, junk, own, pic, open: C.open, range: C.range, info: I['pictures.json'], sun: [SUN_C, SUN_I], sky, dispose() { junk.forEach(o => o.dispose()); F.on = false; F.sky = null; } };
+  return { I, U, junk, own, pic, open: C.open, range: C.range, info: I['pictures.json'], sun: [SUN_C, SUN_I], sky, dispose() { junk.forEach(o => o.dispose()); F.on = false; F.sky = F.shadeAt = null; } };
 };
 
 // ---------- shaders ----------
@@ -59,16 +69,16 @@ F.GLSL = L => ({ ...G.Circuit.GLSL,
    float sec=floor(s/210.),tone=hsh(vec2(sec,3.))*.22-.11;vec3 A=vec3(.128,.125,.120)*(1.+tone+w1*.42+w2*.36+w3*.45+n2*.12*f1)*mix(1.,gr,.25+.75*f2);
    float jn=abs(abs(d+n1*.05)-3.62);A*=1.-.55*bandw(jn,-1.,.016,wd)*(.55+n1)*f2;A*=1.+.10*smoothstep(-.4,.4,abs(d)-3.62);      // paving strips, sealed between
    A*=1.-.5*bandw(fract(s/210.)*210.,-1.,.05,ws);
-   {vec2 c=vec2(floor(s/17.),floor((d+hw)/3.7));float r=hsh(c+7.);if(r<.10){vec2 q=vec2(fract(s/17.)*17.,fract((d+hw)/3.7)*3.7);float l=3.+r*60.,in1=bandw(q.x,2.,2.+l,ws)*bandw(q.y,.5,3.1,wd),rim=in1-bandw(q.x,2.05,1.95+l,ws)*bandw(q.y,.55,3.05,wd);A*=1.-in1*.20;A*=1.-rim*.45*f2;}}      // repairs
+   {vec2 c=vec2(floor(s/17.),floor((d+hw)/3.7));float r=hsh(c+7.);if(r<.06){vec2 q=vec2(fract(s/17.)*17.,fract((d+hw)/3.7)*3.7);float l=3.+r*100.,in1=bandw(q.x,2.,2.+l,ws)*bandw(q.y,.5,3.1,wd),rim=in1-bandw(q.x,2.05,1.95+l,ws)*bandw(q.y,.55,3.05,wd);A*=1.-in1*.20;A*=1.-rim*.28*f2;}}      // repairs
    float cr=smoothstep(.022,.0,abs(texture2D(tD,p.xz*.019+.13).b-.5+n3*.012))*smoothstep(.05,.2,w1)*f2;A*=1.-cr*.16;                 // hair cracks in the oldest parts
    // ---- rubber laid down by the cars
    float x=d-ln,st1=texture2D(tD,vec2(s*.0051,d*1.33)).b,st2=texture2D(tD,vec2(s*.0019+.4,d*.47)).b-.5,st3=texture2D(tD,vec2(s*.0062+.3,d*1.9+.7)).b;
-   float rub=exp(-x*x*.115)*(.74+.14*br)+(exp(-(x-.85)*(x-.85)*4.)+exp(-(x+.85)*(x+.85)*4.))*(.14+.16*br);rub*=.86+.6*st2+.6*(st1-.5);
+   float rub=exp(-x*x*.12)*(.86+.10*br)+(exp(-(x-.85)*(x-.85)*4.)+exp(-(x+.85)*(x+.85)*4.))*(.14+.16*br);rub*=.90+.5*st2+.5*(st1-.5);
    float skid=smoothstep(.60,.72,st1)*smoothstep(.40,.62,texture2D(tD,vec2(s*.0083+.2,d*.21)).b+.18*br)*exp(-x*x*.055)*(.12+.55*br);skid+=smoothstep(.60,.66,st3)*exp(-x*x*.030)*br*.75*smoothstep(.35,.6,texture2D(tD,vec2(s*.0131,d*.3+.2)).b+.12);rub=clamp(rub+skid,0.,.95);rub*=mix(1.,.55+.75*up,f2*.7);
-   A=mix(A,vec3(.024,.024,.026)*mix(1.,gr,.5*f2),rub);rgh=mix(.86,.60,rub)-.10*(gr-1.)*f2;
+   A=mix(A,vec3(.024,.024,.026)*mix(1.,gr,.5*f2),rub);rgh=mix(.86,.74,rub)-.10*(gr-1.)*f2;
    float off=abs(x),mz=smoothstep(2.7,3.9,off)*(1.-smoothstep(5.,7.5,off))*(.35+.65*br);A=mix(A,vec3(.045),mz*.22*(1.+w2));float mb=mz*smoothstep(.55,.70,texture2D(tD,p.xz*3.1).b+.14*w2)*f2;A=mix(A,vec3(.016),mb*.85);       // crumbs of rubber beside the line
    float dirt=smoothstep(-1.9,-.1,e)*(.20+.5*max(0.,w1+n1));A=mix(A,vec3(.165,.145,.115),clamp(dirt,0.,.5));
-   vec3 k=A;float gl=1.,worn=smoothstep(.62,.95,up+.55*w1+.55*w2+.25*n3),smear=clamp(exp(-x*x*.18)*1.1,0.,1.);vec3 paint=vec3(.60,.595,.57)*(1.+w1*.22+n3*.14*f2);
+   vec3 k=A;float gl=1.-.75*rub,worn=smoothstep(.62,.95,up+.55*w1+.55*w2+.25*n3),smear=clamp(exp(-x*x*.18)*1.1,0.,1.);vec3 paint=vec3(.60,.595,.57)*(1.+w1*.22+n3*.14*f2);
    {float o=band(e,-.32+.012*n3,-.12+.012*n3)*(1.-.62*worn);k=mix(k,mix(paint,vec3(.10),smear*.75),o);rgh=mix(rgh,.55,o);}
    if(abs(sn)<140.){
     if(e<0.){float ck=mod(floor(d/.5)+floor(sn/.5),2.);k=mix(k,mix(vec3(.03),paint,ck),band(sn,0.,1.)*step(-.35-hw,-abs(d)-.0)*(1.-.5*worn));
@@ -95,10 +105,10 @@ F.GLSL = L => ({ ...G.Circuit.GLSL,
      float kw=smoothstep(.58,.92,up+.75*w1+.5*w2+.35*exp(-e*2.)),sm=smoothstep(.50,.78,texture2D(tD,vec2(s*.017,e*.55+.2)).b+.10+.12*br)*(.35+.65*exp(-e*1.3));Kb=mix(Kb,vec3(.115,.11,.10)*gr,kw*.62);Kb=mix(Kb,vec3(.035),sm*.72);
      Kb*=1.-.55*bandw(abs(mod(s+.75,1.5)-.75),-1.,.012,ws)*f2;Kb=mix(Kb,vec3(.13,.115,.09),.35*smoothstep(1.,1.5,e));k=mix(k,Kb,isK);rgh=mix(rgh,mix(.48,.7,kw),isK);gl=max(gl,isK);gv*=1.-isK;gs*=1.-isK;wn.xz+=Ds*(fract(s*4.)-.5)*.22*isK*f3;}
    }
-   gloss=gl;wn.xz+=(two(tAs,p.xz*.44,k1).rg-.5)*.62*f2*gl*(1.-isK*.4);rgh=clamp(rgh+(1.-f1)*.03,.35,1.);return k;}`,
+   gloss=gl;wn.xz+=(two(tAs,p.xz*.44,k1).rg-.5)*.42*f2*max(gl,.5)*(1.-isK*.4);rgh=clamp(rgh+(1.-f1)*.03,.35,1.);return k;}`,
   after: '' });
 // goes in after three has added up all light: sun through the baked shade, and the sky as it reaches this spot
-F.LIGHT = (std, white = 'diffuseColor.rgb', shine = '1.') => `reflectedLight.directDiffuse*=lit;reflectedLight.indirectDiffuse=${white}*amb;${std ? 'reflectedLight.directSpecular*=lit*${shine};reflectedLight.indirectSpecular*=dot(amb,vec3(.33))/dot(OPEN,vec3(.33))*.9*${shine};' : ''}`;
+F.LIGHT = (std, white = 'diffuseColor.rgb', shine = '1.') => `reflectedLight.directDiffuse*=lit;reflectedLight.indirectDiffuse=${white}*amb;${std ? `reflectedLight.directSpecular*=lit*${shine};reflectedLight.indirectSpecular*=dot(amb,vec3(.33))/dot(OPEN,vec3(.33))*.9*${shine};` : ''}`;
 
 // ---------- cards that turn towards the eye: trees and people ----------
 F.cards = (W, kind) => {
@@ -123,7 +133,7 @@ F.trees = (W, trees) => {                                     // which picture s
 F.set = (W, sheet, UV, root) => {
   const T = G.THREE, S = W.I['corner.glb.gz'], KEYS = [...Array.from({ length: 8 }, (_, i) => 'ad' + i), 'b150', 'b100', 'b50', 'chevR', 'chevL', 'white', ...Array.from({ length: 15 }, (_, i) => 'n' + i)], solid = W.own(new T.MeshStandardMaterial({})), print = W.own(new T.MeshStandardMaterial({ map: sheet }));
   for (const m of [solid, print]) { m.onBeforeCompile = c => { Object.assign(c.uniforms, W.U); c.vertexShader = c.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 _col,_lit,_met;varying vec4 vCol,vLit;varying vec2 vMet;varying vec3 wq;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCol=_col;vLit=_lit;vMet=_met.xy;wq=(modelMatrix*vec4(position,1.)).xyz;');
-      c.fragmentShader = c.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vCol,vLit;varying vec2 vMet;varying vec3 wq;uniform sampler2D tWe;float grime;').replace('#include <color_fragment>', `float g1=texture2D(tWe,vec2(wq.x+wq.z*.63,wq.y*1.7+wq.z*.21)*.23).r-.5,g2=texture2D(tWe,vec2(wq.x*.7-wq.z,wq.y*.55)*1.1).r-.5;grime=clamp(.5+g1*.9+g2*.7,0.,1.);diffuseColor.rgb*=vCol.rgb*vCol.rgb*${m === print ? '(1.08-.30*grime)*(vMet.y>7.5?1.5:1.)' : '(.72+.56*grime)'};`)
+      c.fragmentShader = c.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vCol,vLit;varying vec2 vMet;varying vec3 wq;uniform sampler2D tWe;float grime;').replace('#include <color_fragment>', `float g1=texture2D(tWe,vec2(wq.x+wq.z*.63,wq.y*1.7+wq.z*.21)*.23).r-.5,g2=texture2D(tWe,vec2(wq.x*.7-wq.z,wq.y*.55)*1.1).r-.5;grime=clamp(.5+g1*.9+g2*.7,0.,1.);diffuseColor.rgb*=vCol.rgb*vCol.rgb*(1.+1.3*vMet.x)*${m === print ? '(1.08-.30*grime)*(vMet.y>7.5?1.5:1.)' : '(.72+.56*grime)'};`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(vCol.a+(grime-.5)*.22,.05,1.);').replace('#include <metalnessmap_fragment>', `float metalnessFactor=${m === print ? '0.' : 'vMet.x*(.62-.3*grime)'};`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n{float lit=vLit.a;vec3 amb=vLit.rgb*vLit.rgb*.6;const vec3 OPEN=${open(W.open)};${F.LIGHT(true, 'material.diffuseColor')}}`); }; m.customProgramCacheKey = () => 'fineset' + (m === print); }
   const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d'); x.clearRect(0, 0, 128, 128); x.strokeStyle = '#8d9396'; x.lineWidth = 9; for (const o of [-128, 0, 128]) { x.beginPath(); x.moveTo(o, 0); x.lineTo(o + 128, 128); x.moveTo(o + 128, 0); x.lineTo(o, 128); x.stroke(); } const nt = W.own(new T.CanvasTexture(cv)); nt.wrapS = nt.wrapT = T.RepeatWrapping; nt.repeat.set(12, 12); nt.colorSpace = T.SRGBColorSpace; nt.anisotropy = 16; const net = W.own(new T.MeshLambertMaterial({ map: nt, transparent: true, side: T.DoubleSide, depthWrite: false }));

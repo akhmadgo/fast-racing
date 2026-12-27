@@ -17,3 +17,5 @@ for w in sys.argv[3:]:
     if w == 'crowd': cards('crowd', 1.0, 80)
     if w == 'light':
         a = np.load(os.path.join(work, 'ground-sky.npy')); s = np.load(os.path.join(work, 'ground-sun.npy')); Image.fromarray(u8(np.sqrt(a[..., :3] / .6))).save(os.path.join(out, 'light-sky.webp'), quality=82, method=6); Image.fromarray(u8(s)).save(os.path.join(out, 'light-sun.webp'), quality=82, method=6); print('light', a.shape)
+    if w == 'car':                                        # four grey pictures under each other: normal x, y, z and shade. Grey keeps fine lines sharp
+        a = np.load(os.path.join(work, 'car.npy')); os.makedirs(out, exist_ok=True); Image.fromarray(u8(np.concatenate([a[..., i] for i in range(4)], 0))).convert('RGB').save(os.path.join(out, 'car.webp'), quality=84, method=6); print('car', a.shape, os.path.getsize(os.path.join(out, 'car.webp')) // 1024, 'KB')

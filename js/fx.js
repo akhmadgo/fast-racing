@@ -10,7 +10,12 @@ G.makeFx = (scene, world) => {
   const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3).setUsage(T.DynamicDrawUsage)); geo.setAttribute('dat', new T.BufferAttribute(dat, 4).setUsage(T.DynamicDrawUsage));
   const tint = new T.Color(env.dust ?? TINT[id] ?? 0xc9a27a), mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { px: { value: 600 }, c: { value: tint } },
     vertexShader: 'attribute vec4 dat;varying vec4 d;varying float n;uniform float px;void main(){d=dat;vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;n=smoothstep(.4,2.2,-m.z);float s=dat.x*px/max(-m.z,.05);d.y*=min(1.,s/1.6);gl_PointSize=dat.y>0.?clamp(s,1.6,420.):0.;}',
-    fragmentShader: `varying vec4 d;varying float n;uniform vec3 c;void main(){vec2 p=gl_PointCoord-.5;float r=length(p)*2.;float a=d.z>.5&&d.z<1.5||d.z>2.5?smoothstep(1.,.45,r):exp(-r*r*3.2)*smoothstep(1.,.7,r)*(.8+.2*sin(p.x*11.+d.w*40.)*sin(p.y*13.+d.w*70.));a*=d.y*n;if(a<.004)discard;vec3 k=d.z<1.5?c*(.72+.34*d.w)*(1.-.25*p.y):d.z<2.5?vec3(.62+.16*d.w)*(1.-.2*p.y):mix(vec3(3.2,.75,.12),vec3(5.,3.4,1.5),d.w);gl_FragColor=vec4(k,a);
+    fragmentShader: world.fine ? `varying vec4 d;varying float n;uniform vec3 c;float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float v(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+     void main(){vec2 p=gl_PointCoord-.5;float r=length(p)*2.;if(r>1.)discard;float a,l=0.;if(d.z>.5&&d.z<1.5||d.z>2.5)a=smoothstep(1.,.45,r);else{float t=d.w*6.283,s=sin(t),q=cos(t);vec2 g=mat2(q,s,-s,q)*p*3.4+d.w*37.;l=v(g)*.6+v(g*2.3+5.)*.3+v(g*5.1+9.)*.1;a=smoothstep(1.,.15,r+(l-.5)*.9);a*=.35+1.1*l;}a*=d.y*n;if(a<.004)discard;
+     float sun=clamp(.55-.9*p.y+(l-.5)*1.4,0.,1.);vec3 k=d.z<1.5?c*mix(vec3(.42,.46,.55),vec3(1.05,1.,.92),sun):d.z<2.5?mix(vec3(.30,.34,.42),vec3(.86,.83,.78),sun):mix(vec3(9.,2.2,.3),vec3(15.,10.,4.),d.w);gl_FragColor=vec4(k,a);
+     #include <tonemapping_fragment>
+     #include <colorspace_fragment>
+    }` : `varying vec4 d;varying float n;uniform vec3 c;void main(){vec2 p=gl_PointCoord-.5;float r=length(p)*2.;float a=d.z>.5&&d.z<1.5||d.z>2.5?smoothstep(1.,.45,r):exp(-r*r*3.2)*smoothstep(1.,.7,r)*(.8+.2*sin(p.x*11.+d.w*40.)*sin(p.y*13.+d.w*70.));a*=d.y*n;if(a<.004)discard;vec3 k=d.z<1.5?c*(.72+.34*d.w)*(1.-.25*p.y):d.z<2.5?vec3(.62+.16*d.w)*(1.-.2*p.y):mix(vec3(3.2,.75,.12),vec3(5.,3.4,1.5),d.w);gl_FragColor=vec4(k,a);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>
     }` });
