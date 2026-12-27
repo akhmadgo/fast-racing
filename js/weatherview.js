@@ -40,7 +40,7 @@ const POST = { decl: `${HEAD}
 vec2 wH2(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
 vec4 wT(vec2 p){return texture2D(tC,min(p*kM.xy,kM.zw));}
 vec2 wLens(vec2 u,float asp){if(wA.z<.03)return vec2(0.);vec2 p=u*vec2(asp,1.)*6.5,i=floor(p),h=wH2(i+3.);float t=wA.w*.22+h.x*5.,c=floor(t);t-=c;h=wH2(i*1.7+c*5.3);if(h.x>.07*wA.z+.01)return vec2(0.);vec2 f=p-i-.22-.56*wH2(i+c*9.1);f.y*=.86;float R=.05+.07*h.y,r=length(f)/R;return r<1.?-f*.16*sqrt(1.-r*r)*smoothstep(0.,.04,t)*smoothstep(1.,.75,t):vec2(0.);}
-vec3 wMirror(vec3 c,vec2 q,float z,vec2 tn,mat4 back){float k=-wT(q).a;if(k<.015||z>220.)return c;
+vec3 wMirror(vec3 c,vec2 q,float z,vec2 tn,mat4 back){float k=-wT(q).a;if(z>220.)return c;{vec4 a4=vec4(wT(q+vec2(px.x,0.)).a,wT(q-vec2(px.x,0.)).a,wT(q+vec2(0.,px.y)).a,wT(q-vec2(0.,px.y)).a);float kn=-min(min(a4.x,a4.y),min(a4.z,a4.w));if(k<kn*.9&&kn>.015)k=kn*clamp((k+1.)/(kn+1.),0.,1.);}if(k<.015)return c;
  vec3 P=vec3((q*2.-1.)*tn*z,-z),W=(back*vec4(P,1.)).xyz;vec2 g=(wH2(floor(W.xz*24.)+floor(wA.w*8.)*wA.z)-.5)*vec2(.020,.020)*(1.+wA.z);vec3 N=normalize(vec3(g.x,1.,g.y)*mat3(back)),V=normalize(P),D=reflect(V,N);float t=.22+z*.012,a=0.,hit=0.;vec2 s=q;
  for(int i=0;i<15;i++){vec3 X=P+D*t;if(X.z>-.2)break;s=X.xy/(-X.z*tn)*.5+.5;if(s.y>1.||s.y<0.)break;s.x=clamp(s.x,.003,.997);float d=-X.z-zz(s);if(d>0.){if(d<t*.5+.5){float b=t;for(int j=0;j<4;j++){float m=(a+b)*.5;X=P+D*m;s=X.xy/(-X.z*tn)*.5+.5;s.x=clamp(s.x,.003,.997);if(-X.z-zz(s)>0.)b=m;else a=m;}hit=1.;t=b;break;}}a=t;t*=1.42;}
  if(hit<.5)return c;float e=smoothstep(1.,.93,s.y);vec2 v=vec2(0.,.0035+.010*min(t*.06,1.));vec3 m=min(wT(s).rgb,vec3(6.))*.4+min(wT(s+v).rgb,vec3(6.))*.3+min(wT(max(s-v,vec2(0.))).rgb,vec3(6.))*.3;
@@ -49,19 +49,21 @@ vec3 wMirror(vec3 c,vec2 q,float z,vec2 tn,mat4 back){float k=-wT(q).a;if(k<.015
 // The cars mirror a picture of the clear sky; under clouds they mirror the grey one. chunk: three's own code for that picture.
 const cars = chunk => HEAD + chunk.replace('return PI * envMapColor.rgb * envMapIntensity;', 'return PI*mix(envMapColor.rgb,wL.rgb*(.62+.38*worldNormal.y),wB.x)*envMapIntensity;').replace('return envMapColor.rgb * envMapIntensity;', 'return mix(envMapColor.rgb,wSky(reflectVec)*mix(.16,1.,smoothstep(-.10-roughness*.4,.06+roughness*.4,reflectVec.y)),wB.x)*envMapIntensity;');
 
+// Blowing sand: pale bands that run over the ground with the wind. wB.w is the strength there.
+const SNAKES = 'if(wB.w>.01&&wx.x>.02){vec2 w=vec2(dot(wp.xz,vec2(.933,.359)),dot(wp.xz,vec2(-.359,.933)));float a=texture2D(tD,vec2(w.x*.0052-wA.w*.060,w.y*.034)).b,b=texture2D(tD,vec2(w.x*.0021-wA.w*.026,w.y*.011+.4)).b,s=smoothstep(.47,.66,a*.62+b*.44)*wB.w;gl_FragColor.rgb=mix(gl_FragColor.rgb,skyCol(vec3(0.,.02,1.))*vec3(1.12,1.05,.98),s*.62*smoothstep(1.5,7.,length(wp-cameraPosition)));}';
 const LOW = () => G.settings?.quality === 'low', MID = () => G.settings?.quality === 'medium';
 // light of the grey sky, by track
 const GREY = { fine: [.50, .52, .555], circuit: [.60, .625, .66], alps: [.70, .74, .80], earth: [.62, .58, .52], harbour: [.075, .072, .080] };
 
 // ---------- light and air: called by terrain.js after it worked out its own light ----------
 // c: { sun, hemi, scene, WX, L, fine, id, film }, o: the state (rain, cloud, haze, shine, flash). Only strengths and colours change, never which lights there are.
-let tint = null;
+let tint = null; const FOG = .0062;
 function grade(c, o) {
   const m = tint ||= new G.THREE.Color(), k = o.cloud, g = GREY[c.fine ? 'fine' : c.id] || c.L.grey || GREY.circuit, d = (1 - .30 * o.rain) * (1 + o.flash * .6), night = c.id === 'harbour' || c.L.night;
-  set(U.wB, night ? 0 : k, o.haze, (1 - k) ** 2, o.shine); set(U.wL, g[0] * d, g[1] * d, g[2] * d, o.flash * .25); if (night) { const M = c.L.mist, f = c.scene.fog; if (M && f) { const q = c.film(M, c.L.exp); f.color.lerp(m.setRGB(q[0], q[1], q[2]), .85 * o.haze); f.density *= 1 + 9 * o.haze; } return; }
-  c.sun.intensity *= 1 - .97 * k; c.sun.shadow.intensity *= 1 - .6 * k; c.WX.value.w *= max(0, 1 - 1.6 * k) ** 2; c.WX.value.y *= 1 + 5 * o.haze;
+  set(U.wB, night ? 0 : k, o.haze, (1 - k) ** 2, c.id === 'earth' ? o.sand : o.shine); set(U.wL, g[0] * d, g[1] * d, g[2] * d, o.flash * .25); if (night) { const M = c.L.mist, f = c.scene.fog; if (M && f) { const q = c.film(M, c.L.exp); f.color.lerp(m.setRGB(q[0], q[1], q[2]), .85 * o.haze); f.density *= 1 + 12 * o.haze; } return; }
+  c.sun.intensity *= 1 - .97 * k; c.sun.shadow.intensity *= 1 - .6 * k; c.WX.value.w *= max(0, 1 - 1.6 * k) ** 2; if (o.sand > 0) { c.WX.value.x = max(c.WX.value.x, .75 * o.sand); c.WX.value.w *= 1 - .6 * o.sand; }
   const h = c.fine ? 3.4 : c.L.hemi[2] * 1.55, e = 1 / max(g[0], g[1], g[2]); c.hemi.color.lerp(m.setRGB(g[0] * e, g[1] * e, g[2] * e), k); c.hemi.intensity = mix(c.hemi.intensity, h * g[2] * d, k); c.scene.environmentIntensity *= 1 - .3 * k;
-  if (c.scene.fog) { const f = c.film([g[0] * d * .78, g[1] * d * .78, g[2] * d * .78], c.L.exp); c.scene.fog.color.lerp(m.setRGB(f[0], f[1], f[2]), k); if (c.fine) c.scene.fog.density *= 1 + 7 * o.haze; }
+  if (c.scene.fog) { const f = c.film([g[0] * d * .78, g[1] * d * .78, g[2] * d * .78], c.L.exp); c.scene.fog.color.lerp(m.setRGB(f[0], f[1], f[2]), k); if (c.fine) c.scene.fog.density *= 1 + 7 * o.haze; else { c.scene.fog.density += FOG * 1.5 * o.haze; if (o.sand > 0) { const s = c.film([.50, .37, .22], c.L.exp); c.scene.fog.color.lerp(m.setRGB(s[0], s[1], s[2]), .7 * o.sand); } } }
 }
 
 // The same place about an hour before sunset: a warm low sun, long shadows, a sky that goes from orange to deep blue.
@@ -110,7 +112,7 @@ G.makeWeatherView = (world, ev, renderer) => {
         else puff(gx + v.vx * back + b * .4, y + .35 + .5 * a, gz + v.vz * back + b * .3, v.vx * (.40 + .22 * a) + b * 2.2, .9 + 2.4 * a * k, v.vz * (.40 + .22 * a) - b * 2.2, .9 + .9 * a, .9 + 1.0 * a, (.15 + .30 * k) * min(1, wet) * mine, 2.6 + 2.0 * k); } }
     if (head === from) return; const n = min(NP, head - from), i = (head - n) % NP, one = min(n, NP - i), L = buf.updateRanges; L.length = 0; range[0].start = i * 12; range[0].count = one * 12; L.push(range[0]); if (n > one) { range[1].start = 0; range[1].count = (n - one) * 12; L.push(range[1]); } buf.needsUpdate = true; }
 
-  function lightHere() { const c = light.value, g = U.wL.value, l = W.dustLight?.(eye.x, eye.z); if (l) c.setRGB(.05 + .20 * l[0], .05 + .20 * l[1], .055 + .20 * l[2]); else if (W.lampLight) { const k = W.lampLight(); c.setRGB(.46 * k, .45 * k, .44 * k); } else if (sandy) c.setRGB(.66, .50, .32); else c.setRGB(g.x * .92, g.y * .93, g.z * .95); }
+  function lightHere() { const c = light.value, g = U.wL.value, l = W.dustLight?.(eye.x, eye.z); if (l) c.setRGB(.05 + .20 * l[0], .05 + .20 * l[1], .055 + .20 * l[2]); else if (W.lampLight) { const k = W.lampLight(); c.setRGB(.46 * k, .45 * k, .44 * k); } else if (sandy) c.setRGB(.92, .74, .50); else c.setRGB(g.x * .92, g.y * .93, g.z * .95); }
   const off = (a, b) => abs(a - b) > .004;
   const self = {
     bolt: null, state: S,
@@ -121,7 +123,7 @@ G.makeWeatherView = (world, ev, renderer) => {
       if (W.roof && count++ % 6 === 0) { const w = world.where?.(eye.x, eye.z); cover = w ? W.roof(w.s) : 0; }
       if (fresh || off(S.cloud, o.cloud) || off(S.haze, o.haze) || off(S.rain, o.rain) || off(S.sand, o.sand) || off(S.shine, o.shine) || off(S.flash, flash < .01 ? 0 : flash)) { S.cloud = o.cloud; S.haze = o.haze; S.rain = o.rain; S.sand = o.sand; S.shine = o.shine; S.flash = flash < .01 ? 0 : flash; S.gold = o.gold; world.setAir?.(S); lightHere(); W.setSnow?.(o.snow); } else if (W.dustLight || W.lampLight) lightHere();
       fresh = false; set(U.wA, o.wet, o.line, o.rain * (1 - cover), time % 600); cam.getWorldDirection(dir);
-      if (drops) { const on = (sandy ? o.sand : o.rain) * (1 - cover), m = R.mid.value, f = R.off.value; drops.geometry.instanceCount = max(1, NR * min(1, .25 + .85 * on) | 0); R.k.value = on > .01 ? (sandy ? .34 : .40) * min(1, .4 + on) : 0;
+      if (drops) { const on = (sandy ? o.sand : o.rain) * (1 - cover), m = R.mid.value, f = R.off.value; drops.geometry.instanceCount = max(1, NR * min(1, .25 + .85 * on) | 0); R.k.value = on > .01 ? (sandy ? .55 : .40) * min(1, .4 + on) : 0;
         m.set(eye.x + dir.x * box[0] * .36, sandy ? world.ground(eye.x + dir.x * 10, eye.z + dir.z * 10) + 1.1 : eye.y + dir.y * 4 + 1.5, eye.z + dir.z * box[2] * .36); f.set(wrap(fall[0] * time - m.x + box[0] / 2, box[0]), wrap(fall[1] * time - m.y + box[1] / 2, box[1]), wrap(fall[2] * time - m.z + box[2] / 2, box[2]));
         const D = R.dash.value.set((fall[0] - vel.x) * blur, (fall[1] - vel.y) * blur, (fall[2] - vel.z) * blur), l = D.length(); if (l > .85) D.multiplyScalar(.85 / l); R.px.value.set(G.dots.w * .5, G.dots.h * .5); }
       if (Z) { const m = Z.mid.value, c = me || eye, x = c.x + dir.x * 3, z = c.z + dir.z * 3; m.set(x, world.ground(x, z), z); Z.tilt.value.set((world.ground(x + 6, z) - world.ground(x - 6, z)) / 12, (world.ground(x, z + 6) - world.ground(x, z - 6)) / 12); Z.k.value = o.rain * (1 - cover) * (hypot(vel.x, vel.z) > 45 ? .5 : 1); }
@@ -131,5 +133,5 @@ G.makeWeatherView = (world, ev, renderer) => {
     dispose() { scene.remove(root); for (const o of junk) o.dispose(); world.setAir?.(null); set(U.wA, 0, 0, 0, 0); set(U.wB, 0, 0, 1, .62); W.setSnow?.(.1); }
   }; return self;
 };
-G.WeatherView = { U, HEAD, ROAD, POST, cars, evening, grade, GREY };
+G.WeatherView = { FOG, SNAKES, U, HEAD, ROAD, POST, cars, evening, grade, GREY };
 }

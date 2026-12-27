@@ -63,9 +63,9 @@ const hex = v => [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255].
 const HORIZON = [.062, .050, .060], TOP = [.0040, .0062, .0150], HAZE = 3.1;
 W0.look = { exp: 1.0, sun: [0xfff3e2, 4.6], hemi: [0x8fa4d0, 0x35343a, 1.15], env: .5, shade: 0, pen: 1, shadow: .8, ao: 0, disc: 2, discC: [0, 0, 0], turf: true, sky: [HORIZON, TOP, [0, 0, 0], 8, [0, 0, 0], 8], lo: -.02, hi: .42, haze: HAZE, floor: 0x1c1c22,
   soil: '', contrast: 1, aAmp: 0, bAmp: 0, aB: 0, bB: 0, grit: .3, rock: [.3, .3, .3], gravel: 0, small: { size: 0, sand: 0, cap: 3 }, dust: [.10, .10, .11] };
-const MIST = [.165, .150, .146], HZ = HAZE * 2 / (512 * 60 / 2 - 1480), NIGHT = `${G.WeatherView?.HEAD || ''}vec3 night(vec3 n){return mix(mix(${glv(HORIZON)},${glv(TOP)},smoothstep(-.02,.42,n.y)),${glv(MIST)}*(1.05-.60*max(n.y,0.)),.85*wB.y)+wL.w*vec3(.5,.55,.75);}vec3 haze(vec3 c,vec3 wp){vec3 v=wp-cameraPosition;float q=length(v)*${HZ.toFixed(8)}*(1.+4.*wB.y),f=length(v)*.0075*wB.y;v.y=max(v.y,0.);return mix(night(normalize(v)),c,exp(-q*q-f));}`;
+const MIST = [.215, .196, .190], HZ = HAZE * 2 / (512 * 60 / 2 - 1480), NIGHT = `${G.WeatherView?.HEAD || ''}vec3 night(vec3 n){return mix(mix(${glv(HORIZON)},${glv(TOP)},smoothstep(-.02,.42,n.y)),${glv(MIST)}*(1.05-.60*max(n.y,0.)),.85*wB.y)+wL.w*vec3(.5,.55,.75);}vec3 haze(vec3 c,vec3 wp){vec3 v=wp-cameraPosition;float q=length(v)*${HZ.toFixed(8)}*(1.+4.*wB.y),f=length(v)*.0100*wB.y;v.y=max(v.y,0.);return mix(night(normalize(v)),c,exp(-q*q-f));}`;
 // the same mist over the road, for terrain.js
-W0.look.air = `{vec3 v=wp-cameraPosition;float l=length(v),q=l*${HZ.toFixed(8)}*(1.+4.*wB.y),y=max(v.y,0.)/l;gl_FragColor.rgb=mix(mix(mix(${glv(HORIZON)},${glv(TOP)},smoothstep(-.02,.42,y)),${glv(MIST)}*(1.05-.60*y),.85*wB.y),gl_FragColor.rgb,exp(-q*q-l*.0075*wB.y));}`; W0.look.mist = MIST;
+W0.look.air = `{vec3 v=wp-cameraPosition;float l=length(v),q=l*${HZ.toFixed(8)}*(1.+4.*wB.y),y=max(v.y,0.)/l;gl_FragColor.rgb=mix(mix(mix(${glv(HORIZON)},${glv(TOP)},smoothstep(-.02,.42,y)),${glv(MIST)}*(1.05-.60*y),.85*wB.y),gl_FragColor.rgb,exp(-q*q-l*.0100*wB.y));}`; W0.look.mist = MIST;
 const TUN = [96, 420].map(x => { let b = 0, m = 1e9; for (let i = 0; i < T.n; i++) { const e = hypot(T.X[i] - x, T.Z[i] - 34); if (e < m) { m = e; b = i * T.ds; } } return b; });      // the tunnel: from, to
 W0.roof = s => win(s, TUN[0] + 2, TUN[1] - 2, 3);      // 1 where no rain falls on the road (js/race.js)
 const inTunnel = s => win(s, TUN[0], TUN[1], 0) === 1, FLOOD = [1, .97, .90], TILE = [1, .86, .66];
@@ -131,7 +131,7 @@ C.GLSL = { uniforms: uni,
    }
    rip=(texture2D(tD,p.xz*.09).rg-.5)*.030+(texture2D(tD,p.xz*.33).rg-.5)*.035+(texture2D(tD,p.xz*2.7).rg-.5)*.035*f2;rip=rip*(1.-.35*wetF)+drip*.55*wetF*step(.02,wA.z);wn.xz+=(texture2D(tD,p.xz*2.7).rg-.5)*.10*f2;return k*vL/uK;}`,
   after: `{vec3 v0=normalize(wp-cameraPosition),r0=reflect(v0,normalize(vec3(rip.x,1.,rip.y)));r0.y=max(abs(r0.y),.004);float fr=.07+.80*pow(1.-clamp(-v0.y,0.,1.),3.4),dw=exp(-distance(wp,cameraPosition)*.004);vec3 m=vec3(0.);
-   vec2 q0=vec2(0.);for(int i=0;i<9;i++){float f=float(i)/8.;vec3 r1=r0;r1.y=r0.y*(.45+1.5*f)+.010*f;r1=normalize(r1);vec4 c1=uVP*vec4(r1,0.);vec2 q1=clamp(c1.xy/max(c1.w,1e-3)*.5+.5,.002,.998);if(i>0)m+=mix(night(r1),textureGrad(uMir,(q0+q1)*.5,vec2(.0035,0.),(q1-q0)*1.3).rgb,uOn);q0=q1;}m/=8.;gl_FragColor.rgb=gl_FragColor.rgb*(1.-fr*wet*.5)+m*fr*wet*(.75+.35*dw);}`
+   vec2 q0=vec2(0.);float jt=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;for(int i=0;i<9;i++){float f=(float(i)+jt)/8.;vec3 r1=r0;r1.y=r0.y*(.45+1.5*f)+.010*f;r1=normalize(r1);vec4 c1=uVP*vec4(r1,0.);vec2 q1=clamp(c1.xy/max(c1.w,1e-3)*.5+.5,.002,.998);if(i>0)m+=mix(night(r1),textureGrad(uMir,(q0+q1)*.5,vec2(.0035,0.),(q1-q0)*1.3).rgb,uOn);q0=q1;}m/=8.;gl_FragColor.rgb=gl_FragColor.rgb*(1.-fr*wet*.5)+m*fr*wet*(.75+.35*dw);}`
 };
 C.stampShade = () => {}; C.makeGuide = () => null;
 // Colour of the ground: paving, the quay, small parks, and warm street light between the houses. Near: 3 m a dot. Far: 60 m a dot.
@@ -210,7 +210,7 @@ const SOLID = { vs: `attribute vec3 col;varying vec3 wp,vc;varying vec2 vu;void 
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
   }` };
-const SPOT = { vs: `attribute vec3 col;attribute vec3 how;varying vec3 vc;uniform float px,uT;uniform vec4 wB;void main(){vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;float d=-m.z,s=how.x*px/max(d,.1),b=1.;if(how.y>0.)b=how.z>0.?smoothstep(.96,1.,sin(uT*how.y+position.x*7.3+position.z*3.1)):.5+.5*sin(uT*how.y+position.x);float k=s<1.7?s*s/2.89:1.;vc=col*b*k*exp(-pow(d*${HZ.toFixed(8)}*(1.+4.*wB.y),2.)-d*.0050*wB.y);gl_PointSize=clamp(s*(1.+2.2*wB.y),1.7,190.);}`,
+const SPOT = { vs: `attribute vec3 col;attribute vec3 how;varying vec3 vc;uniform float px,uT;uniform vec4 wB;void main(){vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;float d=-m.z,s=how.x*px/max(d,.1),b=1.;if(how.y>0.)b=how.z>0.?smoothstep(.96,1.,sin(uT*how.y+position.x*7.3+position.z*3.1)):.5+.5*sin(uT*how.y+position.x);float k=s<1.7?s*s/2.89:1.;vc=col*b*k*exp(-pow(d*${HZ.toFixed(8)}*(1.+4.*wB.y),2.)-d*.0062*wB.y);gl_PointSize=clamp(s*(1.+2.2*wB.y),1.7,190.);}`,
   fs: `varying vec3 vc;void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;float a=exp(-r*r*26.)*2.2+exp(-r*r*5.)*.30*(1.-r);gl_FragColor=vec4(vc*a,1.);
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
