@@ -25,6 +25,7 @@ All are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1
 | `gravel` | [Tires on Gravel Road 1](https://freesound.org/s/251661/) | OBXJohn |
 | `scrape` | [Metal Rail Scrape Mono](https://freesound.org/s/385939/) | Pól |
 | `wrench` | [Air Impact Wrench](https://freesound.org/s/349398/) | sevenbsb |
+| `squeal`, `squeal2` | [Screeching tyres](https://freesound.org/s/614627/), rubber dragged over tiles, as film sound is made | johnnydekk |
 | `crowd` | [MLB Crowd Cheer](https://freesound.org/s/649156/) | tylermyers1992 |
 | `cheer` | [Large Crowd Screaming and Whistling](https://freesound.org/s/480725/) | craigsmith |
 | `birds` | [Single Skylark](https://freesound.org/s/387426/) | Kinoton |

@@ -18,7 +18,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v, fin = (v, d = 0) => Number
 // Mars: thin CO2 swallows high pitch within metres (heard by the Perseverance microphones). Titan: 4x denser than Earth air.
 const MEDIUM = {
   mars:  { cut: 1000,  near: .5, body: 520, bodyG: .55, far: 5 },
-  moon:  { cut: 60,    near: 0,  body: 380, bodyG: 1.15, far: 0 },
+  moon:  { cut: 60,    near: 0,  body: 420, bodyG: 1.9, far: 0 },
   earth: { cut: 15000, near: 1,  body: 500, bodyG: .15, far: 11 },
   titan: { cut: 6500,  near: 1,  body: 500, bodyG: .15, far: 16 }
 };
@@ -50,7 +50,7 @@ G.makeAudio = () => {
     clip.curve = cv; clip.connect(c.destination);
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -13; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = .003; comp.release.value = .16; comp.connect(clip);
     const master = gain(0, comp), trim = gain(.58, master), game = gain(1, trim), ui = gain(.8, master), B = {};
-    for (const k of ['on0', 'on1', 'on2', 'on3', 'on4', 'off0', 'off1', 'off2', 'in0', 'in1', 'kerb', 'stones', 'squeal', 'noise']) B[k] = buf(bank[k].data);
+    for (const k of ['on0', 'on1', 'on2', 'on3', 'on4', 'off0', 'off1', 'off2', 'in0', 'in1', 'kerb', 'stones', 'snow', 'squeal', 'noise']) B[k] = buf(bank[k].data);
     B.pops = bank.pops.map(x => buf(x)); B.cracks = bank.cracks.map(x => buf(x)); B.drift = bank.drift.map(x => buf(x, 3000));
     const loop = (b, to, at = 0) => { const q = c.createBufferSource(); q.buffer = b; q.loop = true; q.connect(to); q.start(0, at); return q; };
     const hub = at => { const g = gain(1); loop(B.noise, g, at); return g; }, hiss = [hub(0), hub(1.37), hub(2.61)], noise = (to, k = 0) => { hiss[k % 3].connect(to); return to; };      // three streams of noise shared by everything
@@ -64,7 +64,7 @@ G.makeAudio = () => {
     // your own noise thrown back by a wall beside you, left and right
     const back = [-.8, .8].map(p => { const f = filt('lowpass', 3200, .5), d = c.createDelay(.12), g = gain(0); own.connect(f); f.connect(d); d.connect(g); pan(c, g, p, game); return { d, g }; });
     // wind: a rumble around the car or helmet and a hiss, both moved by gusts
-    const wind = gain(0, game), rum = gain(1, wind), rl = filt('lowpass', 210, .6, rum), his = gain(.5, wind), wf = filt('bandpass', 700, .45, his); noise(rl, 0); noise(wf, 1); const swing = gain(.25), shake = gain(0); gust.connect(swing); swing.connect(rum.gain); swing.connect(his.gain); flutter.connect(shake); shake.connect(rum.gain); shake.connect(his.gain);
+    const wind = gain(0, game), rum = gain(1, wind), rl = filt('lowpass', 210, .6, rum), his = gain(.35, wind), wf = filt('bandpass', 700, .45, his); noise(rl, 0); noise(wf, 1); const swing = gain(.25), shake = gain(0); gust.connect(swing); swing.connect(rum.gain); swing.connect(his.gain); flutter.connect(shake); shake.connect(rum.gain); shake.connect(his.gain);
     return { c, gain, filt, noise, unhook: (k, s) => { try { hiss[k].disconnect(s); } catch {} }, live: 0, loop, buf, wave, comp, clip, master, game, ui, B, own, air, airG, body, body2, bodyG, others, send, rooms, back, wind, wf, rl, his, shake, gust, flutter, nb: B.noise,
       motor: wave(G.SoundBank.ORDERS), gears: wave(G.SoundBank.GEARS), blade: wave(Object.fromEntries(Array.from({ length: 18 }, (_, i) => [i + 1, 1 / (i + 1) ** .95]))), hz: bank, beds: {} };
   }
@@ -103,15 +103,15 @@ G.makeAudio = () => {
       v.mg = gain(0, out); v.mf = filt('lowpass', 3000, .6, v.mg); v.m1 = osc(A.motor, v.mf); v.m2 = osc(A.motor, gain(.7, v.mf)); wob(v.m1.frequency, .35); wob(v.m2.frequency, -.3);
       v.gg = gain(0, out); v.g1 = osc(A.gears, v.gg); wob(v.g1.frequency, .2); v.tg = gain(0, out); v.tf = filt('bandpass', 500, .5, v.tg); noise(v.tf, v.n + 1);
     }
-    if (me && kind !== 'drone') tyres(v); else if (kind !== 'drone') { v.sg = gain(0, out); v.sq = loop(B.squeal, v.sg, 1); v.src.push(v.sq); }
+    if (me && kind !== 'drone') tyres(v); else if (kind !== 'drone') { v.sg = gain(0, out); v.sq = loop(G.SoundClips?.got.squeal || B.squeal, v.sg, 1); v.src.push(v.sq); }
     v.kill = () => { out.gain.setTargetAtTime(0, c.currentTime, .05); const t = c.currentTime + .4; for (const q of v.src) try { q.stop(t); } catch {} v.src[0].onended = () => { try { (v.pan || v.lp || out).disconnect(); out.disconnect(); for (const g of v.wob || []) for (const s of [A.gust, A.flutter]) try { s.disconnect(g); } catch {} for (const s of [v.tf, v.wnf, v.cf, v.scf, v.gsf, v.sdf]) if (s) for (const k of [0, 1, 2]) A.unhook(k, s); } catch {} }; };
     return v;
   }
   const floorCycle = (k, n) => { const b = A.hz[k], cycles = Math.round(b.data.length / G.SoundBank.SR * b.hz); return (n * 7 % cycles) / b.hz; };    // every car starts at another place in the loop, always at the start of a cycle
   // your own tyres: scrub, squeal front and rear, kerb, and the loose grounds
   function tyres(v) {
-    const { gain, filt, noise, loop, B } = A, out = v.out, q = (b, to, at) => { const s = loop(b, to, at); v.src.push(s); return s; };
-    v.sc = gain(0, out); v.scf = filt('bandpass', 620, .8, v.sc); noise(v.scf, 2); v.s1g = gain(0, out); v.s1 = q(B.squeal, v.s1g, .4); v.s2g = gain(0, out); v.s2 = q(B.squeal, v.s2g, 1.7);
+    const { gain, filt, noise, loop, B } = A, got = G.SoundClips?.got || {}, out = v.out, q = (b, to, at) => { const s = loop(b, to, at); v.src.push(s); return s; };
+    v.sc = gain(0, out); v.scf = filt('bandpass', 620, .8, v.sc); noise(v.scf, 2); v.s1g = gain(0, out); v.s1 = q(got.squeal || B.squeal, v.s1g, .4); v.s2g = gain(0, out); v.s2 = q(got.squeal2 || B.squeal, v.s2g, .2);
     v.kg = gain(0, out); v.k1 = q(B.kerb, v.kg, 0); v.gsg = gain(0, out); v.gsf = filt('lowpass', 1100, .5, v.gsg); noise(v.gsf, 0); v.sdg = gain(0, out); v.sdf = filt('bandpass', 1700, .4, v.sdg); noise(v.sdf, 1);
   }
 
@@ -158,21 +158,21 @@ G.makeAudio = () => {
       if (v.pan) S(v.pan.pan, side * clamp(d / 5, .25, .9), .035); S(v.lp.frequency, clamp(M.cut * (.34 + .66 * rear) / (1 + d / (M.far * 11 || 1)), 160, 16000), .04); S(v.out.gain, near * W.rival, .04);
     } else S(v.out.gain, 1);
     const seat = me ? W.seat : 0, roof = me ? W.roof : 0;
-    if (v.kind === 'formula') {                                   // revs 0..1 of 12000 a minute
+    if (v.kind === 'formula') {                                   // revs 0..1 of 12000 a minute. The upper gears are close together: the ear gets each step up to 45% wider than the rev counter shows
       let r = clamp(fin(o.revs, .3), .2, 1.05), gas = fin(o.gas, v.load), cut = fin(o.shiftT) > 0; const gear = fin(o.gear, 1);
       if (!me && ev?.state === 'countdown' && ev.lights?.on >= 2) { r = .62 + .1 * sin(now * 5.1 + v.n * 2) * sin(now * 1.7 + v.n); gas = .75; }                          // rivals hold their revs for the start
-      v.ld += ((cut ? .05 : gas > .04 ? clamp(max(gas * .9, v.load), 0, 1) : 0) - v.ld) * min(1, dt * (gas > .04 ? 28 : 40)); const ld = v.ld, rpm = r * 12000, live = dead * (.3 + .7 * dead);
-      S(v.speed.offset, rpm / 120 * dop, me ? .012 : .025); const full = sqrt(ld), idle = 1 - .85 * full; spread(v.on, rpm, full * (.62 + .38 * r) * live, .014); spread(v.off, rpm, idle * (.45 + .55 * r) * live, .03);
+      v.ld += ((cut ? .05 : gas > .04 ? clamp(max(gas * .9, v.load), 0, 1) : 0) - v.ld) * min(1, dt * (gas > .04 ? 28 : 40)); const ld = v.ld, rpm = (r - .45 * (1 - r) * ramp(.45, .8, r)) * 12000, live = dead * (.3 + .7 * dead);
+      S(v.speed.offset, rpm / 120 * dop, me ? .012 : .025); const full = sqrt(ld), idle = 1 - .85 * full; spread(v.on, rpm, full * (.45 + .55 * r * r) * live, .014); spread(v.off, rpm, idle * (.45 + .55 * r) * live, .03);
       // gear change: the spark goes out for a moment and comes back with a crack; on the way down the engine is blipped up to speed
-      if (gear !== v.gear) { const up = gear > v.gear; v.gear = gear; if (spd > 6 && dead) { const g = v.gate.gain; g.cancelScheduledValues(now); g._to = undefined; if (up) { g.setTargetAtTime(.10, now, .004); g.setTargetAtTime(1.3, now + .038, .005); g.setTargetAtTime(1, now + .07, .04); if (v.ingate) { const h = v.ingate.gain; h.cancelScheduledValues(now); h.setTargetAtTime(.3, now, .004); h.setTargetAtTime(1, now + .04, .01); } if (ld > .3 || gas > .5) shot(B.pops[(v.n + gear) % 6], .2 * (.6 + .4 * r), v.exg, { at: .036, rate: 1.15 + .2 * random() }); if (seat || roof) shot(B.cracks[0], .06, v.out, { rate: .5, len: .09 }); }
+      if (gear !== v.gear) { const up = gear > v.gear; v.gear = gear; if (spd > 6 && dead) { const g = v.gate.gain; g.cancelScheduledValues(now); g._to = undefined; if (up) { g.setTargetAtTime(.02, now, .005); g.setTargetAtTime(1.4, now + .052, .004); g.setTargetAtTime(1, now + .085, .07); if (v.ingate) { const h = v.ingate.gain; h.cancelScheduledValues(now); h.setTargetAtTime(.12, now, .005); h.setTargetAtTime(1, now + .052, .01); } if (ld > .3 || gas > .5) shot(B.pops[(v.n + gear) % 6], .34 * (.5 + .5 * r), v.exg, { at: .050, rate: 1.15 + .2 * random() }); if (seat || roof) shot(B.cracks[0], .06, v.out, { rate: .5, len: .09 }); }
           else { g.setTargetAtTime(1.9, now + .012, .012); g.setTargetAtTime(1, now + .085, .04); shot(B.pops[(v.n * 3 + gear) % 6], .22, v.exg, { at: .05 + .03 * random(), rate: .9 + .3 * random() }); if (random() < .5) shot(B.pops[gear % 6], .14, v.exg, { at: .11 + .05 * random(), rate: 1.2 }); } } }
       // throttle shut at high revs: a short run of bangs in the pipe
       if (ld > .55) v.hot = min(1, fin(v.hot) + dt * 2); else if (gas < .05 && v.hot > 0 && dead) { v.hot -= dt * 1.5; if (r > .5 && random() < dt * 15 * v.hot * r) shot(B.pops[random() * 6 | 0], (.07 + .2 * random() ** 2) * r, v.exg, { rate: .8 + .5 * random(), at: random() * .012 }); }
       const pit = me && ev?.pit && ev.pit.stage !== 'work' && spd > 16 && spd < 24, lim = pit ? .42 : gas > .5 && r > .992 ? .32 : 0; S(v.lim.gain, lim * dead, .02);
-      S(v.ef.frequency, (seat ? 900 : roof ? 2400 : 3200) + (seat ? 1500 : 9000) * ld * r, .03); S(v.exg.gain, seat ? .62 : roof ? .72 : me ? .82 : .45 + .75 * rear, .05);
+      S(v.ef.frequency, (seat ? 800 : roof ? 2000 : 2400) + (seat ? 2000 : 9800) * ld * ramp(.3, 1.04, r) ** 1.5, .03); S(v.exg.gain, seat ? .50 : roof ? .60 : me ? .82 : .45 + .75 * rear, .05);
       v.spool += ((.25 + .75 * ld) * (.35 + .65 * r) - v.spool) * min(1, dt * (ld > .4 ? 3.2 : 2)); const sp = v.spool, tf = (900 + 1500 * sp) * dop; S(v.wh.frequency, tf, .04); S(v.wh2.frequency, tf * 2.01, .04); S(v.wnf.frequency, tf * 1.9, .04); S(v.wg.gain, live * (seat ? .016 : .011) * sp * (1.5 - ld), .05);
-      const bo = o.boost?.on, br = fin(o.brake) > .1 && spd > 12; S(v.m1.frequency, (70 + 95 * r) * dop, .02); S(v.mg.gain, dead * (bo ? .045 : br ? .035 : .006) * (seat ? 1.3 : 1), .05);
-      if (me) { spread(v.inn, rpm, (.35 + .65 * full) * live, .02); S(v.ing.gain, seat ? .8 : roof ? .75 : .12, .05); S(v.g1.frequency, 4 + spd * 1.05, .03); S(v.gg.gain, live * (seat ? .05 : roof ? .03 : .008) * ramp(2, 30, spd) * (.5 + .5 * max(ld, br ? .8 : 0)), .05); }
+      const bo = o.boost?.on, br = fin(o.brake) > .1 && spd > 12; S(v.m1.frequency, (70 + 95 * r) * dop, .02); S(v.mg.gain, dead * (bo ? .11 : br ? .07 : .008) * (seat ? 1.3 : 1), .05);
+      if (me) { spread(v.inn, rpm, (.35 + .65 * full) * live, .02); S(v.ing.gain, seat ? .62 : roof ? .56 : .12, .05); S(v.g1.frequency, 4 + spd * 1.05, .03); S(v.gg.gain, live * (seat ? .05 : roof ? .03 : .008) * ramp(2, 30, spd) * (.5 + .5 * max(ld, br ? .8 : 0)), .05); }
       const k = clamp(spd / 90, 0, 1); S(v.tf.frequency, (380 + 900 * k) * dop, .04); S(v.tg.gain, me ? .05 * k * k : .55 * k ** 2.2, .04);
     } else if (v.kind === 'drone') {
       const r = clamp(fin(o.rpm), 0, 1.3) * dead, f = max(3, o.craft?.rpm > 0 ? o.craft.rpm / 30 * dead : r * (W.rho > 1 ? 34 : 85)) * dop, k = min(1, r * 1.5), n = v.rot.length;      // two blades: two beats a turn. The four rotors never turn alike
@@ -182,7 +182,7 @@ G.makeAudio = () => {
       const wh = o.wheels || [], vm = fin(o.V?.vmax, 26), turn = max(fin(o.rpm) * vm, spd) * dead, base = turn * (v.kind === 'buggy' ? 3.7 : 4.8) * dop, idle = ramp(.15, 3, turn), h = v.load; S(v.m1.frequency, base, .03); S(v.m2.frequency, base * 1.013, .03); S(v.g1.frequency, turn * .62 * dop, .03);
       S(v.mf.frequency, 900 + 1800 * h + 60 * turn); S(v.mg.gain, idle * (.035 + .13 * h) * (seat ? 1.15 : 1)); S(v.gg.gain, idle * (.010 + .03 * h) * (seat ? 1.4 : 1)); const k = clamp(spd / 25, 0, 1); S(v.tf.frequency, (300 + 500 * k) * dop); S(v.tg.gain, me ? 0 : .5 * k);
     }
-    if (me) feet(v, o, W, spd, dt, now); else { const s = clamp(fin(o.slip), 0, 1) * ramp(3, 12, spd); S(v.sg.gain, W.paved ? .3 * ramp(.3, .9, s) : 0, .05); S(v.sq.playbackRate, .92 + .1 * sin(v.n * 9) + .1 * s, .06); }
+    if (me) feet(v, o, W, spd, dt, now); else { const s = clamp(fin(o.slip), 0, 1) * ramp(3, 12, spd); S(v.sg.gain, W.paved ? .5 * ramp(.3, .9, s) : 0, .05); S(v.sq.playbackRate, .92 + .1 * sin(v.n * 9) + .1 * s, .06); }
   }
 
   // What your own tyres say. Slip under the peak is a dull scrub; past it the rubber squeals, the rear a little lower than the front
@@ -191,12 +191,12 @@ G.makeAudio = () => {
     for (let i = 0; i < wh.length; i++) { const w = wh[i]; if (!w.contact) continue; touch++; const kind = w.kind || W.kind || soften(fin(w.soft, W.soft), id), g = GROUND[kind], soft = fin(w.soft, W.soft); if (g) for (const k in g) w8[k] += g[k] / n; else if (soft < .06) w8.road += 1 / n; else if (soft < .3 && W.paved) w8.grass += 1 / n; else { w8.sand += min(1, .35 + soft) / n; w8.gravel += max(0, .55 - soft) * .7 / n; }
       const s = race ? fin(w.full, all ? .95 + 1.6 * all : 0) : fin(w.slip, all) > 0 ? .7 + 1.3 * fin(w.slip, all) : 0; if (i < 2) F = max(F, s); else R = max(R, s); if (race && w.omega !== undefined && spd > 6) { const u = abs(w.omega) * (i < 2 ? .36 : .36); if (u < spd * .35) lock = max(lock, 1 - u / spd); if (u > spd * 1.35 + 2) spin = max(spin, clamp((u - spd) / 12, 0, 1)); } }
     if (!wh.length) w8.road = 1; const k = clamp(spd / (race ? 80 : 24), 0, 1.1), firm = clamp(w8.road, 0, 1), mv = ramp(1.5, 9, spd);
-    const loud = race ? 1 : .8; S(v.tg.gain, (race ? .05 * k * k : 0) + firm * (race ? .11 : .12) * k * (W.seat ? 1.2 : 1), .06); if (race) S(v.tf.frequency, 300 + 700 * k); else S(v.tf.frequency, 260 + 500 * k);
+    const loud = race ? 1 : .8; S(v.tg.gain, (race ? .05 * k * k : 0) + firm * (race ? .085 : .12) * k * (W.seat ? 1.2 : 1), .06); if (race) S(v.tf.frequency, 300 + 700 * k); else S(v.tf.frequency, 260 + 500 * k);
     S(v.sc.gain, firm * mv * loud * .5 * ramp(.5, 1.15, max(F, R)) * (.4 + .6 * min(1, k * 1.6)), .05); S(v.scf.frequency, 420 + 380 * min(1, k) + 160 * ramp(.6, 1.4, F), .06);
-    const sq = race ? .34 : .26, a = max(ramp(1.0, 1.75, F), .9 * ramp(.5, .9, lock)), b = max(ramp(1.0, 1.75, R), .7 * spin); S(v.s1g.gain, firm * mv * sq * a, .05); S(v.s1.playbackRate, (lock > .5 ? .84 : 1.02) + .1 * min(1, k) + .06 * a, .07); S(v.s2g.gain, firm * mv * sq * b, .05); S(v.s2.playbackRate, .80 + .1 * min(1, k) + .06 * b, .07);
+    const sq = race ? .62 : .45, a = max(ramp(1.0, 1.75, F), .9 * ramp(.5, .9, lock)), b = max(ramp(1.0, 1.75, R), .7 * spin); S(v.s1g.gain, firm * mv * sq * a, .05); S(v.s1.playbackRate, (lock > .5 ? .84 : 1.02) + .1 * min(1, k) + .06 * a, .07); S(v.s2g.gain, firm * mv * sq * b, .05); S(v.s2.playbackRate, .80 + .1 * min(1, k) + .06 * b, .07);
     S(v.kg.gain, w8.kerb * ramp(1, 14, spd) * (race ? .75 : .5), .02); S(v.k1.playbackRate, clamp(spd / .62 / A.hz.kerb.hz, .12, 3), .04);                                                              // blocks 0.62 m apart
     const hard = 1 + .9 * all, M = min(1, k * 1.5); S(v.gsg.gain, w8.grass * M * .85 * hard, .05); S(v.gsf.frequency, 500 + 900 * k); S(v.sdg.gain, (w8.sand * .42 * M + w8.ice * .16 * M) * hard, .05); S(v.sdf.frequency, w8.ice > w8.sand ? 3400 : 700 + 900 * k + 500 * all, .08);
-    bed('gravel', A.B.stones, A.own, w8.gravel * (race ? .95 : .7) * M * hard, .05, .75 + .5 * k); bed('snow', A.B.noise, A.own, w8.snow * .55 * M * hard, .06, .8 + .45 * k);
+    bed('gravel', A.B.stones, A.own, w8.gravel * (race ? .95 : .7) * M * hard, .05, .75 + .5 * k); bed('snow', A.B.snow, A.own, w8.snow * .8 * M * hard, .06, .8 + .45 * k);
     // the springs: how fast they are pushed in
     if (wh.length) { const tr = v.tr ||= []; let m = 0; for (let i = 0; i < wh.length; i++) { const t = fin(wh[i].travel); if (tr[i] !== undefined && dt > 0) m = max(m, abs(t - tr[i]) / dt); tr[i] = t; } if (m > (race ? 2 : .7) && now - fin(v.th, -9) > .11) { v.th = now; const q = clamp((m - .5) / (race ? 9 : 3.2), .06, 1); thump(q * .34, 210 + q * 200, .16 + q * .14); if (q > .35) drop(q * .28, 95, 42, .2); } }
   }
@@ -213,7 +213,7 @@ G.makeAudio = () => {
     const hint = cfg.sound || (cfg.id === 'circuit' ? { crowd: 1, birds: 1 } : world?.track && ev ? { crowd: .8 } : {}), T = world?.track; let cr = 0;
     if (hint.crowd && T?.pts && ev) { const m = T.pts.length, at = (s, len, g) => { const q = T.pts[((Math.round(s / fin(T.L, m * 3) * m) % m) + m) % m]; cr = max(cr, g / (1 + (max(0, near2(q, L.x, L.z) - len) / 45) ** 1.6)); }; at(0, 130, 1); for (const i of [1, 8, 10, 14]) if (T.corners?.[i]) at(T.corners[i].s, 40, .6); }
     const fast = clamp(fin(p.speed) / 60, 0, 1), up = clamp(fin(A.cheer) - (now - fin(A.cheerT, -99)) / 9, 0, 1); bed('crowd', null, A.game, hint.crowd ? cr * hint.crowd * (.16 + .3 * up) * (1 - .35 * fast) : 0, .4);
-    bed('birds', null, A.game, hint.birds ? hint.birds * .10 * (1 - ramp(.1, .5, fast)) * (1 - .8 * cr) : 0, .6); A.crowdAt = cr * fin(hint.crowd);
+    bed('birds', null, A.game, hint.birds ? hint.birds * .06 * (1 - ramp(.1, .5, fast)) * (1 - .8 * cr) : 0, .6); A.crowdAt = cr * fin(hint.crowd);
   }
   const cheer = g => { if (!A.crowdAt) return; A.cheer = 1; A.cheerT = A.c.currentTime; shot(G.SoundClips?.got.cheer, g * A.crowdAt, A.game, { rate: .96 + .08 * random() }); };
   // Things the event says: the start, the finish, the work in the pit
@@ -242,8 +242,8 @@ G.makeAudio = () => {
       for (const [o, v] of voices) if (!list.includes(o) || v.me !== (o === player)) { v.kill(); voices.delete(o); }
       for (const o of list) { let v = voices.get(o); if (!v) voices.set(o, v = voice(o, o === player)); drive(v, o, o === player, M, W, dt, event); }
       // wind follows dynamic pressure, softened with a square root so Mars is a faint hiss and Titan a deep rush. In the wake of another car it is weaker but beats
-      const air = hypot(fin(player.vx) + fin(cfg.wind), fin(player.vy), fin(player.vz)), q = .5 * W.rho * air * air, dr = clamp(max(fin(player.draft), fin(player.dirty)), 0, 1), w = W.rho < .001 ? 0 : clamp(car ? (q / 5000) ** .8 * (W.seat ? .5 : W.roof ? .42 : .20) : sqrt(q) * .009, 0, .5) * (1 - .4 * dr);
-      S(A.wind.gain, w, .12); S(A.shake.gain, .12 + 1.1 * dr, .15); S(A.wf.frequency, min(M.cut, 380 + air * 13), .12); S(A.rl.frequency, 130 + air * 1.6, .12); S(A.his.gain, W.seat ? .32 : .5, .1);
+      const air = hypot(fin(player.vx) + fin(cfg.wind), fin(player.vy), fin(player.vz)), q = .5 * W.rho * air * air, dr = clamp(max(fin(player.draft), fin(player.dirty)), 0, 1), w = W.rho < .001 ? 0 : clamp(car ? (q / 5000) ** .8 * (W.seat ? .40 : W.roof ? .36 : .17) : sqrt(q) * .009, 0, .5) * (1 - .4 * dr);
+      S(A.wind.gain, w, .12); S(A.shake.gain, .12 + 1.1 * dr, .15); S(A.wf.frequency, min(M.cut, 380 + air * 13), .12); S(A.rl.frequency, 130 + air * 1.6, .12); S(A.his.gain, W.seat ? .24 : .36, .1);
       place(world, cfg, W, M, player, event, now, dt); news(event, W);
     },
     // strength 0..1 (about impact speed / 12 m/s). what: 'tyres', 'rail', 'concrete', 'vehicle', 'ground', 'rock' or nothing

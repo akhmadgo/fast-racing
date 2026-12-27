@@ -69,6 +69,8 @@ function squeal(seed = 3, f0 = 760, secs = 2.8) { const R = rng(seed), n = floor
 function join(x, f) { const n = x.length; for (let i = 0; i < f; i++) { const k = i / f; x[i] = x[i] * Math.sqrt(k) + x[n - f + i] * Math.sqrt(1 - k); } return x.slice(0, n - f); }
 // Slow random movement around 0, for gusts and small wavering of pitch
 function drift(secs, hz, seed) { const R = rng(seed), k = round(secs * hz), p = Array.from({ length: k }, () => bell(R) * .6), n = floor(secs * 3000), x = new Float32Array(n); for (let i = 0; i < n; i++) { const u = i / n * k, a = floor(u), f = u - a, s = (1 - cos(PI * f)) / 2; x[i] = p[a % k] * (1 - s) + p[(a + 1) % k] * s; } return x; }
+// Snow pressed under a tyre: soft hiss full of small creaks
+function snow(secs = 3) { const R = rng(23), n = floor(SR * secs), x = noise(n, R), y = noise(n, R); biquad(x, 'band', 520, .5); biquad(y, 'band', 1900, .8); let g = 0, h = 0; for (let i = 0; i < n; i++) { if (i % 160 === 0) g = R() ** 3 * 2.2; h += (g - h) * .02; x[i] = x[i] * (.45 + .5 * h) + y[i] * .7 * h; } biquad(x, 'low', 3600, .6); return level(join(x, 4000), .16); }
 // Something hard breaking: a crack, then loose pieces landing. hard: 0 plastic, 1 metal
 function crack(seed, secs, size, hard = 0) { const R = rng(seed), n = floor(SR * secs), x = new Float32Array(n); for (let j = 0; j < n; j++) { const t = j / SR; x[j] = (R() * 2 - 1) * (exp(-t / (.006 + .01 * size)) * 1.4 + .5 * size * exp(-t / .09)); }
   for (let k = 0; k < 10 + 30 * size; k++) { const t0 = R() * R() * secs * .7, i0 = floor(t0 * SR), f = (hard ? 900 : 420) + 3200 * R(), a = (.2 + .8 * R()) * exp(-t0 * 1.6), d = hard ? .02 + .05 * R() : .004 + .01 * R(); for (let j = 0; j < SR * .14 && i0 + j < n; j++) { const t = j / SR; x[i0 + j] += a * (sin(2 * PI * f * t) + .6 * sin(2 * PI * f * 1.62 * t)) * exp(-t / d) * min(1, j / 8); } }
@@ -77,7 +79,7 @@ function crack(seed, secs, size, hard = 0) { const R = rng(seed), n = floor(SR *
 function room(kind, rate = SR) { return [0, 1].map(ch => { const R = rng(kind.length * 31 + ch), tun = kind === 'tunnel', n = floor(rate * (tun ? 1.5 : .95)), x = new Float32Array(n); let l = 0;
   for (let i = 0; i < n; i++) { const t = i / rate, dull = tun ? .55 * exp(-t * 1.6) + .06 : .5 * exp(-t * 3) + .08; l += ((R() * 2 - 1) - l) * dull; x[i] = l * (tun ? exp(-t * 4.2) * min(1, t / .008) : exp(-t * 7) * .55 * min(1, t / .05)); }
   for (const [ms, g] of tun ? [[11, .8], [17, .7], [26, .6], [31, .5], [43, .45], [58, .35]] : [[38, .9], [61, .75], [94, .5], [133, .35], [187, .25]]) { const i0 = floor((ms + ch * 3.7) * rate / 1000); for (let j = 0; j < 60; j++) x[i0 + j] += g * 1.1 * exp(-j / 14) * (R() * 1.2 - .3); }
-  return level(x, tun ? .035 : .03); }); }
+  return level(x, 1 / Math.sqrt(n)); }); }
 
 // Orders of an electric motor with its gears, as sine parts for a PeriodicWave whose base is one turn of the motor: 6, 12 and 24 are the
 // pull of the magnets, 17 and 34 the teeth, and the neighbours of each come from a shaft that never runs quite true.
@@ -87,8 +89,8 @@ const GEARS = { 1: .05, 18: .04, 19: .35, 20: .05, 30: .08, 31: 1, 32: .10, 61: 
 let store = null;
 const LIST = [['on0', () => engine({ rpm: 3900 })], ['on1', () => engine({ rpm: 5000 })], ['on2', () => engine({ rpm: 6500 })], ['on3', () => engine({ rpm: 8300 })], ['on4', () => engine({ rpm: 10700 })],
   ['off0', () => engine({ rpm: 4400, load: 0 })], ['off1', () => engine({ rpm: 7000, load: 0 })], ['off2', () => engine({ rpm: 10700, load: 0 })], ['in0', () => inside({ rpm: 5000 })], ['in1', () => inside({ rpm: 9400 })],
-  ['pops', () => [1, 2, 3, 4, 5, 6].map(pop)], ['kerb', kerb], ['stones', () => ({ data: stones() })], ['squeal', () => ({ data: squeal() })], ['drift', () => [drift(7.3, 1.6, 9), drift(5.1, 7, 12)]], ['cracks', () => [crack(5, .5, .25), crack(6, 1.3, .8), crack(7, 1.2, .7, 1)]], ['noise', () => ({ data: noise(SR * 4, rng(99)) })]];
-G.SoundBank = { SR, engine, inside, pop, kerb, squeal, stones, crack, room, drift, join, ORDERS, GEARS, FIRE, names: LIST.map(q => q[0]),
+  ['pops', () => [1, 2, 3, 4, 5, 6].map(pop)], ['kerb', kerb], ['snow', () => ({ data: snow() })], ['stones', () => ({ data: stones() })], ['squeal', () => ({ data: squeal() })], ['drift', () => [drift(7.3, 1.6, 9), drift(5.1, 7, 12)]], ['cracks', () => [crack(5, .5, .25), crack(6, 1.3, .8), crack(7, 1.2, .7, 1)]], ['noise', () => ({ data: noise(SR * 4, rng(99)) })]];
+G.SoundBank = { SR, engine, inside, pop, kerb, squeal, stones, snow, crack, room, drift, join, ORDERS, GEARS, FIRE, names: LIST.map(q => q[0]),
   // One piece at a time while the page is idle, so that nothing waits for it; all() does what is left at once
   step() { store ||= {}; const q = LIST.find(q => !store[q[0]]); if (q) store[q[0]] = q[1](); return !!q; }, all() { while (this.step()); return store; }, get ready() { return !!store && LIST.every(q => store[q[0]]); } };
 if (globalThis.document) { const go = () => { if (G.SoundBank.step()) setTimeout(go, 40); }; addEventListener('load', () => setTimeout(go, 1200)); }
