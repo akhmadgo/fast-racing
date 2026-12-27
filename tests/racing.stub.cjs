@@ -1,5 +1,5 @@
 // Stand-ins for the circuit tests: a small stadium circuit with a pit lane, and a simple single-seater. Pure Node.
-const { Car } = require('./race.stub.cjs');
+require('./race.lib.cjs'); const { Car } = require('./race.stub.cjs');
 G.formulaDriver = G.formulaPlan = null;                                          // the simple car below needs the simple driver
 G.raceTools.LIMITS.formula = { r: 1, base: 1.3, lat: .42, brk: .4, tip: 3, lock: .6, land: 3, top: 60, low: .1, push: 6, power: 400 };
 class F1 extends Car {
