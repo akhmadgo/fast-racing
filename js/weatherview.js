@@ -85,13 +85,13 @@ G.makeWeatherView = (world, ev, renderer) => {
   if (rainy || sandy) { const g = inst(1); seeds(g, NR, 31); R = { light, B: { value: new T.Vector3(...box) }, off: { value: new T.Vector3() }, mid: { value: new T.Vector3() }, dash: { value: new T.Vector3() }, px: { value: new T.Vector2(1, 1) }, k: { value: 0 } };
     drops = draw(g, mat(R, `attribute vec4 at;uniform vec3 B,off,mid,dash;uniform vec2 px;varying float a,v;void main(){vec3 p=mod(at.xyz*B+off,B)-B*.5+mid,q=p+dash*(.7+.6*at.w);vec4 c0=projectionMatrix*viewMatrix*vec4(p,1.),c1=projectionMatrix*viewMatrix*vec4(q,1.);float d=c0.w;a=0.;v=position.y+.5;
       if(c0.w<.35||c1.w<.35){gl_Position=vec4(2.,2.,2.,1.);return;}vec2 s0=c0.xy/c0.w,s1=c1.xy/c1.w,t=(s1-s0)*px;float l=length(t);t=l>1e-3?t/l:vec2(0.,1.);vec4 c=position.y>0.?c1:c0;float w=.0042*px.y/c0.w,o=max(w,.75);c.xy+=(vec2(-t.y,t.x)*position.x*2.*o+t*(position.y>0.?.8:-.8))/px*c.w;gl_Position=c;a=min(1.,w/o*1.5)*smoothstep(.5,1.6,d)*smoothstep(B.x*.72,B.x*.45,d)*min(1.,26./max(l,1.)+.30);}`,
-      `uniform vec3 light;uniform float k;varying float a,v;void main(){gl_FragColor=vec4(light*${sandy ? '1.' : '1.35'},a*k*smoothstep(0.,.25,v)*smoothstep(1.,.6,v));`), 12); }
+      `uniform vec3 light;uniform float k;varying float a,v;void main(){gl_FragColor=vec4(light*${sandy ? '1.' : W.lampLight ? '2.6' : '1.35'},a*k*smoothstep(0.,.25,v)*smoothstep(1.,.6,v));`), 12); }
 
   // ----- where drops hit the ground near the car -----
   const NS = LOW() ? 0 : MID() ? 130 : 260; let Z = null;
   if (rainy && NS) { const g = inst(NS); seeds(g, NS, 32); Z = { light, t: clock, mid: { value: new T.Vector3() }, tilt: { value: new T.Vector2() }, k: { value: 0 } };
     draw(g, mat(Z, `attribute vec4 at;uniform float t,k;uniform vec3 mid;uniform vec2 tilt;varying vec3 u;float h(float n){return fract(sin(n)*43758.5453);}void main(){float a=t*(4.5+2.*at.w)+at.x*9.,c=floor(a);a-=c;if(h(c+at.w*37.)>k){gl_Position=vec4(2.,2.,2.,1.);return;}vec2 p=vec2(h(c*1.7+at.y*91.),h(c*2.3+at.z*73.))*22.;p=mod(p-mid.xz,22.)-11.;vec3 q=vec3(mid.x+p.x,mid.y+dot(p,tilt)+.012,mid.z+p.y);vec4 m=viewMatrix*vec4(q,1.);m.xy+=vec2(position.x*1.5,position.y+.3)*(.045+.05*at.w)*(.45+a);gl_Position=projectionMatrix*m;u=vec3(position.xy*2.,(1.-a)*smoothstep(1.,2.5,-m.z)*smoothstep(15.,8.,-m.z));}`,
-      'uniform vec3 light;varying vec3 u;void main(){float r=length((u.xy+vec2(0.,.6))*vec2(1.,3.2)),b=smoothstep(.35,.0,abs(r-.75))*.6+smoothstep(.55,.0,length((u.xy+vec2(0.,.15))*vec2(2.6,1.1)));gl_FragColor=vec4(light*1.1,min(1.,b)*u.z*.26);'), 6); }
+      'uniform vec3 light;varying vec3 u;void main(){float r=length((u.xy+vec2(0.,.6))*vec2(1.,3.2)),b=smoothstep(.35,.0,abs(r-.75))*.6+smoothstep(.55,.0,length((u.xy+vec2(0.,.15))*vec2(2.6,1.1)));gl_FragColor=vec4(light*' + (W.lampLight ? '1.8' : '1.1') + ',min(1.,b)*u.z*.26);'), 6); }
 
   // ----- spray thrown up by the tyres: a ring of puffs, each written once and moved by the graphics chip -----
   const NP = LOW() ? 200 : MID() ? 520 : 900, range = [{ start: 0, count: 0 }, { start: 0, count: 0 }], due = new Float32Array(24); let data = null, buf = null, head = 0;
@@ -109,7 +109,7 @@ G.makeWeatherView = (world, ev, renderer) => {
         else puff(gx + v.vx * back + b * .4, y + .35 + .5 * a, gz + v.vz * back + b * .3, v.vx * (.40 + .22 * a) + b * 2.2, .9 + 2.4 * a * k, v.vz * (.40 + .22 * a) - b * 2.2, .9 + .9 * a, .9 + 1.0 * a, (.15 + .30 * k) * min(1, wet) * mine, 2.6 + 2.0 * k); } }
     if (head === from) return; const n = min(NP, head - from), i = (head - n) % NP, one = min(n, NP - i), L = buf.updateRanges; L.length = 0; range[0].start = i * 12; range[0].count = one * 12; L.push(range[0]); if (n > one) { range[1].start = 0; range[1].count = (n - one) * 12; L.push(range[1]); } buf.needsUpdate = true; }
 
-  function lightHere() { const c = light.value, g = U.wL.value, l = W.dustLight?.(eye.x, eye.z); if (l) c.setRGB(.05 + .20 * l[0], .05 + .20 * l[1], .055 + .20 * l[2]); else if (W.lampLight) { const k = W.lampLight(); c.setRGB(.20 * k, .195 * k, .19 * k); } else if (sandy) c.setRGB(.66, .50, .32); else c.setRGB(g.x * .92, g.y * .93, g.z * .95); }
+  function lightHere() { const c = light.value, g = U.wL.value, l = W.dustLight?.(eye.x, eye.z); if (l) c.setRGB(.05 + .20 * l[0], .05 + .20 * l[1], .055 + .20 * l[2]); else if (W.lampLight) { const k = W.lampLight(); c.setRGB(.34 * k, .33 * k, .32 * k); } else if (sandy) c.setRGB(.66, .50, .32); else c.setRGB(g.x * .92, g.y * .93, g.z * .95); }
   const off = (a, b) => abs(a - b) > .004;
   const self = {
     bolt: null, state: S,

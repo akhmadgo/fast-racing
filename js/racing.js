@@ -251,6 +251,8 @@ R.make = (ev, H) => {
     const q = pits.on(v.x, v.z), inside = q.d < 9 && q.s > 0.5 && q.s < pits.L - 0.5 && (kinds ? kindAt(v.x, v.z) === 'pit' : q.d < 5 && Math.abs((v.x - c.pts[u.i][0]) * c.nx[u.i] + (v.z - c.pts[u.i][1]) * c.nz[u.i]) > c.hw);
     p.s = q.s; p.lat = q.lat; p.near = q.d < 5;             // also the bits of road in and out of the pit lane
     if (inside && !p.in) { p.in = true; p.want = false; p.done = false; p.work = 0; p.inT = 0; if (u === me) H.say('Pit lane. The car holds the speed limit for you.', 3); }
+    // when rain sends everybody in at once, cars can get wedged between two boxes: a car that wants to leave and cannot for 2 s (or that waits 9 s for its box) goes through the others until it is out
+    if (!p.in) { p.wedge = 0; p.loose = false; } else if (!p.loose) { p.wedge = (v.speed || 0) < 1 && !(p.work > 0 && !p.done) ? (p.wedge || 0) + dt : 0; p.loose = p.wedge > (p.done ? 2 : 9) && (u !== me || p.done); }
     p.inT = inside ? 0 : (p.inT || 0) + dt; if (p.in && p.inT > 0.4) { p.in = p.call = false; if (u === me) H.say(p.done ? 'Back in the race. The speed limit is off.' : 'You are out of the pit lane.', 3); }
     if (!p.in || !v.service || p.done || !race()) return;
     const box = pits.boxes[u.boxN % pits.boxes.length];
@@ -422,7 +424,7 @@ R.make = (ev, H) => {
     nextTyre() { const v = me.vehicle; if (!v.service || (!race() && ev.state !== 'countdown')) return null; const turn = { soft: 'hard', hard: rainy ? 'wet' : 'soft', wet: 'soft' }; if (ev.state === 'countdown') { tyre = turn[v.tyres?.compound] || 'soft'; v.service({ tyres: tyre, wing: false }); return tyre; } return me.pit.tyre = turn[me.pit.tyre || nextFor(v)]; },
     nextIs: () => me.pit.tyre || nextFor(me.vehicle), callPit() { me.pit.call = true; }, wantPit() { if (!rules.mayPit || ev.state !== 'running') return null; if (!me.pit.want && me.lap >= laps) { H.say('This is the last lap. A stop would only cost you time.', 4); return false; } me.pit.want = !me.pit.want; me.pit.off = 0; H.say(me.pit.want ? 'Pit stop at the end of this lap. The line will lead you in.' : 'No pit stop. Carry on racing.', 4); return me.pit.want; }, get mayPit() { return fixable() && race() && !me.finished && !me.pit.in; }, get wantsPit() { return !!me.pit.want; }, skipQuali() { if (ev.phase !== 'quali' || !host || ev.quali) return; if (me.qbest != null && !units.some(u => u.control === 'remote')) endQuali(0, true); else startRace(null); }, get tries() { return { lap: Math.min(me.qlaps + 1, RULES.tries), of: RULES.tries, best: me.qbest }; }, startRace
   };
-  return { restart, adopt, spot, pre, post, pilot, drive, road, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0)).map(u => u.vehicle),
+  return { restart, adopt, spot, pre, post, pilot, drive, road, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0) && !u.pit?.loose).map(u => u.vehicle),
     clock: () => !flying() ? ev.total : me.passed < 0 ? 0 : lapTime(me) };
 };
 }
