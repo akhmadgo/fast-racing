@@ -283,10 +283,16 @@ function makeDriver(ev, unit, skill, style, seed) {
 
 // ---------- event ----------
 G.makeEvent = (def, opts = {}) => {
-  const data = opts.data, seed = opts.seed ?? 1, W = (G.WORLDS || {})[def.world] || {}, env = opts.env || { g: W.g, rho: W.rho, a: W.a, wind: W.wind };
+  let data = opts.data; const seed = opts.seed ?? 1, W = (G.WORLDS || {})[def.world] || {}, env = opts.env || { g: W.g, rho: W.rho, a: W.a, wind: W.wind };
   const free = def.kind === 'free', isRace = def.kind === 'race';
   const ev = { def, data, env, state: 'countdown', clock: 0, total: 0, countdown: 3, next: 0, lap: 1, laps: def.laps || 1, place: 1, wrongWay: false, message: '', result: null, gates: [], line: [], course: null, units: [] };
-  const c = ev.course = free ? null : makeCourse(def, data), laps = ev.laps;
+  // Weather (js/weather.js). opts.weather: an id; without one the standard weather of the track. ev.weather is the plan of the whole race, ev.wx the state now.
+  const w0 = G.Weather, sky = ev.weather = w0 ? w0.plan(def.world, opts.weather ?? (w0.forced || null), { seed: opts.skySeed ?? seed, laps: ev.laps }) : null; ev.wx = sky ? sky.at(0) : null; if (sky?.wind && env.wind !== undefined) { ev.env = { ...env, wind: (env.wind || 0) + sky.wind }; }
+  if (sky && sky.mu !== 1) { const S = data.surface, m = new Map(); data = ev.data = Object.assign(Object.create(data), { surface: (x, z) => { const s = S(x, z), k = s.mu + s.roll * 1e3 + s.soft * 1e6; let q = m.get(k); if (!q || q.kind !== s.kind) { if (m.size > 400) m.clear(); m.set(k, q = { ...s, mu: s.mu * sky.mu }); } return q; } }); }
+  const c = ev.course = free ? null : makeCourse(def, data), laps = ev.laps, rains = !!(c && sky && !sky.dry), tyres = def.vehicle === 'formula';
+  if (rains) { c.roof = Float32Array.from(c.pts, ([x, z]) => W.roof && data.where ? W.roof(data.where(x, z)?.s ?? 0) : 0); if (!tyres) for (let i = 0; i < c.n; i++) c.mu[i] *= w0.grip('knob', sky.wettest); }
+  // Water under each wheel and, for the single-seater, what is left of the grip on the racing line with the tyres it has: the drivers and the driving help plan with that.
+  function soak(u) { const v = u.vehicle, wx = ev.wx, i = u.i, q = v.water ||= [0, 0, 0, 0]; for (let e = 0; e < 4; e++) { const w = v.wheels[e]; q[e] = w0.water(wx, u.lat + (e % 2 ? .8 : -.8) - c.off[i], w?.gx || v.x, w?.gz || v.z, c.roof[i]); } if (tyres) u.hold = w0.grip(v.tyres.compound, wx.line); }
 
   // gates
   if (c) {
@@ -303,7 +309,7 @@ G.makeEvent = (def, opts = {}) => {
   const easier = def.levels?.[opts.assist ?? G.settings?.help]; if (easier) cast.forEach((o, i) => { o.skill = easier[i]; });       // rivals follow the driving help the player has chosen
   if (easier && def.vehicle === 'formula') { const r = G.rng(seed * 57 + 5), key = new Map(cast.map((o, i) => [o, i + (r() + r() - 1) * 5])); cast.sort((a, b) => key.get(a) - key.get(b)); }       // the favourites mostly start in front, not always
   const slot = Math.min(def.grid ?? 2, cast.length);                // player's place on the starting grid, 0 = front
-  const mkUnit = (o, q) => { const vehicle = G.makeVehicle(def.vehicle, { data, env, seed: seed * 31 + q * 7 + 1 }); return { ...o, vehicle, grid: q }; };
+  const mkUnit = (o, q) => { const vehicle = G.makeVehicle(def.vehicle, { data, env: ev.env, seed: seed * 31 + q * 7 + 1 }); return { ...o, vehicle, grid: q }; };
   const order = cast.slice(); order.splice(slot, 0, null);
   const online = !!opts.players;
   ev.units = online ? opts.players.map((o, q) => mkUnit({ ...(G.DRIVERS[o.driver] || {}), ...o, skill: o.skill ?? 0.5, player: o.control === 'me', remote: o.control === 'remote' }, q))
@@ -345,7 +351,7 @@ G.makeEvent = (def, opts = {}) => {
       if (c) { u.i = c.near(x, z, 0, 0); u.s = u.i * c.ds; if (c.closed && u.s > c.L / 2) u.s -= c.L; locate(u); u.s0 = u.s; }
       if (!u.player && !u.remote) u.ai = makeDriver(ev, u, u.skill, u, seed * 101 + q * 13);
     });
-    ev.wrongWay = false; rc?.restart(); rank();
+    ev.wrongWay = false; if (sky) sky.at(0, ev.wx); rc?.restart(); if (rains) for (const u of ev.units) soak(u); rank();
   }
   function locate(u) {
     const v = u.vehicle, old = u.i; let i = c.near(v.x, v.z, old, 14);
@@ -406,20 +412,22 @@ G.makeEvent = (def, opts = {}) => {
 
   let auto = {};
 
+  let wxN = 0;
   ev.step = (dt, input) => {
     const hold = ev.state === 'countdown', over = ev.state === 'done';
     rc?.pre(dt);
     if (hold) { ev.countdown -= dt; if (ev.countdown <= 0) { ev.countdown = 0; ev.state = 'running'; say(rc ? '' : 'Go.', 1.5); } }
     else if (rc || !def.flying || me.passed || me.s >= 0 || over) { ev.total += dt; if (!over) ev.clock = rc ? rc.clock() : ev.total; }                // total keeps running for rivals still driving
     if (input && input.recover && !hold && !over) ev.recover();
+    if (sky && (wxN = (wxN + 1) % 12) === 0) sky.at(ev.phase === 'quali' ? 0 : ev.total, ev.wx);
     for (const u of ev.units) {
       if (u.gone) continue; if (u.remote) { opts.remote?.(u, dt); continue; }
       u.px = u.vehicle.x; u.py = u.vehicle.y; u.pz = u.vehicle.z; let w;
       if (hold) w = { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 };
       else if (u.player) w = over ? c ? getAuto(0.6).drive(dt, !rc) : {} : input || {};
       else w = rc ? rc.pilot(u, dt) || u.ai.drive(dt, false) : u.ai.drive(dt, u.finished);
-      if (rc) w = rc.drive(u, w, dt, input);
-      if (u.player && c && u.vehicle.M) { G.roadHelp?.(c, u, env, all); if (def.vehicle === 'formula' && G.settings?.help) u.vehicle.assist = opts.assist ?? G.settings.help; }
+      if (rc) w = rc.drive(u, w, dt, input); if (rains) soak(u);
+      if (u.player && c && u.vehicle.M) { G.roadHelp?.(c, u, ev.env, all); if (def.vehicle === 'formula' && G.settings?.help) u.vehicle.assist = opts.assist ?? G.settings.help; }
       if (rc && u.player) rc.road(u, w, dt);          // after G.roadHelp
       u.vehicle.step(dt, w);
       if (u.player) edge(u.vehicle);

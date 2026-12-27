@@ -44,7 +44,7 @@ G.WORLDS.harbour = { id: 'harbour', name: 'Port Velane', place: 'An invented har
   blurb: 'A 3 km street circuit under floodlights, with a tunnel and a bridge over the bay. The walls stand two metres from the road. We designed it for this game. It does not exist, and it copies no real city or track.',
   g: E.g, rho: E.rho, a: E.a, tempC: 18, wind: 1, sun: { az: 215, el: 68 }, palette: { ink: '#0d1420', accent: '#7fe3ff' }, dust: 0x5b5f66,
   ground: { mu: .92, roll: .02, soft: .05 }, hard: [.92, .02], deep: [.92, .02], rock: null, data: { ...E.data }, build: C.build, finish: C.finish, sources: E.sources,
-  estimates: ['The place is invented: the city, the road, the corner names, the buildings and every company name on the boards.', 'The road looks wet, but the tyres grip as on dry asphalt.', 'Road width (12 to 15 m), wall distance (2 to 3 m), kerb height (5 cm) and the pit lane limit (80 km/h) are our choices.', 'The floodlights are drawn as one light from above with bright patches on the road, not as hundreds of lamps.'] };
+  estimates: ['The place is invented: the city, the road, the corner names, the buildings and every company name on the boards.', 'On a damp night the road looks wet, but the tyres grip as on dry asphalt. Only rain takes grip away.', 'Road width (12 to 15 m), wall distance (2 to 3 m), kerb height (5 cm) and the pit lane limit (80 km/h) are our choices.', 'The floodlights are drawn as one light from above with bright patches on the road, not as hundreds of lamps.'] };
 const base = { world: 'harbour', closed: true, points: C.points, width: 12, gates: 16, needs: 0, vehicle: 'formula' };
 G.WORLDS.harbour.events = [
   { ...base, id: 'harbour-gp', kind: 'race', name: 'Port Velane night race', brief: 'Race two laps of the harbour streets in the single-seater against five rivals.', laps: 2, rivals: [['mira', .9], ['kesi', .72], ['nadia', .55], ['rafa', .38], ['ilya', .2]], unit: 'place', medals: { gold: 1, silver: 2, bronze: 3 }, limit: 600, grid: 1, levels: { full: [.42, .36, .30, .24, .18], some: [.52, .44, .36, .26, .16], off: [.76, .7, .62, .54, .46] } },
@@ -63,8 +63,11 @@ const hex = v => [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255].
 const HORIZON = [.062, .050, .060], TOP = [.0040, .0062, .0150], HAZE = 3.1;
 W0.look = { exp: 1.0, sun: [0xfff3e2, 4.6], hemi: [0x8fa4d0, 0x35343a, 1.15], env: .5, shade: 0, pen: 1, shadow: .8, ao: 0, disc: 2, discC: [0, 0, 0], turf: true, sky: [HORIZON, TOP, [0, 0, 0], 8, [0, 0, 0], 8], lo: -.02, hi: .42, haze: HAZE, floor: 0x1c1c22,
   soil: '', contrast: 1, aAmp: 0, bAmp: 0, aB: 0, bB: 0, grit: .3, rock: [.3, .3, .3], gravel: 0, small: { size: 0, sand: 0, cap: 3 }, dust: [.10, .10, .11] };
-const HZ = HAZE * 2 / (512 * 60 / 2 - 1480), NIGHT = `vec3 night(vec3 n){return mix(${glv(HORIZON)},${glv(TOP)},smoothstep(-.02,.42,n.y));}vec3 haze(vec3 c,vec3 wp){vec3 v=wp-cameraPosition;float q=length(v)*${HZ.toFixed(8)};v.y=max(v.y,0.);return mix(night(normalize(v)),c,exp(-q*q));}`;
+const MIST = [.052, .066, .098], HZ = HAZE * 2 / (512 * 60 / 2 - 1480), NIGHT = `${G.WeatherView?.HEAD || ''}vec3 night(vec3 n){return mix(mix(${glv(HORIZON)},${glv(TOP)},smoothstep(-.02,.42,n.y)),${glv(MIST)}*(1.05-.60*max(n.y,0.)),.85*wB.y)+wL.w*vec3(.5,.55,.75);}vec3 haze(vec3 c,vec3 wp){vec3 v=wp-cameraPosition;float q=length(v)*${HZ.toFixed(8)}*(1.+4.*wB.y),f=length(v)*.0100*wB.y;v.y=max(v.y,0.);return mix(night(normalize(v)),c,exp(-q*q-f));}`;
+// the same mist over the road, for terrain.js
+W0.look.air = `{vec3 v=wp-cameraPosition;float l=length(v),q=l*${HZ.toFixed(8)}*(1.+4.*wB.y),y=max(v.y,0.)/l;gl_FragColor.rgb=mix(mix(mix(${glv(HORIZON)},${glv(TOP)},smoothstep(-.02,.42,y)),${glv(MIST)}*(1.05-.60*y),.85*wB.y),gl_FragColor.rgb,exp(-q*q-l*.0100*wB.y));}`; W0.look.mist = MIST;
 const TUN = [96, 420].map(x => { let b = 0, m = 1e9; for (let i = 0; i < T.n; i++) { const e = hypot(T.X[i] - x, T.Z[i] - 34); if (e < m) { m = e; b = i * T.ds; } } return b; });      // the tunnel: from, to
+W0.roof = s => win(s, TUN[0] + 2, TUN[1] - 2, 3);      // 1 where no rain falls on the road (js/race.js)
 const inTunnel = s => win(s, TUN[0], TUN[1], 0) === 1, FLOOD = [1, .97, .90], TILE = [1, .86, .66];
 const SP = T.L / round(T.L / 25), LAMPS = []; for (let k = 0; k * SP < T.L - 1; k++) { const s = k * SP, n = near(s, 0); if (win(s, TUN[0] - 8, TUN[1] + 8, 0)) continue; let q = k % 2; if (n > PIT.from && n < PIT.to) q = 0; for (const c of corners) if (win(s, c.s0 - 12, c.s1 + 12, 0)) q = at(P.W[c.side ? 0 : 1], s) > 9 ? c.side : 1 - c.side; const sd = q ? 1 : -1, p = place(s, sd * (edge(s, q) + .9)), a = place(s, sd * (edge(s, q) - 1.6)); LAMPS.push({ s, q, sd, x: p.x, z: p.z, ax: a.x, az: a.z, tx: p.tx, tz: p.tz, y: 0 }); }
 const GLOWS = [];                                                    // coloured lights besides the floodlights: signs, shop windows: { x, y, z, c, r }
@@ -93,12 +96,12 @@ C.LINE = (() => { const st = 4, n = round(T.L / st), px = [], pz = [], nx = [], 
   return { get: s => { const q = ((s / T.L * n) % n + n) % n, i = floor(q); return mix(off[i], off[ix(i + 1)], q - i); }, brake: s => { let v = 0; for (const c of corners) { const q = -near(s, c.s0), l = V[corners.indexOf(c)].run ? 110 : c.r < 60 ? 60 : 0; if (l) v = max(v, q > 0 ? 1 - step(l * .7, l, q) : 1 - step(0, 20, -q)); } return v; } }; })();
 
 // ---------- shaders for the ground ----------
-const uni = { uMir: { value: null }, uVP: { value: null }, uOn: { value: 0 }, uK: { value: 1 }, uT: { value: 0 } };
+const uni = { ...G.WeatherView?.U, uMir: { value: null }, uVP: { value: null }, uOn: { value: 0 }, uK: { value: 1 }, uT: { value: 0 } };
 C.GLSL = { uniforms: uni,
   vs: 'attribute vec4 ra,rb;attribute vec2 rc;attribute vec3 rl;varying vec4 vA,vB;varying vec2 vC;varying vec3 vL;', vsMain: 'vA=ra;vB=rb;vC=rc;vL=rl;', fs: 'varying vec4 vA,vB;varying vec2 vC;varying vec3 vL;',
   turf: `${NIGHT.split('vec3 haze')[0]}float gloss=0.;uniform float uK;
   vec3 turf(vec3 b,vec3 p,float dist){float f=exp(-dist*.006),g=exp(-dist*.05);float a=texture2D(tD,p.xz*.031).b-.5,c=texture2D(tD,p.zx*.17+.3).b-.5,d=texture2D(tD,p.xz*.93).b-.5;b*=1.+a*.5+c*.5*f+d*.6*g;vec2 q=abs(fract(p.xz/3.)-.5);float w=max(fwidth(p.x),fwidth(p.z))/3.;b*=1.-.4*smoothstep(.5-.012-w,.5-.004,max(q.x,q.y))*f;return b/uK;}`,
-  road: `uniform sampler2D uMir;uniform mat4 uVP;uniform float uOn,uT;float wet=0.;vec2 rip=vec2(0.);
+  road: `${G.WeatherView?.ROAD || ''}uniform sampler2D uMir;uniform mat4 uVP;uniform float uOn,uT;float wet=0.;vec2 rip=vec2(0.),drip=vec2(0.);
   float band(float x,float a,float b){float w=max(fwidth(x),1e-4);return clamp((x-a)/w+.5,0.,1.)*clamp((b-x)/w+.5,0.,1.);}
   float bandw(float x,float a,float b,float w){return clamp((x-a)/w+.5,0.,1.)*clamp((b-x)/w+.5,0.,1.);}
     vec3 road(vec3 g,vec3 p,float dist,inout vec3 wn){
@@ -109,7 +112,7 @@ C.GLSL = { uniforms: uni,
    vec2 pc=floor(vec2(s/23.,d/3.1));float pr=fract(sin(dot(pc,vec2(12.7,78.2)))*4375.5);vec2 pf=vec2(fract(s/23.),fract(d/3.1));if(pr>.93&&e<-.6)A*=mix(1.,.86,bandw(pf.x,.2,.75,ws/23.+.01)*band(pf.y,.12,.88));                 // patches where the street was dug up
    A*=1.-.35*bandw(fract(s/170.)*170.,-1.,.10,ws);
    float x=d-ln,rub=exp(-x*x*.13)*.40+(exp(-(x-.85)*(x-.85)*3.2)+exp(-(x+.85)*(x+.85)*3.2))*(.12+.34*br);rub*=.75+.8*n1+.5*n0;A*=1.-clamp(rub,0.,.6);
-   vec3 paint=vec3(.78,.79,.78)*(1.+n2*.2*f1+n3*.2*f2),k=A;float dry=clamp(rub*.9,0.,.5);wet=smoothstep(-.12,.16,n5+n2*.35+smoothstep(-2.4,.2,e)*.10-dry*.22)*(1.-tun*.35);wet=mix(.42,1.,wet)*mix(1.,.85,tun);
+   vec3 paint=vec3(.78,.79,.78)*(1.+n2*.2*f1+n3*.2*f2),k=A;float dry=clamp(rub*.9,0.,.5);wet=smoothstep(-.12,.16,n5+n2*.35+smoothstep(-2.4,.2,e)*.10-dry*.22)*(1.-tun*.35);wet=mix(.42,1.,wet)*mix(1.,.85,tun)*min(wB.w/.62,1.);{float rg=.5;vec3 nn=wn;float tk=1.-step(.5,tun);if(tk>.5){vec3 kk=vec3(1.);wetRoad(p,x,dist,n5+n1*.6,kk,rg,nn,normalize(dn),1.);k*=mix(vec3(1.),kk,.55);wet=mix(wet,1.15,wetF);drip=(nn.xz-wn.xz)*wetF;}}
    k*=mix(1.,.72,wet);
    float ln1=band(e,-.36,-.14);k=mix(k,paint,ln1*(.95+n1*.2));
    if(abs(sn)<120.){
@@ -126,9 +129,9 @@ C.GLSL = { uniforms: uni,
     if(ka>.5&&e<${(KERB + .1).toFixed(2)}&&pit<.5){float c=mod(s,3.),st=mix(bandw(c,0.,1.5,ws),.5,smoothstep(1.2,3.,ws));vec3 Kb=mix(vec3(.80,.80,.78),vec3(.62,.030,.024),st)*(1.+n2*.3*f1+n3*.3*f2);k=mix(k,Kb,band(e,-1.,${KERB.toFixed(2)}));wet*=.5;}
     if(e>W-.5)k*=.45;
    }
-   rip=(texture2D(tD,p.xz*.09).rg-.5)*.030+(texture2D(tD,p.xz*.33).rg-.5)*.035+(texture2D(tD,p.xz*2.7).rg-.5)*.035*f2;wn.xz+=(texture2D(tD,p.xz*2.7).rg-.5)*.10*f2;return k*vL/uK;}`,
+   rip=(texture2D(tD,p.xz*.09).rg-.5)*.030+(texture2D(tD,p.xz*.33).rg-.5)*.035+(texture2D(tD,p.xz*2.7).rg-.5)*.035*f2;rip=rip*(1.-.35*wetF)+drip*.55*wetF*step(.02,wA.z);wn.xz+=(texture2D(tD,p.xz*2.7).rg-.5)*.10*f2;return k*vL/uK;}`,
   after: `{vec3 v0=normalize(wp-cameraPosition),r0=reflect(v0,normalize(vec3(rip.x,1.,rip.y)));r0.y=max(abs(r0.y),.004);float fr=.07+.80*pow(1.-clamp(-v0.y,0.,1.),3.4),dw=exp(-distance(wp,cameraPosition)*.004);vec3 m=vec3(0.);
-   vec2 q0=vec2(0.);for(int i=0;i<9;i++){float f=float(i)/8.;vec3 r1=r0;r1.y=r0.y*(.45+1.5*f)+.010*f;r1=normalize(r1);vec4 c1=uVP*vec4(r1,0.);vec2 q1=clamp(c1.xy/max(c1.w,1e-3)*.5+.5,.002,.998);if(i>0)m+=mix(night(r1),textureGrad(uMir,(q0+q1)*.5,vec2(.0035,0.),(q1-q0)*1.3).rgb,uOn);q0=q1;}m/=8.;gl_FragColor.rgb=gl_FragColor.rgb*(1.-fr*wet*.5)+m*fr*wet*(.75+.35*dw);}`
+   vec2 q0=vec2(0.);float jt=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;for(int i=0;i<9;i++){float f=(float(i)+jt)/8.;vec3 r1=r0;r1.y=r0.y*(.45+1.5*f)+.010*f;r1=normalize(r1);vec4 c1=uVP*vec4(r1,0.);vec2 q1=clamp(c1.xy/max(c1.w,1e-3)*.5+.5,.002,.998);if(i>0)m+=mix(night(r1),textureGrad(uMir,(q0+q1)*.5,vec2(.0035,0.),(q1-q0)*1.3).rgb,uOn);q0=q1;}m/=8.;gl_FragColor.rgb=gl_FragColor.rgb*(1.-fr*wet*.5)+m*fr*wet*(.75+.35*dw);}`
 };
 C.stampShade = () => {}; C.makeGuide = () => null;
 // Colour of the ground: paving, the quay, small parks, and warm street light between the houses. Near: 3 m a dot. Far: 60 m a dot.
@@ -207,14 +210,14 @@ const SOLID = { vs: `attribute vec3 col;varying vec3 wp,vc;varying vec2 vu;void 
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
   }` };
-const SPOT = { vs: `attribute vec3 col;attribute vec3 how;varying vec3 vc;uniform float px,uT;void main(){vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;float d=-m.z,s=how.x*px/max(d,.1),b=1.;if(how.y>0.)b=how.z>0.?smoothstep(.96,1.,sin(uT*how.y+position.x*7.3+position.z*3.1)):.5+.5*sin(uT*how.y+position.x);float k=s<1.7?s*s/2.89:1.;vc=col*b*k*exp(-pow(d*${HZ.toFixed(8)},2.));gl_PointSize=clamp(s,1.7,150.);}`,
+const SPOT = { vs: `attribute vec3 col;attribute vec3 how;varying vec3 vc;uniform float px,uT;uniform vec4 wB;void main(){vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;float d=-m.z,s=how.x*px/max(d,.1),b=1.;if(how.y>0.)b=how.z>0.?smoothstep(.96,1.,sin(uT*how.y+position.x*7.3+position.z*3.1)):.5+.5*sin(uT*how.y+position.x);float k=s<1.7?s*s/2.89:1.;vc=col*b*k*exp(-pow(d*${HZ.toFixed(8)}*(1.+4.*wB.y),2.)-d*.0062*wB.y);gl_PointSize=clamp(s*(1.+2.2*wB.y),1.7,190.);}`,
   fs: `varying vec3 vc;void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;float a=exp(-r*r*26.)*2.2+exp(-r*r*5.)*.30*(1.-r);gl_FragColor=vec4(vc*a,1.);
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
   }` };
 const DOME = { vs: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.999999;}',
   fs: `varying vec3 d;${NIGHT}float h1(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*ns(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
-  void main(){vec3 n=normalize(d),c=night(n);if(n.y>0.){vec2 q=n.xz/(n.y+.14);float m=smoothstep(.42,.78,fb(q*.9+3.))*smoothstep(.0,.10,n.y);vec3 g=mix(vec3(.105,.068,.055),vec3(.016,.018,.028),smoothstep(0.,.55,n.y));c=mix(c,g,m*.75);}gl_FragColor=vec4(c,1.);
+  void main(){vec3 n=normalize(d),c=night(n);if(n.y>0.){vec2 q=n.xz/(n.y+.14);float m=smoothstep(.42,.78,fb(q*.9+3.))*smoothstep(.0,.10,n.y);vec3 g=mix(vec3(.105,.068,.055),vec3(.016,.018,.028),smoothstep(0.,.55,n.y));c=mix(c,g,m*.75*(1.-wB.y));}gl_FragColor=vec4(c,1.);
    #include <tonemapping_fragment>
    #include <colorspace_fragment>
   }` };
@@ -237,7 +240,7 @@ C.draw = ({ scene, data, mat, own, junk, R, sun, hemi }) => {
   const roadMat = mat('road'); roadMat.polygonOffset = true; roadMat.polygonOffsetFactor = -1; roadMat.polygonOffsetUnits = -2;
   for (const m of C.roadMesh(data)) { const g = own(new T3.BufferGeometry()); for (const [k, n] of [['pos', 3], ['ra', 4], ['rb', 4], ['rc', 2], ['rl', 3]]) g.setAttribute(k === 'pos' ? 'position' : k, new T3.BufferAttribute(m[k], n)); g.setIndex(new T3.BufferAttribute(m.index, 1)); g.computeVertexNormals(); g.computeBoundingSphere(); const o = new T3.Mesh(g, roadMat); o.receiveShadow = true; o.renderOrder = 6; o.matrixAutoUpdate = false; root.add(o); }
 
-  const { t: map, R: UV } = sheet(T3); own(map); const shader = (S, o = {}) => own(new T3.ShaderMaterial({ vertexShader: S.vs, fragmentShader: S.fs, ...o, uniforms: { ...(o.uniforms || {}) } })), solid = shader(SOLID, { side: T3.DoubleSide }), pics = shader(SOLID, { defines: { PIC: 1 }, uniforms: { map: { value: map } } });
+  const { t: map, R: UV } = sheet(T3); own(map); const shader = (S, o = {}) => own(new T3.ShaderMaterial({ vertexShader: S.vs, fragmentShader: S.fs, ...o, uniforms: { ...G.WeatherView?.U, ...(o.uniforms || {}) } })), solid = shader(SOLID, { side: T3.DoubleSide }), pics = shader(SOLID, { defines: { PIC: 1 }, uniforms: { map: { value: map } } });
   const PC = 160, bags = new Map(), bag = (k, s) => { const key = k + floor(((s % T.L + T.L) % T.L) / PC); if (!bags.has(key)) bags.set(key, { k, p: [], c: [], u: [], i: [] }); return bags.get(key); }, tmp = [0, 0, 0];
   // one flat piece: four corners, colour, n: the way it faces (for its light), or null when it shines by itself. lit(p): light instead of lum
   const quad = (B, v, col, n, uv, lit) => { const k = B.p.length / 3; v.forEach((q, i) => { B.p.push(q[0], q[1], q[2]); if (n) { const l = lit ? lit(q) : lum(q[0], q[1], q[2], n[0], n[1], n[2], tmp); B.c.push(col[0] * l[0], col[1] * l[1], col[2] * l[2]); } else B.c.push(...col); B.u.push(...(uv ? uv[i] : [0, 0])); }); B.i.push(k, k + 1, k + 2, k, k + 2, k + 3); };
@@ -360,7 +363,7 @@ C.draw = ({ scene, data, mat, own, junk, R, sun, hemi }) => {
   const dome = new T3.Mesh(own(new T3.SphereGeometry(900, 40, 20)), shader(DOME, { side: T3.BackSide, depthWrite: false })); dome.userData.sky = true; dome.renderOrder = 9; dome.frustumCulled = false; dome.layers.enable(MIRROR); root.add(dome);
 
   // ----- the mirror picture, and the strength of the lamp on the cars -----
-  const rt = new T3.WebGLRenderTarget(640, 360, { type: T3.HalfFloatType, generateMipmaps: true, minFilter: T3.LinearMipmapLinearFilter, magFilter: T3.LinearFilter, anisotropy: 8 }), cam = new T3.PerspectiveCamera(), vp = new T3.Matrix4(), rot = new T3.Matrix4(), up = new T3.Vector3(), eye = new T3.Vector3(), look = new T3.Vector3(), size = new T3.Vector2(), S0 = sun.intensity, H0 = hemi.intensity, black = new T3.Color(0, 0, 0), wasC = new T3.Color(); junk.push(rt); uni.uMir.value = rt.texture; uni.uVP.value = vp; cam.layers.set(MIRROR); let time = 0, turn = 0, K = 1, skip = false; uni.uOn.value = 0;
+  const rt = new T3.WebGLRenderTarget(640, 360, { type: T3.HalfFloatType, generateMipmaps: true, minFilter: T3.LinearMipmapLinearFilter, magFilter: T3.LinearFilter, anisotropy: 8 }), cam = new T3.PerspectiveCamera(), vp = new T3.Matrix4(), rot = new T3.Matrix4(), up = new T3.Vector3(), eye = new T3.Vector3(), look = new T3.Vector3(), size = new T3.Vector2(), S0 = sun.intensity, H0 = hemi.intensity, black = new T3.Color(0, 0, 0), wasC = new T3.Color(); junk.push(rt); W0.lampLight = () => uni.uK.value; uni.uMir.value = rt.texture; uni.uVP.value = vp; cam.layers.set(MIRROR); let time = 0, turn = 0, K = 1, skip = false; uni.uOn.value = 0;
   const update = (camera, F, dt = 1 / 60) => {
     time += min(.1, dt || 0); uni.uT.value = time; turn += min(.1, dt || 0) * .05; wheel.rotation.z = turn; const { x, z, r: RR } = WHEEL; for (const o of cabins) { const a = o.userData.a + turn; o.position.set(x + cos(a) * RR, wheel.position.y + sin(a) * RR - 1.6, z); }
     camera.updateMatrixWorld(); camera.getWorldPosition(eye); dome.position.copy(eye); size.set(G.dots.w, G.dots.h); px.value = size.y * .5 * camera.projectionMatrix.elements[5];

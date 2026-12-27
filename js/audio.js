@@ -46,8 +46,8 @@ G.makeAudio = () => {
     clip.curve = cv; clip.connect(c.destination);
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -13; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = .003; comp.release.value = .16; comp.connect(clip);
     const master = gain(0, comp), trim = gain(.58, master), game = gain(1, trim), ui = gain(.8, master), B = {};
-    for (const k of ['on0', 'on1', 'on2', 'on3', 'on4', 'off0', 'off1', 'off2', 'in0', 'in1', 'kerb', 'stones', 'snow', 'squeal', 'noise']) B[k] = buf(bank[k].data);
-    B.pops = bank.pops.map(x => buf(x)); B.cracks = bank.cracks.map(x => buf(x)); B.drift = bank.drift.map(x => buf(x, 3000));
+    for (const k of ['on0', 'on1', 'on2', 'on3', 'on4', 'off0', 'off1', 'off2', 'in0', 'in1', 'kerb', 'stones', 'snow', 'rain', 'patter', 'wet', 'squeal', 'noise']) B[k] = buf(bank[k].data);
+    B.pops = bank.pops.map(x => buf(x)); B.cracks = bank.cracks.map(x => buf(x)); B.thunder = bank.thunder.map(x => buf(x)); B.drift = bank.drift.map(x => buf(x, 3000));
     const loop = (b, to, at = 0) => { const q = c.createBufferSource(); q.buffer = b; q.loop = true; q.connect(to); q.start(0, at); return q; };
     const hub = at => { const g = gain(1); loop(B.noise, g, at); return g; }, hiss = [hub(0), hub(1.37), hub(2.61)], noise = (to, k = 0) => { hiss[k % 3].connect(to); return to; };      // three streams of noise shared by everything
     const gust = gain(1), flutter = gain(1); loop(B.drift[0], gust); loop(B.drift[1], flutter);
@@ -176,6 +176,7 @@ G.makeAudio = () => {
   }
 
   // What your own tyres say. Slip under the peak is a dull scrub; past it the rubber squeals, the rear a little lower than the front
+  const wetness = o => { const w = o.water; return w ? clamp((w[0] + w[1] + w[2] + w[3]) / 4, 0, 1) : 0; };
   const w8 = {}; function feet(v, o, W, spd, dt, now) {
     const wh = o.wheels || [], n = wh.length || 1; for (const k of LAYERS) w8[k] = 0; let F = 0, R = 0, lock = 0, spin = 0, touch = 0; const id = W.id, all = clamp(fin(o.slip), 0, 1), race = v.kind === 'formula';
     for (let i = 0; i < wh.length; i++) { const w = wh[i]; if (!w.contact) continue; touch++; const kind = w.kind || W.kind || soften(fin(w.soft, W.soft), id), g = GROUND[kind], soft = fin(w.soft, W.soft); if (g) for (const k in g) w8[k] += g[k] / n; else if (soft < .06) w8.road += 1 / n; else if (soft < .3 && W.paved) w8.grass += 1 / n; else { w8.sand += min(1, .35 + soft) / n; w8.gravel += max(0, .55 - soft) * .7 / n; }
@@ -183,7 +184,8 @@ G.makeAudio = () => {
     if (!wh.length) w8.road = 1; const k = clamp(spd / (race ? 80 : 24), 0, 1.1), firm = clamp(w8.road, 0, 1), mv = ramp(1.5, 9, spd);
     const loud = race ? 1 : .8; S(v.tg.gain, (race ? .05 * k * k : 0) + firm * (race ? .085 : .12) * k * (W.seat ? 1.2 : 1), .06); if (race) S(v.tf.frequency, 300 + 700 * k); else S(v.tf.frequency, 260 + 500 * k);
     S(v.sc.gain, firm * mv * loud * .5 * ramp(.5, 1.15, max(F, R)) * (.4 + .6 * min(1, k * 1.6)), .05); S(v.scf.frequency, 420 + 380 * min(1, k) + 160 * ramp(.6, 1.4, F), .06);
-    const sq = race ? .62 : .45, a = max(ramp(.94, 1.65, F), .9 * ramp(.5, .9, lock)), b = max(ramp(.94, 1.65, R), .7 * spin); S(v.s1g.gain, firm * mv * sq * a, .05); S(v.s1.playbackRate, (lock > .5 ? .84 : 1.02) + .1 * min(1, k) + .06 * a, .07); S(v.s2g.gain, firm * mv * sq * b, .05); S(v.s2.playbackRate, .80 + .1 * min(1, k) + .06 * b, .07);
+    const sq = (race ? .62 : .45) * (1 - .8 * min(1, wetness(o) * 1.6)), a = max(ramp(.94, 1.65, F), .9 * ramp(.5, .9, lock)), b = max(ramp(.94, 1.65, R), .7 * spin); S(v.s1g.gain, firm * mv * sq * a, .05); S(v.s1.playbackRate, (lock > .5 ? .84 : 1.02) + .1 * min(1, k) + .06 * a, .07); S(v.s2g.gain, firm * mv * sq * b, .05); S(v.s2.playbackRate, .80 + .1 * min(1, k) + .06 * b, .07);
+    const film = wetness(o); bed('wet', A.B.wet, A.own, film * mv * k * (race ? .42 : .3) * (W.seat ? 1.15 : 1), .08, .78 + .4 * k);
     S(v.kg.gain, w8.kerb * ramp(1, 14, spd) * (race ? .75 : .5), .02); S(v.k1.playbackRate, clamp(spd / .62 / A.hz.kerb.hz, .12, 3), .04);                                                              // blocks 0.62 m apart
     const hard = 1 + .9 * all, M = min(1, k * 1.5); S(v.gsg.gain, w8.grass * M * .85 * hard, .05); S(v.gsf.frequency, 500 + 900 * k); S(v.sdg.gain, (w8.sand * .42 * M + w8.ice * .16 * M) * hard, .05); S(v.sdf.frequency, w8.ice > w8.sand ? 3400 : 700 + 900 * k + 500 * all, .08);
     bed('gravel', A.B.stones, A.own, w8.gravel * (race ? .95 : .7) * M * hard, .05, .75 + .5 * k); bed('snow', A.B.snow, A.own, w8.snow * .8 * M * hard, .06, .8 + .45 * k);
@@ -205,6 +207,9 @@ G.makeAudio = () => {
     const fast = clamp(fin(p.speed) / 60, 0, 1), up = clamp(fin(A.cheer) - (now - fin(A.cheerT, -99)) / 9, 0, 1); bed('crowd', null, A.game, hint.crowd ? cr * hint.crowd * (.16 + .3 * up) * (1 - .35 * fast) : 0, .4);
     bed('birds', null, A.game, hint.birds ? hint.birds * .06 * (1 - ramp(.1, .5, fast)) * (1 - .8 * cr) : 0, .6); A.crowdAt = cr * fin(hint.crowd);
   }
+  // Rain on the road and on the car, and the water that the car ahead throws at you. The state of the weather is ev.wx (js/weather.js)
+  function sky(ev, W, p, world, cfg) { const r = fin(ev?.wx?.rain); if (!r && !A.beds.rain && !A.beds.patter) return; const f = clamp(fin(p.speed) / 70, 0, 1), e = typeof cfg.echo === 'function' ? cfg.echo(L.x, L.z) : null, open = 1 - .92 * clamp(fin(e?.tunnel), 0, 1), dr = clamp(max(fin(p.draft), fin(p.dirty)), 0, 1) * wetness(p);
+    bed('rain', A.B.rain, A.game, r * .30 * open * (1 - .45 * f) * (W.seat ? .8 : 1), .3); bed('patter', A.B.patter, A.game, r * open * (W.seat ? .34 : W.roof ? .26 : .12) * (.7 + .5 * f) + .35 * dr, .2, 1 + .15 * f); }
   const cheer = g => { if (!A.crowdAt) return; A.cheer = 1; A.cheerT = A.c.currentTime; shot(G.SoundClips?.got.cheer, g * A.crowdAt, A.game, { rate: .96 + .08 * random() }); };
   // Things the event says: the start, the finish, the work in the pit
   function news(ev, W) {
@@ -233,7 +238,7 @@ G.makeAudio = () => {
       // wind follows dynamic pressure, softened with a square root. In the wake of another car it is weaker but beats
       const air = hypot(fin(player.vx) + fin(cfg.wind), fin(player.vy), fin(player.vz)), q = .5 * W.rho * air * air, dr = clamp(max(fin(player.draft), fin(player.dirty)), 0, 1), w = W.rho < .001 ? 0 : clamp(car ? (q / 5000) ** .8 * (W.seat ? .40 : W.roof ? .36 : .17) : sqrt(q) * .009, 0, .5) * (1 - .4 * dr);
       S(A.wind.gain, w, .12); S(A.shake.gain, .12 + 1.1 * dr, .15); S(A.wf.frequency, min(M.cut, 380 + air * 13), .12); S(A.rl.frequency, 130 + air * 1.6, .12); S(A.his.gain, W.seat ? .24 : .36, .1);
-      place(world, cfg, W, M, player, event, now, dt); news(event, W);
+      place(world, cfg, W, M, player, event, now, dt); sky(event, W, player, world, cfg); news(event, W);
     },
     // strength 0..1 (about impact speed / 12 m/s). what: 'tyres', 'rail', 'concrete', 'vehicle', 'ground', 'rock' or nothing
     hit(strength = .5, what = '') {
@@ -244,6 +249,8 @@ G.makeAudio = () => {
     },
     // metal or bodywork dragged along something, 0..1, called every frame; how: 'metal' or 'soft'
     scrape(k = 0, how = 'metal') { if (!A) return; k = clamp(fin(k), 0, 1); if (!A.rub) { if (!(k > 0)) return; A.rub = A.gain(0, A.own); A.rubF = A.filt('bandpass', 2400, .8, A.rub); A.noise(A.rubF, 2); } const m = how === 'metal'; S(A.rub.gain, k * (m ? .16 : .34), .04); S(A.rubF.frequency, (m ? 2300 : 560) * (.7 + .5 * k), .05); bed('scrape', null, A.own, m ? k * .6 : k * .12, .05, .8 + .35 * k); },
+    // a distant storm. far 0..1, side -1..1: the sound comes long after the light
+    thunder({ far = .5, side = 0 } = {}) { if (A && !muted) shot(A.B.thunder?.[0], .5 - .28 * far, A.game, { at: 1.2 + 5 * far, p: side * .6, rate: 1.05 - .2 * far }); },
     beep(kind) { if (A && !muted) (TUNES[kind] || TUNES.click)(); }
   };
   return api;

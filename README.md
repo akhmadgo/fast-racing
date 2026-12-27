@@ -25,6 +25,20 @@ Every picture is taken in the game.
 
 The single-seater races have start lights, qualifying, slipstream, boost, tyre wear, pit stops, penalties and damage. The snow and the desert also have free driving without a clock.
 
+## The weather
+
+The game picks the weather, and it is seldom the same twice. The start card tells you what to expect.
+
+| | |
+|---|---|
+| Fallowmere | Sun, clouds, rain, rain that starts during the race, or a wet road that dries |
+| Port Velane | A damp night, heavy rain, a clear dry night, or mist |
+| Castelmira | Evening sun, clouds, rain, or rain that starts during the race |
+| Snow mountain | Clear and cold, snowfall, or low cloud |
+| Glamis dunes | Sun, late sun with long shadows, or blowing sand |
+
+Rain changes the race: longer braking, spray behind every car, puddles, and a racing line that dries first. Wet tyres are the third choice at a pit stop, and your rivals change tyres too. A first race is always dry, and time trials always have the same weather, so times stay comparable. With friends, everybody has the same weather.
+
 ## The rivals
 
 | | |
