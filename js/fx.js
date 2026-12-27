@@ -37,7 +37,7 @@ G.makeFx = (scene, world) => {
 
   const mem = new WeakMap(); let far = null;
   function smoke(v, w, m, dt, q) {                           // hot rubber sliding on hard ground. Smoke needs air to hang in; without it nothing is seen
-    if (!air) return; const e = w.vs / max(9, v.speed), k = min(1, max(0, w.vs - 4) / 14) * min(1, max(0, e - .24) / .3) * min(1.5, w.load / max(1, v.mass * g / 4));      // braking hard slips a little and does not smoke; a locked wheel or a slide does
+    if (!air) return; const e = w.vs / max(9, v.speed), k = min(1, max(0, w.vs - 4) / 14) * min(1, max(0, e - .24) / .3) * min(1.5, w.load / max(1, v.mass * g / 4)) * (v.water ? 1 - min(1, v.water[0] * 2.5) : 1);      // braking hard slips a little and does not smoke; a locked wheel or a slide does
     if (k <= 0) return; m.acc = (m.acc || 0) + k * dt * 120 * q; let n = min(9, m.acc | 0); m.acc -= n;
     while (n-- > 0) { const u = rn() * w.w * .5, x = w.gx + v.M[0] * u + v.vx * dt * random(), z = w.gz + v.M[2] * u + v.vz * dt * random(); put(x, world.ground(x, z) + .1, z, v.vx * .22 + rn() * .7, .35 + .5 * random(), v.vz * .22 + rn() * .7, 2, .24 + .2 * random(), .05 + .1 * k, 1 + 1.6 * random() ** 2, 1.3 + 1.4 * random() + k); } }
   // Sparks are bits of metal so hot that they burn: many in air with oxygen, a few that only glow elsewhere. They fly like stones.
@@ -57,7 +57,7 @@ G.makeFx = (scene, world) => {
     if (!q) return; const s = G.scraping?.(v), hard = (x, z) => (world.surface?.(x, z)?.soft ?? .5) < .1; if (s && s.metal && (s.on !== 'ground' || hard(s.x, s.z))) sparks(s.x, s.y, s.z, v, min(9, s.v * dt * 9), s.nx, s.nz);
     if (v.health && v.speed > 2 && v.wheels) v.health.susp.forEach((k, i) => { const w = v.wheels[i]; if (k <= 0 && w.contact && hard(w.gx, w.gz)) sparks(w.gx, world.ground(w.gx, w.gz) + .02, w.gz, v, min(8, v.speed * dt * 7)); }); }
   function wheelDust(v, w, m, dt, q) {
-    if (!w.contact || v.speed < .3 && w.vs < .5) return; if ((w.soft ?? .5) < .03) return smoke(v, w, m, dt, q); const s2 = w.soft ?? .5, R = w.r, tread = w.omega * R, F = v.M, fx = -F[6], fy = -F[7], fz = -F[8], hv = hypot(v.vx, v.vz);
+    if (!w.contact || v.speed < .3 && w.vs < .5 || v.water && v.water[0] > .35) return; if ((w.soft ?? .5) < .03) return smoke(v, w, m, dt, q); const s2 = w.soft ?? .5, R = w.r, tread = w.omega * R, F = v.M, fx = -F[6], fy = -F[7], fz = -F[8], hv = hypot(v.vx, v.vz);
     const spray = min(22, w.vs) * (.35 + s2) + hv * .42 * (.25 + s2) * (env.spray || 1), rate = spray * min(1.6, .4 + w.load / max(1, v.mass * g / 4) * .6) * q; m.acc = (m.acc || 0) + rate * dt * (air ? 11 : 62); let n = min(air ? 14 : 24, m.acc | 0); m.acc -= n; const H = w.w * .5;
     while (n-- > 0) { const u = rn() * H, x = w.gx + F[0] * u + v.vx * dt * random(), z = w.gz + F[2] * u + v.vz * dt * random(), y = world.ground(x, z) + .04, back = -(tread - v.vf) * (.35 + .5 * random()), base = .45 + .3 * random();   // grains leave with part of the tread's speed
       const lift = (.35 + 1.1 * random()) * (.5 + .16 * min(14, abs(tread) + w.vs)), sd = rn() * (.3 + .07 * hv);
