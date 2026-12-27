@@ -271,10 +271,10 @@ G.roadHelp = (c, u, env, all = []) => {
 
 // ---------- computer driver ----------
 // Speed plan along the racing line: corners at a share of the grip, which grows with speed, then backwards from every corner at a share of the
-// braking the car has. c: course from race.js. b: { pace, brk } 0..1 from the driver's skill.
+// braking the car has. c: course from race.js. b: { pace, brk } 0..1 from the driver's skill; lat: share of the grip in corners if not that of braking, slow: the same in hairpins.
 G.formulaPlan = (c, env, b) => {
-  const { n, ix, ds, k, y, mu } = c, v = new Float64Array(n), top = F.vmax * (0.7 + 0.3 * b.pace), lat = 0.92 * b.brk, brk = 0.86 * b.brk;
-  for (let i = 0; i < n; i++) { const q = max(abs(k[i]), 1e-5), lean = 0.9 * c.bank[i] * sign(k[i]) * env.g; let s = 12; for (let j = 0; j < 30; j++) s = min(top, sqrt(max(4, (FORMULA.grip(s, env, mu[i]) * lat + lean) / q))); v[i] = s; }
+  const { n, ix, ds, k, y, mu } = c, v = new Float64Array(n), top = F.vmax * (0.7 + 0.3 * b.pace), lat = 0.92 * (b.lat ?? b.brk), brk = 0.86 * b.brk;
+  for (let i = 0; i < n; i++) { const q = max(abs(k[i]), 1e-5), lean = 0.9 * c.bank[i] * sign(k[i]) * env.g; let s = 12; for (let j = 0; j < 30; j++) s = min(top, sqrt(max(4, (FORMULA.grip(s, env, mu[i]) * (lat + (b.slow ? max(0, b.slow * 0.92 - lat) * clamp((30 - s) / 12, 0, 1) : 0)) + lean) / q))); v[i] = s; }
   for (let t = c.closed ? 2 * n : n - 1; t-- > 0;) { const i = ix(t), j = ix(t + 1), s = v[j], side = min(0.95, s * s * abs(k[i]) / FORMULA.grip(s, env, mu[i])), gr = (y[j] - y[i]) / ds;
     v[i] = min(v[i], sqrt(s * s + 2 * ds * max(1, (FORMULA.decel(s, env, mu[i]) - FORMULA.drag(s, env)) * brk * sqrt(1 - side * side) + FORMULA.drag(s, env) + env.g * gr))); }
   return v;
@@ -283,20 +283,24 @@ G.formulaPlan = (c, env, b) => {
 G.formulaDriver = (ev, unit, skill, style, seed) => {
   const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), form = 1 + (rng() - 0.5) * 0.02, wrap = a => atan2(sin(a), cos(a));
   const plan = G.formulaPlan(c, env, { pace: clamp(0.1 + 0.9 * skill, 0, 1), brk: clamp((0.42 + 0.58 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) });
-  const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0, boost: false, raw: true }, d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: inp };
-  let acc = 0, off = 0, drift = 0, mood = 0, q = 1, was = v.state, down = 0, still = 0, back = 0, backs = 0, side = 1, ax = 0, az = 0, sx = 0, sz = 0, err = 0, cool = 0;
+  const mind = unit.player ? null : G.rivalMind?.(ev, unit, style, rng) || null, fast = mind ? mind.speed : i => plan[c.ix(i)], hands = mind ? mind.hands : 1;      // mind: character and racecraft, js/rivals.js. Without one it is a driver that only follows the line and keeps clear
+  const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0, boost: false, raw: true }, d = { skill, plan, mind, get mistakes() { return mind ? mind.mistakes : 0; }, get mode() { return mind ? mind.mode : ''; }, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: inp };
+  let acc = 0, off = 0, drift = 0, mood = 0, q = 1, was = v.state, down = 0, still = 0, back = 0, backs = 0, side = 1, ax = 0, az = 0, sx = 0, sz = 0, err = 0, cool = 0, lean = 0, wait = 0, kerb = 0, half = false, kept = 1e9, to = 0;
   const room = c.hw - 1.35, seen = new Map();             // seen: how fast every other car nearby gains or loses speed
   const pick = (i, sp) => {                                 // a lane beside the racing line: free of other cars, close to the line
     const near = []; for (const u of ev.units) { if (u === unit) continue; const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 130 * 130) continue;
-      let ahead = u.s - unit.s; if (c.closed) ahead -= Math.round(ahead / c.L) * c.L; const g = seen.get(u) || { v: u.along, a: 0, t: 0 }, dt = ev.total - g.t; if (dt > 0.3) g.a = 0; else if (dt > 0.01) g.a += (clamp((u.along - g.v) / dt, -60, 30) - g.a) * 0.4; if (dt > 0.01) { g.v = u.along; g.t = ev.total; } seen.set(u, g); if (ahead > -9) near.push({ ahead, acc: g.a, me: !!u.player && !u.auto, lat: u.lat, off: u.lat - c.off[u.i], along: u.along, len: 2.6 + (w.radius || 1), wide: 1.05 + (w.kind === 'formula' ? 1.05 : 0.9), go: w.state !== 'crashed' && u.along > 8 }); }
-    let best = 1e18, bo = 0, cap = 1e9, ff = 0, turn = 0, wish = 1e9; for (let b = 0; b <= 1.2 * sp / c.ds; b += 3) wish = min(wish, plan[c.ix(i + b)]); wish = min(wish, sp + 9);      // wish: my speed if nobody were here
-    for (let b = 0; b <= 1.4 * sp / c.ds; b += 2) turn = max(turn, abs(c.k[c.ix(i + b)])); const bendy = min(1, turn * 120), extra = 0.35 + 0.45 * bendy, soft = 14 - 7 * bendy + 0.15 * max(0, sp - 45);      // more room in a bend
-    for (let e = -8; e <= 8; e++) { const o = e * 0.9; if (abs(c.off[i] + o) > room && e) continue; let cost = 0.10 * abs(o) ** 1.4 + 0.22 * abs(o - off), slow = 1e9, fs = 0;
-      for (const u of near) { const close = max(sp, wish) - u.along, space = u.ahead - u.len, wide = u.wide + extra + (u.me ? 0.9 : 0); let gap = 9;      // both cars hold their place beside the line as it swings across the road
-        const meet = u.ahead > 3 ? min(4, max(0, space) / max(close, 2)) : 0, by = min(2.5, 11 / max(close, 3));               // when I reach it, and how long the pass takes
-        for (let t = 0; t < 5; t++) { const j = c.ix(i + Math.round((t ? sp * (meet + by * (t - 1) / 3) : max(0, u.ahead)) / c.ds)); gap = min(gap, abs(clamp(c.off[j] + u.off, -room, room) - clamp(c.off[j] + o, -room, room)) - wide); if (u.me) gap = min(gap, abs(u.lat - clamp(c.off[j] + o, -room, room)) - wide); }      // a person may stay where they are instead
+      let ahead = u.s - unit.s; if (c.closed) ahead -= Math.round(ahead / c.L) * c.L; const g = seen.get(u) || { v: u.along, a: 0, t: 0 }, dt = ev.total - g.t; if (dt > 0.3) g.a = 0; else if (dt > 0.01) g.a += (clamp((u.along - g.v) / dt, -60, 30) - g.a) * 0.4; if (dt > 0.01) { g.v = u.along; g.t = ev.total; } seen.set(u, g); if (ahead > -9) near.push({ u, side: w.vx * c.nx[u.i] + w.vz * c.nz[u.i], ahead, acc: g.a, me: !!u.player && !u.auto, lat: u.lat, off: u.lat - c.off[u.i], along: u.along, len: 2.6 + (w.radius || 1), wide: 1.05 + (w.kind === 'formula' ? 1.05 : 0.9), go: w.state !== 'crashed' && u.along > 8 }); }
+    let best = 1e18, bo = 0, cap = 1e9, ff = 0, turn = 0, wish = 1e9; for (let b = 0; b <= 1.2 * sp / c.ds; b += 3) wish = min(wish, fast(i + b)); wish = min(wish, sp + 9);      // wish: my speed if nobody were here
+    for (let b = 0; b <= 1.4 * sp / c.ds; b += 2) turn = max(turn, abs(c.k[c.ix(i + b)])); const bendy = min(1, turn * 120), extra = 0.35 + 0.45 * bendy + (mind ? mind.extra : 0), soft = 14 - 7 * bendy + 0.15 * max(0, sp - 45);      // more room in a bend
+    const goal = mind ? mind.goal : null, jg = c.ix(i + Math.round(0.4 * sp / c.ds)), early = mind ? mind.out : 4;
+    for (const u of near) { const close = u.close = max(sp, wish) - u.along, space = u.space = u.ahead - u.len; u.wide1 = u.wide + extra + (u.me ? 0.9 : 0); u.line = []; u.there = [];      // both cars hold their place beside the line as it swings across the road
+      const meet = u.ahead > 3 ? min(4, max(0, space) / max(close, 2)) : 0, by = min(2.5, 11 / max(close, 3));               // when I reach it, and how long the pass takes
+      for (let t = 0; t < 5; t++) { const l = c.off[c.ix(i + Math.round((t ? sp * (meet + by * (t - 1) / 3) : max(0, u.ahead)) / c.ds))]; u.line.push(l); u.there.push(clamp(l + u.off, -room, room)); } }
+    for (let e = -8; e <= 8; e++) { const o = e * 0.9; if (abs(c.off[i] + o) > room && e) continue; let cost = 0.10 * abs(o) ** 1.4 + 0.22 * abs(o - off) + (goal == null ? 0 : mind.pull * abs(clamp(c.off[jg] + o, -room, room) - goal)), slow = 1e9, fs = 0;
+      for (const u of near) { const { close, space, wide1: wide, line, there } = u; let gap = 9;
+        for (let t = 0; t < 5; t++) { const l = line[t] + o, me = l < -room ? -room : l > room ? room : l, a = there[t] - me, g = (a < 0 ? -a : a) - wide; if (g < gap) gap = g; if (u.me) { const b = abs(u.lat - me) - wide; if (b < gap) gap = b; } }      // a person may stay where they are instead
         const now = abs(u.lat - unit.lat) - u.wide;
-        if (u.ahead > 3) { const T = space / max(close, 0.1); if (gap < 0 && (T < 4 || space < 8)) cost += (4 - 2.5 * gap) * (T < 1.6 || space < 5 ? 2 : 1);
+        if (u.ahead > 3) { const T = space / max(close, 0.1); if (gap < 0 && (T < early || space < 8)) cost += (4 - 2.5 * gap) * (T < 1.6 || space < 5 ? 2 : 1);
           const aside = max(0, -now) / 3 + 0.4, time = u.ahead < 60 && space - (sp - u.along) * aside + 0.5 * min(0, u.acc) * aside * aside > 2;      // time to move out of its way before I reach it
           if (gap + extra - 0.3 < 0 || now < 0 && !time) { const keep = 2 + (gap < 0 ? 0.02 * sp : 0), m = sqrt(max(0, u.along) ** 2 + 2 * soft * max(0, space - keep)) - clamp((keep - space) * 0.8, 0, 6); if (m < slow) { slow = m; fs = min(0, u.along * u.acc + soft * (u.along - sp)) / max(m, 5); } } }      // the room to the car in front grows with speed, and I brake when it brakes
         else if (gap < 0) { cost += 9 - 4 * gap; if (u.ahead > 0.5 && gap < -0.2) slow = min(slow, u.along - 3); } }                         // beside me: leave it room, and the one behind gives way
@@ -309,23 +313,32 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
     if (v.state === 'crashed' && was !== 'crashed') d.crashes++; was = v.state; inp.handbrake = inp.boost = false;
     if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; const jam = down < 6 && ev.units.some(u => u !== unit && u.s > unit.s && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 7); if (down > 1.8 && !jam) { v.recover(); d.recoveries++; down = still = back = 0; } return inp; }
     down = 0; if (ev.state === 'countdown') return inp;
-    drift += -drift * 0.4 * h + (1 - skill) * 0.9 * sqrt(h) * (rng() - 0.5) * 2; mood += -mood * 0.25 * h + (1 - skill) * 0.05 * sqrt(h) * (rng() - 0.5) * 2;      // unsteady hands, early and late braking
+    drift += -drift * 0.4 * h + (1 - skill) * hands * 0.9 * sqrt(h) * (rng() - 0.5) * 2; mood += -mood * 0.25 * h + (1 - skill) * hands * 0.05 * sqrt(h) * (rng() - 0.5) * 2;      // unsteady hands, early and late braking
     // stuck: back out, turning the other way each time
     const far = hypot(v.x - ax, v.z - az); if (back <= 0 && far > 0.35) { ax = v.x; az = v.z; still = max(0, still - 0.4); }
     if (sp < 0.8 && back <= 0 && !stop) { still += h; d.stuckTime += h; d.worstStuck = max(d.worstStuck, d.stuckTime); } else { still = max(0, still - 2 * h); if (sp > 6) d.stuckTime = 0; if (hypot(v.x - sx, v.z - sz) > 25) backs = 0; }
+    if (mind && still > 1.4 && wait < 8 && ev.units.some(u => u !== unit && !u.gone && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 9)) { wait += h; still = 1.4; }      // a jam: wait for the others instead of backing into them
+    else if (still <= 0) wait = 0;
     if (still > 1.4) { still = 0; ax = v.x; az = v.z; if (!backs) { sx = v.x; sz = v.z; } else if (backs > 1) { backs = 0; d.recoveries++; v.recover(); return inp; } back = 1.3 + 0.5 * min(backs, 5); backs++; d.recoveries++; side = backs % 2 ? -sign(err || 1) : -side; }
     if (back > 0) { back -= h; if (far > 3 + backs) back = min(back, 0); inp.gas = 0; inp.brake = 1; inp.steer = side * 0.8; if (back <= 0) off = clamp(-side * 2, -3, 3); return inp; }
     if (sp > 6 && fwd < 0.75 * sp) { inp.gas = 0; inp.brake = 1; inp.steer = fwd > 0 ? clamp(2.5 * (v.vx * v.M[0] + v.vz * v.M[2]) / sp, -1, 1) : 0; return inp; }      // spinning: brake, wheels towards where the car is going
     const miss = unit.missed;
     if (stop) { cool += h; pick(i, sp); const e = (c.off[i] > 0 ? 1 : -1) * (c.hw - 2) - c.off[i]; off += clamp(e - off, -2 * h, 2 * h); }           // after the flag: slow down at the side of the road, then park
-    else { cool = 0; const to = pick(i, sp), go = (d.tight ? 5.5 : 3.4) * h; off += clamp(to - off, -go, go);
+    else { cool = 0; if (mind) mind.think(h, d.near || []); if (half && d.near) { half = false; d.cap = kept; for (const q of d.near) { const u = q.u, w = u.vehicle; q.ahead = u.s - unit.s; if (c.closed) q.ahead -= Math.round(q.ahead / c.L) * c.L; q.lat = u.lat; q.along = u.along; q.side = w.vx * c.nx[u.i] + w.vz * c.nz[u.i]; } } else { to = pick(i, sp); kept = d.cap; half = !!mind; }      // with a mind the lane is chosen 30 times a second, distances are kept fresh 60 times
+      const go = (d.tight ? 5.5 : 3.4) * h; off += clamp(to - off, -go, go);
       for (const u of d.near) { const g = unit.lat - u.lat, w = u.wide + (u.me ? 0.8 : 0.5) - abs(g); if (abs(u.ahead) > 6 || w <= 0) continue; const s = sign(g) || side, k = min(6, 5 * w) * h; if (s * (c.off[i] + off) < room) off += s * k; if (u.ahead > 0) d.cap = min(d.cap, max(6, u.along - 2 - 2 * w)); } }      // too close side by side: both move apart, the one behind lets go
+    // with a mind: whoever is beside me keeps its width of road, also where the line swings towards it. No room left for both: the one behind waits
+    if (mind) kerb = max(0, kerb - 1.5 * h);
+    if (mind && !stop) for (const u of d.near) { const g = unit.lat - u.lat, a = abs(u.ahead); if (a > 8 || !u.go || abs(g) < (a > 4.8 ? 1.7 : 0.6)) continue; const s = sign(g), need = u.wide + (u.me ? 1 : 0.6) + mind.extra; let full = false; const wide = room + (u.me ? 1.1 : 0);
+      for (let t = 0.35; t < (u.me ? 1.3 : 0.4); t += 0.35) { const o = c.off[c.ix(i + Math.round(t * sp / c.ds))], lim = clamp(u.lat + clamp(u.side * 0.35, -1.5, 1.5), -room, room) + s * need, k = clamp(lim, -wide, wide) - o; full ||= s * lim > wide; if (s * lim > room && t < 0.6) kerb = min(1.1, kerb + 5 * h); if (s * (off - k) < 0) off += clamp(k - off, -7 * h, 7 * h); }      // a person may stay where it is, so I look farther ahead, and the kerb is mine to use
+      if (full && u.ahead > -1.5) d.cap = min(d.cap, max(6, u.along - 1.5)); }
     // how much grip there is now against the plan's: worn or cold tyres, dirty air, a broken wing
     const ref = FORMULA.grip(max(fwd, 5), env, c.mu[i]); q += (clamp((v.most || ref) / ref, 0.45, 1.01) - q) * min(1, h / 0.35);
     // my own path: the racing line moved sideways, bent back smoothly before the edge of the road
-    const soft = room - 1.8, at = j => { j = c.ix(j); const o = c.off[j] + off + drift, a = abs(o), l = a < soft ? o : sign(o) * (soft + 1.8 * Math.tanh((a - soft) / 1.8)); return [c.pts[j][0] + c.nx[j] * l, c.pts[j][1] + c.nz[j] * l]; };
+    if (mind) lean += clamp(mind.wide - lean, -3 * h, 3 * h);
+    const edge = room + kerb, soft = edge - 1.8, at = j => { j = c.ix(j); const o = c.off[j] + off + drift + lean, a = abs(o), l = a < soft ? o : sign(o) * (soft + 1.8 * Math.tanh((a - soft) / 1.8)); return [c.pts[j][0] + c.nx[j] * l, c.pts[j][1] + c.nz[j] * l]; };
     const bow = j => { const [ax, az] = at(j - 3), [bx, bz] = at(j), [ex, ez] = at(j + 3), l1 = hypot(bx - ax, bz - az), l2 = hypot(ex - bx, ez - bz); return wrap(atan2(ez - bz, ex - bx) - atan2(bz - az, bx - ax)) * 2 / (l1 + l2 || 1); };
-    const P = at(i), P1 = at(i + 1), P0 = at(i - 1), hx = P1[0] - P0[0], hz = P1[1] - P0[1], hl = hypot(hx, hz) || 1, tx = hx / hl, tz = hz / hl, lane = off + drift;
+    const P = at(i), P1 = at(i + 1), P0 = at(i - 1), hx = P1[0] - P0[0], hz = P1[1] - P0[1], hl = hypot(hx, hz) || 1, tx = hx / hl, tz = hz / hl, lane = off + drift + lean;
     const ex = v.x - P[0], ez = v.z - P[1], slide = v.vx * -tz + v.vz * tx, face = -sin(v.yaw) * tx - cos(v.yaw) * tz, s = max(fwd, 0), out = abs(unit.lat) - c.hw; err = ex * -tz + ez * tx;
     const m = s * 0.13 / c.ds, a = Math.floor(m), kk = bow(i + a) * (1 - m + a) + bow(i + a + 1) * (m - a), hold = max(v.most || ref, 3); let ay, tight = 99;      // ay: wanted sideways push, positive to the right
     if (!miss && s > 5 && abs(err) < 9 && face > 0.6) { const w = clamp(sqrt(hold / 4.5), 1.2, 2.6) * (0.8 + 0.2 * skill); ay = kk * s * s - clamp(w * w * err, -0.45 * hold, 0.45 * hold) - 1.9 * w * slide * clamp(1.4 - s / 160, 0.8, 1.4); }
@@ -335,15 +348,15 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
       ay = -(abs(al) > 1.5 ? sign(al) / 9.6 : 2 * sin(al) / max(hypot(qx, qz), 3)) * max(s, 3) ** 2; }
     const full = min(tan(F.steer) / F.base * max(s, 3) ** 2, hold * 0.97), cmd = clamp(ay / full, -1, 1); inp.steer += clamp(cmd - inp.steer, -(7 + 4 * skill) * h, (7 + 4 * skill) * h);
     // speed: the plan a moment ahead, less with less grip, off the line, behind a slower car, or beside the road
-    const t = s * (0.05 + 0.10 * (1 - skill)) / c.ds, i1 = Math.floor(t), pl = c2 => plan[c.ix(c2)], bend = abs(c.k[c.ix(i + 3)]); let ffc = 0, vt = min(pl(i), pl(i + i1) * (1 - t + i1) + pl(i + i1 + 1) * (t - i1)) * (q < 1 ? sqrt(q) : 1) * (1 + mood) * (1 - min(0.12, abs(lane) * bend * 1.8));
+    const t = s * (0.05 + 0.10 * (1 - skill)) / c.ds, i1 = Math.floor(t), pl = fast, bend = abs(c.k[c.ix(i + 3)]); let ffc = 0, vt = min(pl(i), pl(i + i1) * (1 - t + i1) + pl(i + i1 + 1) * (t - i1)) * (q < 1 ? sqrt(q) : 1) * (1 + mood) * (1 - min(0.12, abs(lane) * bend * 1.8));
     const next = pl(i + 2), ff = next < pl(i) && s > next - 3 ? (next * next - pl(i) ** 2) / (4 * c.ds) : 0; vt = min(vt, d.cap ?? 1e9, tight); if (out > 0.5) vt = min(vt, max(14, 34 - 3 * out)); if (abs(err) > 2.5) vt = min(vt, max(12, pl(i) * (1 - 0.05 * (abs(err) - 2.5)))); if (miss) vt = min(vt, unit.behind ? 9 : 13);
     if (stop) vt = min(vt, cool < 24 - 2 * unit.place ? 24 : 0);
     if (vt === d.cap) ffc = d.ff; const e = vt - s, air = FORMULA.drag(s, env), want = e * (2.2 + 1.2 * skill) + min(ff, ffc) * (e < 2 ? 1 : 0) + env.g * (c.y[c.ix(i + 1)] - c.y[c.ix(i - 1)]) / (2 * c.ds);
     if (stop && vt === 0 && s < 1) { inp.gas = inp.brake = 0; inp.handbrake = true; return inp; }
-    if (want > -air * 0.8) { inp.brake = 0; const g = clamp((want + air + 0.4) * F.m * max(s, 8) / (F.P * 0.9), 0, 1); inp.gas += clamp(g - inp.gas, -12 * h, 7 * h); }
+    if (want > -air * 0.8) { inp.brake = 0; const g = clamp((want + air + 0.4) * F.m * max(s, 8) / (F.P * 0.9), 0, mind ? mind.gas : 1); inp.gas += clamp(g - inp.gas, -12 * h, 7 * h); }
     else { inp.gas = 0; inp.brake += clamp(clamp((-want - air) / (F.brake * 9.81), 0, 1) - inp.brake, -12 * h, 12 * h); }
     // boost: on a straight that goes on for 1.5 s, to attack or to defend, otherwise only when the battery is well filled
-    if (inp.gas > 0.95 && s > 32 && !stop) { let run = 99; for (let b = 0; b <= 1.5 * s / c.ds; b += 3) run = min(run, pl(i + b)); const st = v.boost.store, fight = (d.near || []).some(u => u.ahead > 5 && u.ahead < 45 || u.ahead < -5); if (run > s + 6 && st > (d.boosting ? 0.02 : fight ? 0.12 : 0.55 - 0.2 * skill)) { inp.boost = true; } } d.boosting = inp.boost;
+    if (inp.gas > (mind ? 0.65 : 0.95) && s > 32 && !stop) { let run = 99; for (let b = 0; b <= 1.5 * s / c.ds; b += 3) run = min(run, pl(i + b)); const st = v.boost.store, fight = mind && mind.boost ? mind.boost === 'go' : (d.near || []).some(u => u.ahead > 5 && u.ahead < 45 || u.ahead < -5); if (run > s + 6 && st > (d.boosting ? 0.02 : fight ? 0.12 : 0.55 - 0.2 * skill)) { inp.boost = true; } } d.boosting = inp.boost;
     return inp;
   };
   return d;
