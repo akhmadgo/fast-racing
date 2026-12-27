@@ -17,6 +17,7 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | File | What it does |
 |---|---|
 | `main.js` | Owns the loop: loads a world, steps physics, draws, passes results to the menus |
+| `pace.js` | Keeps the picture smooth: how many dots are drawn, less work on a busy computer, everything made ready behind the loading screen |
 | `util.js` | Seeded random numbers and small helpers |
 | `worlds.js` | Settings and sources for each world. Reads heights and returns ground, slope, surface and rocks |
 | `alps.js` | The snow mountain: world numbers, events, houses and nets (runs in Node), then its drawing: snow and ice shader, trees, lift, snowfall. A place brings its own parts as properties of its world object: `look`, `plant`, `finish`, `shade`, `draw`, `words`, `badge`, `picture`, `races` |
@@ -43,6 +44,17 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 3. It draws a blend of the last two steps, so motion is smooth on any screen.
 
 Races step every vehicle, then `race.js`.
+
+## Keeping it smooth
+
+A picture has 16 ms. Aim for 10 ms on the graphics chip and 5 ms of script on a new laptop, so that a busy or older one still keeps up.
+
+- **Nothing new while driving.** Build every mesh, texture and material when the world loads and leave it in the scene, hidden if need be. `G.warm` draws all hidden things once behind the loading screen. Anything made later stops the picture for 20 to 200 ms. A light, a shadow or a `define` that is switched during a race makes three.js build all shaders again; change a uniform instead.
+- **Budget for a world:** under 1.2 million triangles and 350 draw calls a picture, mirror pictures included, with six cars. Merge things that stand still by material, in blocks of 200 to 400 m.
+- **Draw order:** what hides others first (`renderOrder` 0), costly ground and road at 6 to 8, the sky at 9. A world with its own sky sets `userData.sky` on it. Rain, snow and dust are one `Points` or one instanced mesh, never layers over the whole screen.
+- **Size:** `pace.js` alone decides it. Read `G.dots`, not the size of the canvas, and never call `setPixelRatio`.
+- **In code that runs every picture:** no new arrays, vectors or closures, no `getComputedStyle` (use `G.inks()`), no canvas drawing that could be done once. Work over 1 ms is cut into slices, as the grass in `fine.js` is.
+- `G.thrift` is 1 or 2 when the script is too slow. Drawing may then do less. Game logic must never read it.
 
 ## Saved progress
 
