@@ -112,16 +112,16 @@ class Formula extends G.Ground {
     if (this.gear < 0) [gas, brk] = [brk, gas];
     const v = max(ff, 0), road = full && this.gear > 0 && !off ? this.road : null;
     if (full && !off) {
-      // Keys are all or nothing, so the push builds up over 0.14 s when slow and 0.3 s when fast, and goes away sooner. It starts at once.
-      const up = 1 / (0.14 + v / 500), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st > was && was >= 0 ? up : 2.6 * up), dt * (st < was && was <= 0 ? up : 2.6 * up)); st = this.cmd;
-      // On the road, a key turns the car up to 15 degrees (slow) or 5 degrees (fast) away from the way the road goes, instead of ever tighter: letting
+      // Keys are all or nothing, so the push builds up over 0.07 s when slow and 0.15 s when fast, and goes away sooner. It starts at once.
+      const up = 1 / (0.06 + v / 1000), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st > was && was >= 0 ? up : 2.6 * up), dt * (st < was && was <= 0 ? up : 2.6 * up)); st = this.cmd;
+      // On the road, a key turns the car up to 11 degrees (slow) or 4 degrees (fast) away from the way the road goes, instead of ever tighter: letting
       // go makes it run along the road again. With no key the help uses a third of the grip at most, so bends still have to be steered.
       if (road && !this.airborne) { const edge = road.lat * sign(st), way = st * clamp(0.28 - v * 0.0030, 0.085, 0.26) * (edge > 0 ? clamp((road.hw + 0.4 - edge) / 2.6, 0.12, 1) : 1);
-        const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 2.8 * v * (road.turn + way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = 0.34 + 0.66 * min(1, abs(st) * 1.8);
+        const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 4 * v * (road.turn + 0.75 * way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = 0.34 + 0.66 * min(1, abs(st) * 1.8);
         const on = clamp((v - 6) / 6, 0, 1) * clamp((0.75 - abs(road.turn)) / 0.25, 0, 1) * clamp((road.hw + 9 - abs(road.lat)) / 4, 0, 1); st += (clamp(a, -reach, reach) - st) * on; }
     } else if (!u.raw && !off) {
-      // The other two levels leave the steering to the driver. A key still asks for all or nothing, so here too the push builds up over a time that grows with speed; letting go or steering the other way is quick.
-      const up = 1 / (help ? 0.12 + v / 380 : 0.16 + v / 280), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st < was && was <= 0 ? up : 7), dt * (st > was && was >= 0 ? up : 7)); st = this.cmd * (0.72 + 0.28 * abs(this.cmd));
+      // The other two levels leave the steering to the driver. A key still asks for all or nothing, so here too the push builds up over a time that grows with speed (with some help never above 0.23 s); letting go or steering the other way is quick.
+      const back = help ? 7 + 3 * clamp((v - 20) / 20, 0, 1) : 7, up = 1 / (help ? min(0.12 + v / 380, 0.23) : 0.16 + v / 280), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st < was && was <= 0 ? up : back), dt * (st > was && was >= 0 ? up : back)); st = this.cmd * (0.72 + 0.28 * abs(this.cmd));
     } else this.cmd = st;
     if (road && v > (road.car < v ? 3 : 12)) { const over = v - min(road.safe, road.car ?? 99); if (over > 0.5) { this.braking = over > 2; brk = max(brk, clamp(over / 3.5, 0, 1)); gas = 0; } else if (over > -2) gas = min(gas, clamp(0.3 - over * 0.35, 0, 1)); }      // brake help
     this.gas += (gas - this.gas) * min(1, dt / (gas > this.gas ? 0.09 : 0.03)); this.brake += (brk - this.brake) * min(1, dt / 0.05);
