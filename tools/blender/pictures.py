@@ -58,5 +58,4 @@ a = lin(load('asphalt_track/Diffuse.jpg', N)); g = flat(a, 60); g = grey(g); sav
 m = grey(lin(load('asphalt_04/Diffuse.jpg', N))); m = m / blur(m, 200); save((.5 + (blur(m, 1.2) - m.mean()) * 1.1)[::2, ::2], 'wear-c.webp', 82)
 c = lin(load('acg_Grass004/Grass004_2K-JPG_Color.jpg', N)); c = flat(c, 50); info['grass'] = [float(v) for v in c.mean((0, 1))]; save(srgb(c), 'grass-c.webp', 80); save(height('acg_Grass004/Grass004_2K-JPG_Displacement.jpg'), 'grass-h.webp', 74)
 c = lin(load('gravel_floor/Diffuse.jpg', N)); c = flat(c, 60); info['gravel'] = [float(v) for v in c.mean((0, 1))]; save(srgb(c), 'gravel-c.webp', 78); save(height('gravel_floor/Displacement.jpg'), 'gravel-h.webp', 74)
-c = lin(load('concrete_wall_008/Diffuse.jpg', N)); info['concrete'] = [float(v) for v in c.mean((0, 1))]; c = c * .45 + grey(c)[..., None] * .55; save(srgb(c)[::2, ::2], 'concrete-c.webp', 80)
 json.dump(info, open(os.path.join(out, 'pictures.json'), 'w'), indent=1); print(json.dumps(info))

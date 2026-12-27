@@ -26,7 +26,6 @@ All CC0 (public domain dedication). Changed by `tools/blender/pictures.py` and s
 - `asphalt-c.webp`, `asphalt-h.webp`: [asphalt_track](https://polyhaven.com/a/asphalt_track), Poly Haven, CC0.
 - `wear-c.webp`: [asphalt_04](https://polyhaven.com/a/asphalt_04), Poly Haven, CC0.
 - `gravel-c.webp`, `gravel-h.webp`: [gravel_floor](https://polyhaven.com/a/gravel_floor), Poly Haven, CC0.
-- `concrete-c.webp`: [concrete_wall_008](https://polyhaven.com/a/concrete_wall_008), Poly Haven, CC0.
 - `grass-c.webp`, `grass-h.webp`: [Grass004](https://ambientcg.com/view?id=Grass004), ambientCG, CC0.
 - `sky.webp`: [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), Poly Haven, CC0.
 
