@@ -10,7 +10,7 @@ The MIT licence covers the code in this repository. The material below comes fro
 | `alps`, nearby | [swissALTI3D](https://www.swisstopo.admin.ch/en/height-model-swissalti3d), [swissSURFACE3D raster](https://www.swisstopo.admin.ch/en/height-model-swisssurface3d-raster) and [SWISSIMAGE](https://www.swisstopo.admin.ch/en/orthoimage-swissimage-10). Source: Federal Office of Topography swisstopo | [Free to use, also commercially, with the source named](https://www.swisstopo.admin.ch/en/terms-and-conditions) |
 | `alps`, far away | [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/): © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. [Sentinel-2](https://registry.opendata.aws/sentinel-2-l2a-cogs/): contains modified Copernicus Sentinel data 2026 | Free to use with these credits |
 
-Fallowmere (`circuit`) and Port Velane (`harbour`) are made by this game's own code and scripts. Their places, companies and people are invented.
+Fallowmere (`circuit`), Port Velane (`harbour`) and Castelmira (`castelmira`) are made by this game's own code and scripts. Their places, companies and people are invented. The spectators of Castelmira (`data/castelmira/crowd.webp`) are our own figures, made by `tools/blender/townsfolk.py`.
 
 If you own any of this material and something here is wrong, please open an issue.
 
