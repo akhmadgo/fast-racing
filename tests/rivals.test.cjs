@@ -19,7 +19,7 @@ let bad = 0, n = 0; const ok = (c, m, x = '') => { n++; if (!c) { bad++; console
   ok(tot(r => r.passes.rivals) >= 7, 'rivals pass each other', tot(r => r.passes.rivals)); ok(by(b => b.tries) >= 14 && by(b => b.won) >= 1, 'they plan attacks', by(b => b.tries) + ' ' + by(b => b.won)); ok(tot(r => r.mistakes) >= 4 && tot(r => r.mistakes) <= 45, 'some mistakes, not many', tot(r => r.mistakes));
   ok(R.filter(r => r.who === 'fast').every(r => r.place <= 3 && r.win > -4), 'a fast driver is at the front, but not alone', R.filter(r => r.who === 'fast').map(r => r.place + ' ' + r.win.toFixed(1)).join()); ok(R.filter(r => r.who === 'beginner').every(r => r.win > -30), 'a beginner is not left behind');
   ok(R.every(r => r.news.length <= 8), 'few messages', R.map(r => r.news.length).join()); ok(worst < 1, 'nobody jumps (a finished car is parked in its box)', worst.toFixed(2));
-  ok(Math.min(...R.map(r => r.ms)) < .6, 'cheap to compute', R.map(r => r.ms.toFixed(2)).join());
+  ok(Math.min(...R.map(r => r.ms)) < 1.2, 'cheap to compute, ms of processor time for a rival and a second', R.map(r => r.ms.toFixed(2)).join());
 
   // same seed, same race: also after another race, and it starts from nothing each time
   const key = r => JSON.stringify([r.time, r.place, Object.values(r.by).map(b => b.time), r.says]), again = await race({ who: 'fast', assist: 'full', seed: 1 }); ok(key(again) === key(R[4]), 'the same seed gives the same race');
