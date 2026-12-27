@@ -6,7 +6,7 @@ h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}ul,ol{list-style:none}
 h1,h2,h3,.go,.mark{font-weight:800;font-style:italic;letter-spacing:-.015em}
 h2{font-size:clamp(38px,5.4vw,76px);line-height:.95;text-wrap:balance}
 h3{font-size:clamp(25px,2.4vw,34px);line-height:1.05}
-img,video{display:block;max-width:100%}
+img{display:block;max-width:100%;height:auto}
 a{color:inherit;text-underline-offset:4px;text-decoration-thickness:2px;text-decoration-color:var(--car)}
 a:hover{text-decoration-color:currentColor}
 :focus-visible{outline:3px solid #ffb184;outline-offset:3px}
@@ -17,23 +17,23 @@ a:hover{text-decoration-color:currentColor}
 .go.two{background:var(--ink);color:var(--asphalt)}.go.two:hover{background:#fff}
 
 .hero{position:relative;min-height:min(94svh,980px);display:grid;grid-template-rows:auto 1fr;overflow:hidden;isolation:isolate}
-.hero picture img,.hero video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.hero picture{display:contents}.hero picture img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
 .hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(23,24,26,.62),transparent 20%),linear-gradient(72deg,rgba(23,24,26,.9) 8%,rgba(23,24,26,.5) 38%,transparent 62%)}
 .hero nav{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center;padding:16px var(--gut);font-weight:600}
 .hero nav a{text-decoration:none;padding:9px 0}.hero nav a:hover{text-decoration:underline;text-decoration-color:var(--car)}
 .hero nav a:first-of-type{margin-left:auto}
 .hero .copy{align-self:end;padding:40px var(--gut) clamp(40px,7vh,84px)}
 .hero h1{font-size:clamp(72px,13.5vw,210px);line-height:.8;letter-spacing:-.03em;margin-left:-.03em}
-.hero p{font-size:clamp(19px,1.7vw,24px);line-height:1.4;max-width:33ch;margin:clamp(20px,3vh,32px) 0 26px}
+.hero p{font-size:clamp(19px,1.7vw,24px);line-height:1.4;max-width:33ch;margin:clamp(28px,4.4vh,46px) 0 26px}
 .btns{display:flex;flex-wrap:wrap;gap:12px}
 
-section{padding:clamp(64px,9vw,132px) var(--gut)}
+section{padding:clamp(60px,8vw,116px) var(--gut)}
 .lead{max-width:56ch;margin-top:18px;color:var(--dim);font-size:19px}
 .tracks{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:clamp(36px,4vw,64px) clamp(16px,2vw,28px);margin-top:clamp(32px,4vw,56px)}
 .tracks li:nth-child(4n+1),.tracks li:nth-child(4n){grid-column:span 7}.tracks li:nth-child(4n+2),.tracks li:nth-child(4n+3){grid-column:span 5}
 .pic{position:relative;background:#26282b;overflow:hidden;border-radius:4px;height:clamp(230px,31vw,470px)}
 .pic img{width:100%;height:100%;object-fit:cover}
-.pic svg{position:absolute;right:16px;top:14px;width:clamp(76px,8vw,120px);height:auto;fill:none;stroke:#fff;stroke-width:3.4;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 1px 5px rgba(0,0,0,.75))}
+.pic svg{position:absolute;right:16px;top:14px;height:clamp(56px,6vw,88px);width:auto;fill:none;stroke:#fff;stroke-width:3.4;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 1px 5px rgba(0,0,0,.75))}
 .tracks h3{margin-top:18px}.tracks p{color:var(--dim);max-width:52ch;margin-top:6px}
 
 .paper{background:var(--paper);color:#1c1b19}.paper .lead{color:#54504a}.paper :focus-visible{outline-color:#9c2b0c}
@@ -43,6 +43,8 @@ section{padding:clamp(64px,9vw,132px) var(--gut)}
 .rivals h3{margin:16px 0 6px}.rivals p{font-size:17px;line-height:1.45;color:#45413b}
 
 .keys{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:40px clamp(32px,6vw,100px);align-items:center}
+.view{grid-column:1/-1;margin:clamp(8px,2vw,28px) calc(-1*var(--gut)) 0}.view img{width:100%}
+.keys{padding-bottom:0}
 .cap{display:grid;grid-template-columns:repeat(3,104px) 34px 150px;grid-auto-rows:104px;gap:9px}
 .cap div{background:var(--ink);color:#17181a;border-radius:9px;box-shadow:0 5px 0 #8f8b82;padding:9px 12px;display:flex;flex-direction:column;justify-content:space-between;font-size:15px;font-weight:600;line-height:1.1}
 .cap b{font-size:28px;line-height:1}.cap .up{grid-area:1/2}.cap .l{grid-area:2/1}.cap .d{grid-area:2/2}.cap .r{grid-area:2/3}.cap .sh{grid-area:2/5;background:var(--car)}

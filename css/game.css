@@ -11,8 +11,8 @@ h2{font-size:20px;line-height:1.2;font-weight:600}
 button,input{font:inherit;color:inherit}
 button{min-height:44px;border:0;border-radius:8px;background:var(--soft);padding:0 16px;cursor:pointer;text-align:left}
 button:hover{background:var(--line)}
-button.main{background:var(--ink);color:var(--ground);font-weight:700;font-size:20px;min-height:56px;padding:0 30px;text-align:center}
-button.main:hover{background:#fff}button.main kbd{background:var(--ground);color:var(--ink);box-shadow:none}
+button.main{background:var(--car);color:#17110d;font-weight:800;font-style:italic;font-size:22px;min-height:56px;padding:0 30px;text-align:center}
+button.main:hover{background:#ff7148}button.main kbd{background:var(--ground);color:var(--ink);box-shadow:none}
 button.text{background:none;padding:0 12px;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}button.text:hover{text-decoration-color:currentColor}
 :focus-visible{outline:3px solid var(--hot);outline-offset:3px}
 h1:focus{outline:0}
