@@ -80,13 +80,14 @@ function shrubGeo(T) { const p = [], n = [], u = [], ix = [], r = G.rng(8), N = 
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(u, 2)); g.setIndex(ix); return g; }
 
 G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
-  const T = G.THREE, W = G.WORLDS[id], junk = [], own = o => (junk.push(o), o), fine = G.Fine?.wanted(id) ? await G.Fine.load(R, p => onProgress(.6 * p)) : null, F = G.Fine;       // fine: the detailed look of the circuit (fine.js), or null
+  if (G.WORLDS[id].look) { LOOK[id] = G.WORLDS[id].look; DUST[id] = LOOK[id].dust; }                  // a world that brings its own light (js/harbour.js)
+  const T = G.THREE, W = G.WORLDS[id], K = W.circuit, junk = [], own = o => (junk.push(o), o), fine = G.Fine?.wanted(id) ? await G.Fine.load(R, p => onProgress(.6 * p)) : null, F = G.Fine;       // fine: the detailed look of the circuit (fine.js), or null
   const L = fine ? { ...LOOK[id], exp: 1, sun: [new T.Color(...fine.sun[0]), fine.sun[1]], hemi: [new T.Color(...fine.info.sky.irradiance), new T.Color(.20, .24, .14), 1], env: 1, clouds: false, disc: .99999, discC: [60, 56, 50] } : LOOK[id];
   // ---------- load ----------
   const got = {}, size = {}, est = { 'height.png': 2.5e6, 'height-far.png': 4e5, 'ground.jpg': 2e6, 'ground-far.jpg': 2.5e5 };
   const grab = async path => { const k = path.split('/').pop(), r = await fetch(path); if (!r.ok) throw Error(path + ' ' + r.status); size[k] = +r.headers.get('content-length') || est[k]; got[k] = 0; const rd = r.body.getReader(), parts = [];
     for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got[k] += value.length; let a = 0, b = 0; for (const n in est) { const z = size[n] || est[n]; a += Math.min(got[n] || 0, z); b += z; } onProgress(.8 * a / b); } return new Blob(parts); };
-  const made = W.build && G.Circuit.pictures(), jpg = async f => createImageBitmap(await grab(`data/${id}/${f}`), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const made = W.build && K.pictures(), jpg = async f => createImageBitmap(await grab(`data/${id}/${f}`), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const [data, iG, iF] = await Promise.all([G.worldData(id, async p => G.unpng(await (await grab(p)).arrayBuffer())), made ? made[0] : jpg('ground.jpg'), made ? made[1] : jpg('ground-far.jpg')]);
   const HD = data.D || data.H, { H, HF, N, S, NF, SF, HALF, ground } = data; onProgress(.84); await tick();
 
@@ -128,20 +129,20 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
 
   // ---------- textures ----------
   const aniso = Math.min(8, R.capabilities.getMaxAnisotropy()), tex = (t, rep, srgb) => { t.wrapS = t.wrapT = rep ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.flipY = false; if (srgb) t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true; return own(t); };
-  const sv = SUN.toArray(), lightMap = bake(H, N, S, sv, el, L.pen, data.soft); if (made) G.Circuit.stampShade(lightMap, data, sv); const pic = i => made ? new T.DataTexture(i.data, i.w, i.h) : new T.Texture(i), tN = tex(new T.DataTexture(lightMap, N, N)); await tick(); onProgress(.89);
+  const sv = SUN.toArray(), lightMap = bake(H, N, S, sv, el, L.pen, data.soft); if (made) K.stampShade(lightMap, data, sv); const pic = i => made ? new T.DataTexture(i.data, i.w, i.h) : new T.Texture(i), tN = tex(new T.DataTexture(lightMap, N, N)); await tick(); onProgress(.89);
   const tNF = tex(new T.DataTexture(bake(HF, NF, SF, sv, el, 12, null), NF, NF)), tO = tex(new T.DataTexture(hollow(H, N, 9, .22), N, N, T.RedFormat)), tG = tex(pic(iG), false, !L.gray), tF = tex(pic(iF), false, !L.gray); await tick();
   const P = G._pat ||= patterns(), dt = d => tex(new T.DataTexture(d, 512, 512), true), tD = dt(P.soil), tA = dt(id === 'moon' ? P.crater : P.ripple), tB = dt(P.pebble); onProgress(.94); await tick();
 
   // ---------- ground material ----------
   // kind: 'near' map pieces, 'far' ring, 'dent' overlays, 'own' = for meshes other files draw over the ground (they bring vertex normals)
-  const X = L.turf && (fine ? F.GLSL(G.Circuit.T.L) : G.Circuit.GLSL), ND = 6, dentU = { value: Array.from({ length: ND }, () => new T.Vector3(0, 0, 0)) }, holeU = { value: new T.Vector4(1, 1, 0, 0) }, airless = !s;
+  const X = L.turf && (fine ? F.GLSL(G.Circuit.T.L) : K.GLSL), ND = 6, dentU = { value: Array.from({ length: ND }, () => new T.Vector3(0, 0, 0)) }, holeU = { value: new T.Vector4(1, 1, 0, 0) }, airless = !s;
   const SOIL = L.soil ? `vec3 soil(vec3 c){float a=c.r;${L.soil}return k;}` : 'vec3 soil(vec3 c){return c;}';
   const LIGHT = fine ? 0 : `reflectedLight.directDiffuse*=${L.shade ? `mix(${L.shade.toFixed(2)},1.,lit)` : 'lit'}${airless ? '*moonK' : ''};reflectedLight.indirectDiffuse*=1.-${L.ao.toFixed(2)}*hol;`;
   // Moon: Lommel-Seeliger reflection with a bright spot opposite the sun, as real lunar dust has
   const MOONK = airless ? `float m0=max(dot(normal,directionalLights[0].direction),0.),mv=max(dot(normal,normalize(vViewPosition)),0.),cg=dot(normalize(vViewPosition),directionalLights[0].direction),moonK=1.05/(m0+mv+.12)*(.62+.38*cg*cg*step(0.,cg)+.55*exp(-acos(clamp(cg,-1.,1.))*9.));` : '';
   const HOLE = 'if(wp.x>hole.x&&wp.z>hole.y&&wp.x<hole.z&&wp.z<hole.w)discard;';
   function mat(kind, map, more) { const std = !!fine && kind === 'road', blade = kind === 'blade', m = own(std ? new T.MeshStandardMaterial({ fog: false }) : new T.MeshLambertMaterial({ side: blade ? T.DoubleSide : T.FrontSide, fog: false, ...(blade ? { map, alphaToCoverage: true } : {}) })), near = kind !== 'far';
-    m.onBeforeCompile = c => { Object.assign(c.uniforms, FU, more, { wx: WX, tN: { value: near ? tN : tNF }, tG: { value: near ? tG : tF }, tD: { value: tD }, tA: { value: tA }, tB: { value: tB }, tO: { value: tO }, dent: dentU, hole: holeU });
+    m.onBeforeCompile = c => { Object.assign(c.uniforms, FU, more, { wx: WX, tN: { value: near ? tN : tNF }, tG: { value: near ? tG : tF }, tD: { value: tD }, tA: { value: tA }, tB: { value: tB }, tO: { value: tO }, dent: dentU, hole: holeU, ...X?.uniforms });
       c.vertexShader = c.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wp,dn;' + (kind === 'road' ? X.vs : blade ? F.BLADE.vs : '')).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (blade ? F.BLADE.vsMain + 'wp=transformed;dn=normal;' : 'wp=(modelMatrix*vec4(position,1.)).xyz;dn=normal;') + (kind === 'road' ? X.vsMain : ''));
       const col = near ? `${kind === 'near' ? `for(int i=0;i<${ND};i++)if(distance(wp.xz,dent[i].xy)<dent[i].z)discard;` : ''}${kind === 'own' || kind === 'road' ? '' : HOLE}vec2 uv=wp.xz/${(N * S).toFixed(1)}+.5;float dist=distance(wp,cameraPosition);vec3 base=texture2D(tG,uv).rgb;vec4 nt=texture2D(tN,uv);lit=nt.a;hol=texture2D(tO,uv).r;
          vec3 wn;wn.xz=nt.rg*2.-1.;wn.y=sqrt(max(0.,1.-dot(wn.xz,wn.xz)));${kind === 'own' || kind === 'road' ? 'wn=normalize(dn);' : ''}float steep=smoothstep(.93,.86,wn.y),f1=exp(-dist*.003),f2=exp(-dist*.011),f3=exp(-dist*.06);
@@ -226,14 +227,14 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
     for (const b of blocks) b.o.castShadow = !fine && !(h && h.x0 < b.cx + 130 && h.x1 > b.cx - 130 && h.z0 < b.cz + 130 && h.z1 > b.cz - 130); };   // or the sunk copy would shade the pit floor
   const groundMaterial = () => mat('own');
 
-  if (fine) Object.assign(fine, { wx: WX, HAZE }); const extra = made ? G.drawCircuit({ scene, data, mat, own, junk, fine }) : null;                       // the asphalt circuit: road, buildings, crowd, trees
+  if (fine) Object.assign(fine, { wx: WX, HAZE }); const extra = made ? (K.draw || G.drawCircuit)({ scene, data, mat, own, junk, fine, R, sun, hemi }) : null;                       // the asphalt circuit: road, buildings, crowd, trees
   const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), SUN).normalize(), upv = new T.Vector3().crossVectors(SUN, right), f3 = new T.Vector3(), tx = 2 * REACH / 2048, FARC = Math.ceil(FARD * 1.5), cp = new T.Vector3();
   function update(camera, focus, dt = 1 / 60) {
     stepWeather(Math.min(.1, dt || 0)); if (fine) { extra.fine(camera); post.floor = ground(camera.position.x, camera.position.z); }
     if (camera.far < FARC) { camera.far = FARC; camera.updateProjectionMatrix(); }
     camera.getWorldPosition(cp); dome.position.copy(cp); lod(cp.x, cp.z); const F = focus || cp; placeBig(cp.x, cp.z); placeTiny(F.x, F.z); placeGravel(cp.x * .5 + F.x * .5, cp.z * .5 + F.z * .5);
     f3.set(F.x, F.y, F.z); const a = Math.round(f3.dot(right) / tx) * tx, b = Math.round(f3.dot(upv) / tx) * tx, d = f3.dot(SUN); f3.copy(right).multiplyScalar(a).addScaledVector(upv, b).addScaledVector(SUN, d);   // whole texels, so shadows do not crawl
-    sun.target.position.copy(f3); sun.position.copy(f3).addScaledVector(SUN, 1000);
+    sun.target.position.copy(f3); sun.position.copy(f3).addScaledVector(SUN, 1000); extra?.update?.(camera, F, dt);
   }
   function dispose() { setWeather({ dust: 0, storm: 0, flare: 0 }); Object.assign(now, want); applyWeather(); clearDents(); junk.forEach(o => o.dispose && o.dispose()); extra?.dispose?.(); post?.dispose(); fine?.dispose(); sun.dispose(); hemi.dispose(); iG.close(); iF.close(); scene.clear(); }
   const post = fine ? F.post(R) : null; onProgress(1);

@@ -204,7 +204,7 @@ G.makeAudio = () => {
   // ---------- the place ----------
   const near2 = (p, x, z) => hypot(p[0] - x, p[1] - z);
   function place(world, cfg, W, M, p, ev, now, dt) {
-    const e0 = typeof world?.echo === 'function' ? world.echo(L.x, L.z) : world?.echo ?? cfg.echo, tun = clamp(fin(typeof e0 === 'object' && e0 ? e0.tunnel : fin(e0) > .7 ? (e0 - .4) / .6 : 0), 0, 1), str = clamp(fin(typeof e0 === 'object' && e0 ? e0.street : fin(e0)), 0, 1), on = M.far ? 1 : 0;
+    const ec = world?.echo ?? cfg.echo, e0 = typeof ec === 'function' ? ec(L.x, L.z) : ec, tun = clamp(fin(typeof e0 === 'object' && e0 ? e0.tunnel : fin(e0) > .7 ? (e0 - .4) / .6 : 0), 0, 1), str = clamp(fin(typeof e0 === 'object' && e0 ? e0.street : fin(e0)), 0, 1), on = M.far ? 1 : 0;
     for (const [k, w] of [['tunnel', tun * .9 * on], ['street', str * .5 * (1 - tun) * on]]) { const r = A.rooms[k]; if (w > .01) { r.at = now; if (!r.on) { A.send.connect(r.g); r.on = true; } } else if (r.on && now - r.at > 3) { A.send.disconnect(r.g); r.on = false; } S(r.g.gain, w, .09); }
     // a wall within a few metres throws your own noise back
     if (now - fin(A.wallT, -9) > .05) { A.wallT = now; let l = 99, r = 99; const w = on && M !== MEDIUM.mars && world?.walls?.(p.x, p.z, 8); if (w) for (const q of w) { const dx = q.x2 - q.x1, dz = q.z2 - q.z1, t = clamp(((p.x - q.x1) * dx + (p.z - q.z1) * dz) / (dx * dx + dz * dz || 1), 0, 1), X = q.x1 + dx * t - p.x, Z = q.z1 + dz * t - p.z, m = hypot(X, Z), s = X * L.rx + Z * L.rz; if (s < 0) l = min(l, m); else r = min(r, m); }

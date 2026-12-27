@@ -3,7 +3,7 @@ const { fake, player, starts, car, table, roll, ok, done } = require('./net.lib.
 const pct = (a, q) => a.slice().sort((x, y) => x - y)[Math.floor((a.length - 1) * q)] || 0, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 async function room(n, o, laps, bots, skill = [.95, .8, .6]) {
   const net = fake(o), H = player(net, 'Ann', 5000), L = [H]; for (let i = 1; i < n; i++) { L.push(player(net, ['', 'Bo', 'Cy'][i], i * 77777, H)); await roll(net, L, 1200); } L.forEach((p, i) => p.skill = skill[i]);
-  await roll(net, L, 2500); H.s.setup({ event: 'circuit-gp' }); H.s.setup({ laps, bots }); for (const p of L.slice(1)) p.s.setMe({ ready: true }); await roll(net, L, 900); H.s.start(); await roll(net, L, 900); await starts(L); await roll(net, L, 800); return { net, L, H };
+  await roll(net, L, 2500); H.s.setup({ event: process.env.EVENT || 'circuit-gp' }); H.s.setup({ laps, bots }); for (const p of L.slice(1)) p.s.setMe({ ready: true }); await roll(net, L, 900); H.s.start(); await roll(net, L, 900); await starts(L); await roll(net, L, 800); return { net, L, H };
 }
 (async () => {
   if (on('speed')) {                                       // where the others see a car, against where it is at the same moment

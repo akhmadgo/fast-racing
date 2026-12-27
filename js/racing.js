@@ -1,6 +1,6 @@
 // Circuit racing on top of race.js: slipstream, starting lights, qualifying, pit stops, track limits, flags, penalties,
 // lap and sector times, the ghost car of your best lap, and the final classification.
-// Pure: no THREE, no DOM. Only events in the world 'circuit' use it (G.Racing.on(def)); older events never reach this file.
+// Pure: no THREE, no DOM. Only events in a world with a circuit use it (G.Racing.on(def)); older events never reach this file.
 //
 // What it puts on the event:
 //   ev.phase    'quali' | 'race' | 'trial'     ev.run   goes up by one at every (re)start, so the drawing side can reset itself
@@ -26,7 +26,7 @@ const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 
 const HZ = 20;                                    // ghost samples a second
 
 const R = G.Racing = { RULES };
-R.on = def => !!def && def.world === 'circuit' && (def.kind === 'race' || def.kind === 'trial') && def.vehicle !== 'drone';
+R.on = def => !!def && (def.world === 'circuit' || !!G.WORLDS?.[def.world]?.circuit) && (def.kind === 'race' || def.kind === 'trial') && def.vehicle !== 'drone';
 
 // ---------- slipstream ----------
 // How much of the wake of car w reaches car v: [drag help, disturbed air], both 0..1. The wake starts at the tail, spreads and fades.
