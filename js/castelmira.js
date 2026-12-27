@@ -52,8 +52,8 @@ G.WORLDS.castelmira = { id: 'castelmira', name: 'Castelmira', place: 'An invente
   estimates: ['The place is invented: the town, the hill, the road, the corner names, the buildings and every company name on the boards.', 'Road width (13 to 15 m), wall distance (2 to 4 m), kerb height (5 cm) and the pit lane limit (80 km/h) are our choices.', 'The pale stone road in the square grips like the asphalt around it.'] };
 const base = { world: 'castelmira', closed: true, points: C.points, width: 12, gates: 16, needs: 0, vehicle: 'formula' };
 G.WORLDS.castelmira.events = [
-  { ...base, id: 'castelmira-gp', kind: 'race', name: 'Castelmira harbour race', brief: 'Race two laps of the harbour and the hill in the single-seater against five rivals.', laps: 2, rivals: [['mira', .9], ['kesi', .72], ['nadia', .55], ['rafa', .38], ['ilya', .2]], unit: 'place', medals: { gold: 1, silver: 2, bronze: 3 }, limit: 600, grid: 1, levels: { full: [.42, .36, .30, .24, .18], some: [0, -.2, -.4, -.65, -.9], off: [.1, -.1, -.35, -.6, -.9] } },
-  { ...base, id: 'castelmira-trial', kind: 'trial', name: 'One lap in the sun', brief: 'Drive one lap of the harbour and the hill in the single-seater as fast as you can, from a rolling start.', laps: 1, rivals: [], unit: 's', medals: { gold: 72, silver: 84, bronze: 108 }, limit: 420, flying: 300 }];
+  { ...base, id: 'castelmira-gp', kind: 'race', name: 'Castelmira harbour race', brief: 'Race two laps of the harbour and the hill in the single-seater against five rivals.', laps: 2, rivals: [['mira', .9], ['kesi', .72], ['nadia', .55], ['rafa', .38], ['ilya', .2]], unit: 'place', medals: { gold: 1, silver: 2, bronze: 3 }, limit: 600, grid: 1, levels: { full: [.42, .36, .30, .24, .18], some: [.32, .26, .2, .14, .08], off: [.6, .54, .47, .4, .33] } },
+  { ...base, id: 'castelmira-trial', kind: 'trial', name: 'One lap in the sun', brief: 'Drive one lap of the harbour and the hill in the single-seater as fast as you can, from a rolling start.', laps: 1, rivals: [], unit: 's', medals: { gold: 68, silver: 82, bronze: 105 }, limit: 420, flying: 300 }];
 }
 // ============================================================ drawing ============================================================
 // Light: one low sun. Its long shadows come from one map of the town (field below, 1 m a dot), worked out when the town is built: how high the shade
@@ -147,7 +147,7 @@ C.GLSL = { uniforms: uni,
     if(e>W-.4)k*=.6;
    }
    wn.xz+=(texture2D(tD,p.xz*2.7).rg-.5)*.16*f2+(texture2D(tD,p.xz*.33).rg-.5)*.05*f1;gloss=stone>.5?.55:.42;gloss=mix(gloss,${AIR0.wetRoad.gloss.toFixed(2)},uWet);return k*mix(1.,${AIR0.wetRoad.dark.toFixed(2)},uWet);}`,
-  after: `{vec3 v0=normalize(wp-cameraPosition),r0=reflect(v0,normalize(vec3(wn.x,wn.y*1.4,wn.z)));float fr=.04+.6*pow(1.-clamp(-v0.y,0.,1.),4.);gl_FragColor.rgb+=uSC*pow(max(dot(r0,${glv(SUN)}),0.),22.)*fr*gloss*lit*1.6+uHo*fr*gloss*.35*(1.-hol);}`
+  after: `{vec3 v0=normalize(wp-cameraPosition),r0=reflect(v0,normalize(vec3(wn.x,wn.y*1.4,wn.z)));float fr=.04+.6*pow(1.-clamp(-v0.y,0.,1.),4.);gl_FragColor.rgb+=uSC*pow(max(dot(r0,${glv(SUN)}),0.),30.)*fr*gloss*lit*mix(.95,1.6,uWet)+uHo*fr*gloss*mix(.24,.35,uWet)*(1.-hol);}`
 };
 C.stampShade = () => {}; C.makeGuide = () => null;
 // Colour of the ground: paving in the town, dry grass and olive scrub outside it, sand by the water. Near: 3 m a dot. Far: 60 m a dot.
