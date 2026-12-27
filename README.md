@@ -1,6 +1,6 @@
 <h1 align="center"><a href="https://akhmadgo.github.io/fast-racing/"><img src="docs/banner.jpg" width="1280" alt="Fast Racing. An orange single-seater at speed on an asphalt circuit"></a></h1>
 
-[![Watch the trailer, 59 seconds](docs/trailer.jpg)](https://akhmadgo.github.io/fast-racing/data/site/trailer.mp4)
+[![Watch the trailer, 56 seconds](docs/trailer.jpg)](https://akhmadgo.github.io/fast-racing/data/site/trailer.mp4)
 
 A free car racing game that runs in the browser. Drive a single-seater against five rivals who each race in their own way, or race your friends with a link.
 
