@@ -139,8 +139,8 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
   // Moon: Lommel-Seeliger reflection with a bright spot opposite the sun, as real lunar dust has
   const MOONK = airless ? `float m0=max(dot(normal,directionalLights[0].direction),0.),mv=max(dot(normal,normalize(vViewPosition)),0.),cg=dot(normalize(vViewPosition),directionalLights[0].direction),moonK=1.05/(m0+mv+.12)*(.62+.38*cg*cg*step(0.,cg)+.55*exp(-acos(clamp(cg,-1.,1.))*9.));` : '';
   const HOLE = 'if(wp.x>hole.x&&wp.z>hole.y&&wp.x<hole.z&&wp.z<hole.w)discard;';
-  function mat(kind, map) { const std = !!fine && kind === 'road', blade = kind === 'blade', m = own(std ? new T.MeshStandardMaterial({ fog: false }) : new T.MeshLambertMaterial({ side: blade ? T.DoubleSide : T.FrontSide, fog: false, ...(blade ? { map, alphaToCoverage: true } : {}) })), near = kind !== 'far';
-    m.onBeforeCompile = c => { Object.assign(c.uniforms, FU, { wx: WX, tN: { value: near ? tN : tNF }, tG: { value: near ? tG : tF }, tD: { value: tD }, tA: { value: tA }, tB: { value: tB }, tO: { value: tO }, dent: dentU, hole: holeU });
+  function mat(kind, map, more) { const std = !!fine && kind === 'road', blade = kind === 'blade', m = own(std ? new T.MeshStandardMaterial({ fog: false }) : new T.MeshLambertMaterial({ side: blade ? T.DoubleSide : T.FrontSide, fog: false, ...(blade ? { map, alphaToCoverage: true } : {}) })), near = kind !== 'far';
+    m.onBeforeCompile = c => { Object.assign(c.uniforms, FU, more, { wx: WX, tN: { value: near ? tN : tNF }, tG: { value: near ? tG : tF }, tD: { value: tD }, tA: { value: tA }, tB: { value: tB }, tO: { value: tO }, dent: dentU, hole: holeU });
       c.vertexShader = c.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wp,dn;' + (kind === 'road' ? X.vs : blade ? F.BLADE.vs : '')).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (blade ? F.BLADE.vsMain + 'wp=transformed;dn=normal;' : 'wp=(modelMatrix*vec4(position,1.)).xyz;dn=normal;') + (kind === 'road' ? X.vsMain : ''));
       const col = near ? `${kind === 'near' ? `for(int i=0;i<${ND};i++)if(distance(wp.xz,dent[i].xy)<dent[i].z)discard;` : ''}${kind === 'own' || kind === 'road' ? '' : HOLE}vec2 uv=wp.xz/${(N * S).toFixed(1)}+.5;float dist=distance(wp,cameraPosition);vec3 base=texture2D(tG,uv).rgb;vec4 nt=texture2D(tN,uv);lit=nt.a;hol=texture2D(tO,uv).r;
          vec3 wn;wn.xz=nt.rg*2.-1.;wn.y=sqrt(max(0.,1.-dot(wn.xz,wn.xz)));${kind === 'own' || kind === 'road' ? 'wn=normalize(dn);' : ''}float steep=smoothstep(.93,.86,wn.y),f1=exp(-dist*.003),f2=exp(-dist*.011),f3=exp(-dist*.06);
@@ -236,6 +236,6 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
   }
   function dispose() { setWeather({ dust: 0, storm: 0, flare: 0 }); Object.assign(now, want); applyWeather(); clearDents(); junk.forEach(o => o.dispose && o.dispose()); extra?.dispose?.(); post?.dispose(); fine?.dispose(); sun.dispose(); hemi.dispose(); iG.close(); iF.close(); scene.clear(); }
   const post = fine ? F.post(R) : null; onProgress(1);
-  return { ...data, id, cfg: W, scene, fine: !!fine, asked: !!G.Fine?.wanted(id), draw: camera => fine ? post.render(scene, camera) : R.render(scene, camera), update, setWeather, dig, clearDents, setHole, groundMaterial, dispose, sun, hemi, sunDir: SUN, far: FARC, setLights: extra?.setLights };
+  return { ...data, id, cfg: W, scene, fine: !!fine, asked: !!G.Fine?.wanted(id), draw: camera => fine ? post.render(scene, camera) : R.render(scene, camera), tune: camera => post?.tune(scene, camera), post, update, setWeather, dig, clearDents, setHole, groundMaterial, dispose, sun, hemi, sunDir: SUN, far: FARC, setLights: extra?.setLights, stretches: extra?.stretches };
 };
 }
