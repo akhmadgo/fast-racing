@@ -1,0 +1,27 @@
+// The computer rivals of the single-seater (js/rivals.js): close racing, no rough driving, five different characters, same seed same race. node tests/rivals.test.cjs
+// A short version of tools/rivals.cjs, which measures many more races.
+const { race, L, sum } = require('./rivals.lib.cjs');
+let bad = 0, n = 0; const ok = (c, m, x = '') => { n++; if (!c) { bad++; console.log('FAIL', m, x); } };
+(async () => {
+  // characters: every driver has one, and no two are alike
+  const list = Object.entries(G.RIVALS), gp = G.EVENTS.find(e => e.id === 'circuit-gp'); ok(gp.rivals.every(([id]) => G.RIVALS[id] && G.DRIVERS[id]), 'every rival of the race has a character');
+  const top = k => list.slice().sort((a, b) => b[1][k] - a[1][k])[0][0], low = k => list.slice().sort((a, b) => a[1][k] - b[1][k])[0][0];
+  ok(top('late') === 'mira' && top('cut') === 'kesi' && top('fast') === 'nadia' && low('nerve') === 'nadia' && top('defend') === 'rafa' && top('room') === 'ilya' && low('attack') === 'ilya', 'the characters fit what the game says about the drivers');
+
+  const near = [], R = []; let worst = 0;
+  const plan = [['beginner', 'full', 1], ['beginner', 'full', 2], ['medium', 'full', 1], ['medium', 'full', 2], ['fast', 'full', 1], ['fast', 'some', 2], ['fast', 'off', 1]];
+  for (const [who, assist, seed] of plan) { const at = new Map(), r = await race({ who, assist, seed, watch: ev => { for (const u of ev.units) { const v = u.vehicle, k = at.get(u); if (k && !u.gone && !v.hits?.length) worst = Math.max(worst, Math.hypot(v.x - k[0], v.z - k[1])); at.set(u, [v.x, v.z]); } } }); R.push(r);
+    console.log(`${who}, help ${assist}, seed ${seed}: place ${r.place}, within 3 s ${(r.close * 100).toFixed(0)}%, passes ${r.passes.rivals}/${r.passes.gained}/${r.passes.lost}, touches ${r.touches.rivals}/${r.touches.me} (by rivals ${r.touches.byRival}), mistakes ${r.mistakes}, ${r.ms.toFixed(2)} ms`); }
+  const tot = f => sum(R.map(f)), by = f => tot(r => sum(Object.values(r.by).map(f)));
+  ok(R.every(r => r.time && r.place >= 1), 'the player finishes'); ok(tot(r => r.retired) === 0, 'no rival drops out'); ok(tot(r => r.crashes) <= 1, 'rivals do not crash', tot(r => r.crashes));
+  ok(tot(r => r.close) / R.length > .85, 'a car is within 3 s for most of the race', tot(r => r.close) / R.length);
+  ok(tot(r => r.touches.byRival) <= 2, 'rivals do not drive into the player', tot(r => r.touches.byRival)); ok(tot(r => r.touches.rivals) <= 4, 'rivals do not drive into each other', tot(r => r.touches.rivals)); ok(tot(r => r.touches.start) <= 3, 'a clean start', tot(r => r.touches.start));
+  ok(tot(r => r.passes.rivals) >= 7, 'rivals pass each other', tot(r => r.passes.rivals)); ok(by(b => b.tries) >= 14 && by(b => b.won) >= 1, 'they plan attacks', by(b => b.tries) + ' ' + by(b => b.won)); ok(tot(r => r.mistakes) >= 4 && tot(r => r.mistakes) <= 45, 'some mistakes, not many', tot(r => r.mistakes));
+  ok(R.filter(r => r.who === 'fast').every(r => r.place <= 3 && r.win > -4), 'a fast driver is at the front, but not alone', R.filter(r => r.who === 'fast').map(r => r.place + ' ' + r.win.toFixed(1)).join()); ok(R.filter(r => r.who === 'beginner').every(r => r.win > -30), 'a beginner is not left behind');
+  ok(R.every(r => r.news.length <= 8), 'few messages', R.map(r => r.news.length).join()); ok(worst < 1, 'nobody jumps (a finished car is parked in its box)', worst.toFixed(2));
+  ok(Math.min(...R.map(r => r.ms)) < .6, 'cheap to compute', R.map(r => r.ms.toFixed(2)).join());
+
+  // same seed, same race: also after another race, and it starts from nothing each time
+  const key = r => JSON.stringify([r.time, r.place, Object.values(r.by).map(b => b.time), r.says]), again = await race({ who: 'fast', assist: 'full', seed: 1 }); ok(key(again) === key(R[4]), 'the same seed gives the same race');
+  console.log(bad ? `${bad} of ${n} rival checks failed` : `rivals: ${n} checks passed`); process.exit(bad ? 1 : 0);
+})();
