@@ -1,5 +1,5 @@
 // Checks the asphalt circuit in Node: shape, heights, surfaces, walls, pit lane, grid, speed of the lookups. node tests/circuit.test.cjs
-const path = require('path'), root = path.join(__dirname, '..'); for (const f of ['util', 'sim', 'worlds', 'circuit', 'ground', 'race', 'events']) require(path.join(root, 'js', f + '.js'));
+const path = require('path'), root = path.join(__dirname, '..'); for (const f of ['util', 'worlds', 'circuit', 'ground', 'race', 'events']) require(path.join(root, 'js', f + '.js'));
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; console.log('  FAIL ' + m); } }, rep = [], H = Math.hypot;
 (async () => {
   let t = performance.now(); const w = await G.worldData('circuit'), load = performance.now() - t, C = G.Circuit, { T, P, place, at } = C, tr = w.track, r = G.rng(5); ok(load < 4000, 'loads in ' + load);

@@ -1,5 +1,5 @@
 // Checks the night street circuit in Node: lap, width, walls, escape roads, tunnel and bridge, grid, road mesh, events. node tests/harbour.test.cjs
-const path = require('path'), root = path.join(__dirname, '..'); for (const f of ['util', 'sim', 'worlds', 'circuit', 'harbour', 'ground', 'formula', 'race', 'events']) require(path.join(root, 'js', f + '.js'));
+const path = require('path'), root = path.join(__dirname, '..'); for (const f of ['util', 'worlds', 'circuit', 'harbour', 'ground', 'formula', 'race', 'events']) require(path.join(root, 'js', f + '.js'));
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; console.log('  FAIL ' + m); } }, H = Math.hypot;
 (async () => {
   const w = await G.worldData('harbour'), C = G.WORLDS.harbour.circuit, { T, P, place, at, near, corners = T.corners } = C; let k = 0, grade = 0, crest = 0, wall = 1e9, hw = 1e9;

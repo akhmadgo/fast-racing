@@ -1,7 +1,7 @@
 const fs = require('fs'), path = require('path'), readPng = require('./readpng.cjs'); const root = path.join(__dirname, '..');
 for (const f of ['util', 'worlds', 'race', 'events', 'alps']) require(path.join(root, 'js', f + '.js'));
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; console.log('  FAIL ' + m); } };
-(async () => { for (const id of ['mars', 'moon', 'earth', 'titan', 'proxima', 'alps']) { const W = G.WORLDS[id], t0 = performance.now(), w = await G.worldData(id, readPng), ms = performance.now() - t0, r = G.rng(5), P = () => (r() * 2 - 1) * 1480;
+(async () => { for (const id of ['earth', 'alps']) { const W = G.WORLDS[id], t0 = performance.now(), w = await G.worldData(id, readPng), ms = performance.now() - t0, r = G.rng(5), P = () => (r() * 2 - 1) * 1480;
   ok(w.H.every(Number.isFinite) && w.HF.every(Number.isFinite), id + ' heights finite'); let jump = 0, lo = 1e9, hi = -1e9, sl = [], s0 = 1, s1 = 0, n = 0;
   for (let i = 0; i < 40000; i++) { const x = P(), z = P(), h = w.ground(x, z), a = r() * 6.283, d = Math.abs(w.ground(x + Math.cos(a) * .001, z + Math.sin(a) * .001) - h); jump = Math.max(jump, d); lo = Math.min(lo, h); hi = Math.max(hi, h);
     const q = w.normal(x, z); if (Math.abs(Math.hypot(...q) - 1) > 1e-6 || !(q[1] > 0)) n++; sl.push(Math.acos(q[1]) * 57.3); const s = w.surface(x, z); s0 = Math.min(s0, s.soft); s1 = Math.max(s1, s.soft); if (!(s.mu > (id === 'alps' ? .15 : .3) && s.mu < 1 && s.roll > .01 && s.roll < .3 && s.soft >= 0 && s.soft <= 1)) n++; }

@@ -22,41 +22,32 @@ function logic() {
   T('back on the track', () => { const ev = make({ ...race, rivals: [], rescue: (e, u) => [e.course.pts[9][0], e.course.pts[9][1], e.course.yawC[9], 6] }), go = driveTo(ev); go(3.01, stop); const p = ev.course.at(60, 40); ev.player.reset(p[0], p[1], 0); go(4, { gas: 0 }); ok(!ev.units[0].missed && Math.abs(ev.units[0].lat) < 4 && ev.next === 1, 'an event with rescue puts a lost car back: lat ' + ev.units[0].lat); });
   T('restart', () => { const ev = make(race); const go = driveTo(ev); go(20, e => e.autopilot(.97)); ev.restart(); ok(ev.state === 'countdown' && ev.clock === 0 && ev.next === 1 && ev.lap === 1 && !ev.result && ev.units.every(u => u.vehicle.speed === 0), 'restart must reset everything'); const run = () => { ev.restart(); for (let i = 0; i < 120 * 30; i++) ev.step(1 / 120, ev.autopilot(.8)); return ev.units.map(u => u.vehicle.x.toFixed(6)).join(); }; ok(run() === run(), 'same seed must give the same race'); });
   T('time limit', () => { const ev = make({ ...race, limit: 5 }); driveTo(ev)(9, stop); ok(ev.state === 'done' && ev.result.medal === null && /Time is up/.test(ev.result.why), 'must end without a medal'); });
-  T('jump', () => {
-    const lip = z => { const s = -z; return s < 100 ? Math.max(0, s - 60) * .15 : Math.max(0, 6 - (s - 100) * .5); }, d2 = S.flat((x, z) => lip(z)); const def = { id: 'j', world: 't', kind: 'jump', vehicle: 'quad', points: [[0, 30], [0, 0], [0, -100], [0, -200], [0, -300]], startS: 20, rampS: 105, unit: 'm', medals: { gold: 20, silver: 14, bronze: 6 }, limit: 60 };
-    let ev = G.makeEvent(def, { data: d2, env: G.WORLDS.t, seed: 1 }), from = null, to = null, was = false; driveTo(ev, e => { const v = e.player; if (v.airborne && !was) from = [v.x, v.z]; if (!v.airborne && was && !to && Math.hypot(v.x - from[0], v.z - from[1]) > 3) to = [v.x, v.z]; was = v.airborne; })(40, e => e.autopilot(.97));
-    ok(ev.state === 'done' && ev.result.value > 6, 'a jump must be measured: ' + JSON.stringify(ev.result)); ok(to && Math.abs(ev.result.value - Math.hypot(to[0] - from[0], to[1] - from[1])) < .2, 'distance must match the flight'); ok(ev.result.medal === G.medalFor(def, ev.result.value), 'medal');
-    ev = G.makeEvent(def, { data: d2, env: G.WORLDS.t, seed: 1 }); let air = 0; driveTo(ev, e => { const v = e.player; if (v.airborne) air++; else if (air > 60 && e.state === 'running') { v.state = 'crashed'; } })(40, e => e.autopilot(.97)); ok(ev.result && ev.result.medal === null && /upright/.test(ev.result.why), 'a crash landing must not count'); });
-  T('landing and delivery', () => { for (const [d, w] of [[{ id: 'l', kind: 'land', unit: 'm', medals: { gold: 1, silver: 2.5, bronze: 6 }, points: [[0, 0], [90, 10]] }, 'm'], [{ id: 'd', kind: 'deliver', unit: 's', medals: { gold: 60, silver: 90, bronze: 140 }, points: [[0, 0], [90, 10], [20, 80]] }, 's']]) { const ev = make({ world: 't', vehicle: 'drone', ...d }); driveTo(ev)(150, e => e.state === 'done' ? null : e.autopilot(.97)); ok(ev.result && ev.result.medal === 'gold', d.kind + ' autopilot: ' + JSON.stringify(ev.result)); } });
   T('career', () => {
     const mem = {}; Object.defineProperty(globalThis, 'localStorage', { value: { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); } }, configurable: true, writable: true });
-    G.EVENTS = [{ id: 'a', kind: 'trial', unit: 's', medals: { gold: 10, silver: 20, bronze: 30 }, needs: 0 }, { id: 'b', kind: 'race', unit: 'place', medals: place, needs: 2 }, { id: 'j', kind: 'jump', unit: 'm', medals: { gold: 30, silver: 20, bronze: 10 }, needs: 4 }, { id: 'f', kind: 'free', medals: null, needs: 0 }];
-    const C = G.Career; C.reset(); ok(C.points() === 0 && C.unlocked('a') && !C.unlocked('b') && C.unlocked('f') && C.next().id === 'a', 'start state');
-    let r = C.record('a', { medal: 'bronze', value: 25, time: 25, place: 1 }); ok(r.newBest && !r.unlocked.length && C.points() === 1, 'bronze gives 1'); r = C.record('a', { medal: 'gold', value: 9, time: 9, place: 1 }); ok(r.newBest && r.unlocked.join() === 'b' && C.points() === 3, 'gold gives 3 and unlocks b'); r = C.record('a', { medal: null, value: 40, time: 40, place: 1 }); ok(!r.newBest && C.best('a').value === 9 && C.points() === 3, 'a worse run changes nothing');
-    C.record('j', { medal: 'silver', value: 22 }); r = C.record('j', { medal: 'bronze', value: 12 }); ok(!r.newBest && C.best('j').value === 22, 'longer jump is better'); ok(!C.record('j', { medal: null, value: null }).newBest, 'a failed run is not a result');
-    C.load(); ok(C.best('a').value === 9, 'load restores'); mem['planetgame.v1'] = '{broken'; C.load(); ok(true, ''); globalThis.localStorage = { getItem() { throw 1; }, setItem() { throw 1; } }; C.record('a', { medal: 'gold', value: 8, time: 8, place: 1 }); C.load(); ok(C.best('a').value === 8, 'blocked storage must not stop the game'); C.reset(); ok(C.points() === 0, 'reset'); globalThis.localStorage = undefined;
-    ok(G.formatValue({ unit: 's' }, 83.44) === '1:23.4' && G.formatValue({ unit: 'place' }, 2) === '2nd' && G.formatValue({ unit: 'm' }, 12.34) === '12.3 m', 'number formats'); });
+    G.EVENTS = [{ id: 'a', kind: 'trial', unit: 's', medals: { gold: 10, silver: 20, bronze: 30 } }, { id: 'b', kind: 'race', unit: 'place', medals: place }, { id: 'f', kind: 'free', medals: null }];
+    const C = G.Career; C.reset(); ok(C.points() === 0 && C.next().id === 'a', 'start state');
+    let r = C.record('a', { medal: 'bronze', value: 25, time: 25, place: 1 }); ok(r.newBest && C.points() === 1 && C.next().id === 'b', 'bronze gives 1'); r = C.record('a', { medal: 'gold', value: 9, time: 9, place: 1 }); ok(r.newBest && C.points() === 3, 'gold gives 3'); r = C.record('a', { medal: null, value: 40, time: 40, place: 1 }); ok(!r.newBest && C.best('a').value === 9 && C.points() === 3, 'a worse run changes nothing');
+    ok(!C.record('b', { medal: null, value: null }).newBest, 'a failed run is not a result');
+    C.load(); ok(C.best('a').value === 9, 'load restores'); ok(mem['fastracing.v1'], 'saved under its own name'); mem['fastracing.v1'] = '{broken'; C.load(); ok(true, ''); globalThis.localStorage = { getItem() { throw 1; }, setItem() { throw 1; } }; C.record('a', { medal: 'gold', value: 8, time: 8, place: 1 }); C.load(); ok(C.best('a').value === 8, 'blocked storage must not stop the game'); C.reset(); ok(C.points() === 0, 'reset'); globalThis.localStorage = undefined;
+    ok(G.formatValue({ unit: 's' }, 83.44) === '1:23.4' && G.formatValue({ unit: 'place' }, 2) === '2nd', 'number formats'); });
   [G.makeVehicle, G.collide, G.WORLDS, G.EVENTS, G.DRIVERS] = real; console.log(`logic: ${n} checks, ${fails.length} failed`);
 }
 
 // every grid slot needs a lane with no rock or shrub for its first 40 m
 async function grids() {
-  for (const e of G.EVENTS.filter(e => e.medals && e.points.length && e.vehicle !== 'drone')) {
+  for (const e of G.EVENTS.filter(e => e.medals && e.points.length)) {
     const { data } = await L.worldData(e.world).then(data => ({ data })), ev = G.makeEvent(e, { data, env: L.env(e.world), seed: 1 }), c = ev.course, half = G.raceTools.LIMITS[e.vehicle].r;
     for (const u of ev.units) { const i0 = u.i, lat = (u.vehicle.x - c.pts[i0][0]) * c.nx[i0] + (u.vehicle.z - c.pts[i0][1]) * c.nz[i0];
       for (let k = -1; k * c.ds < 40; k++) { const i = c.ix(i0 + k), [x, z] = c.at(i, lat), r = (data.rocks(x, z, 6) || []).find(r => (r.h ?? 1) > 0.1 && Math.hypot(r.x - x, r.z - z) < r.r + half + 0.4); if (r) { ok(false, `${e.id}: ${u.name} has a ${r.kind || 'rock'} ${k * c.ds} m ahead on the grid`); break; } } }
   }
 }
 function catalogue() {
-  ok(G.formatValue({ unit: 's' }, 59.96) === '1:00.0' && G.formatValue({ unit: 's' }, 119.97) === '2:00.0' && G.formatValue({ unit: 's' }, 5.04) === '0:05.0', 'times round before minutes are split out');     // counts, texts, unlock order
-  const E = G.EVENTS, real = E.filter(e => e.medals), at = w => real.filter(e => e.world === w).length;
-  ok(real.length >= 17, 'at least 17 events'); for (const w of ['mars', 'moon', 'earth', 'titan']) { ok(at(w) >= 4, w + ' needs 4 events'); ok(E.some(e => e.kind === 'free' && e.world === w), w + ' needs free roam'); }
-  ok(new Set(E.map(e => e.id)).size === E.length, 'ids unique'); ok(real[0].needs === 0, 'first event open'); for (const k of ['race', 'trial', 'jump', 'land', 'deliver', 'dronerace']) ok(real.some(e => e.kind === k), 'kind ' + k);
-  for (const e of real) { ok(!(e.world === 'moon' && e.vehicle === 'drone'), e.id + ': no drone on the Moon'); ok(e.brief && (e.brief.match(/[.!?]/g) || []).length === 1 && e.brief.length < 140, e.id + ': brief must be one sentence'); const m = e.medals, s = e.kind === 'jump' ? -1 : 1; ok(s * (m.silver - m.gold) > 0 && s * (m.bronze - m.silver) > 0, e.id + ': medals out of order'); for (const r of e.rivals || []) ok(G.DRIVERS[r[0]], e.id + ': unknown driver ' + r[0]); }
-  // play in order of need: how many silvers does a player with otherwise bronze medals need?
-  const play = every => { let p = 0, done = new Set(); for (; ;) { const e = real.find(x => !done.has(x.id) && x.needs <= p); if (!e) return done.size; done.add(e.id); p += done.size % every === 0 ? 2 : 1; } };
-  const all = real.length; ok(play(1) === all, 'silvers everywhere must unlock everything'); ok(play(2) === all, `bronze plus a silver in every second event must unlock everything, reached ${play(2)} of ${all}`);
-  console.log(`catalogue: ${all} events, ${['mars', 'moon', 'earth', 'titan'].map(w => w + ' ' + at(w)).join(', ')}; bronze only unlocks ${play(99)}, bronze with every third silver ${play(3)}, every second silver ${play(2)}; last needs ${Math.max(...real.map(e => e.needs))} of ${all * 3}`);
+  ok(G.formatValue({ unit: 's' }, 59.96) === '1:00.0' && G.formatValue({ unit: 's' }, 119.97) === '2:00.0' && G.formatValue({ unit: 's' }, 5.04) === '0:05.0', 'times round before minutes are split out');     // counts and texts
+  const E = G.EVENTS, real = E.filter(e => e.medals), TR = ['circuit', 'harbour', 'alps', 'earth'], at = w => real.filter(e => e.world === w).length;
+  for (const w of TR) { ok(G.WORLDS[w], w + ' exists'); ok(real.some(e => e.world === w && e.kind === 'race'), w + ' needs a race'); ok(real.some(e => e.world === w && e.kind === 'trial'), w + ' needs a time trial'); } ok(Object.keys(G.WORLDS).sort().join() === [...TR].sort().join(), 'only these tracks: ' + Object.keys(G.WORLDS)); ok(E.every(e => TR.includes(e.world) && ['race', 'trial', 'free'].includes(e.kind)), 'every event is a race, a trial or free driving');
+  ok(new Set(E.map(e => e.id)).size === E.length, 'ids unique');
+  for (const e of real) { ok(e.brief && (e.brief.match(/[.!?]/g) || []).length === 1 && e.brief.length < 140, e.id + ': brief must be one sentence'); const m = e.medals; ok(m.silver > m.gold && m.bronze > m.silver, e.id + ': medals out of order'); for (const r of e.rivals || []) ok(G.DRIVERS[r[0]], e.id + ': unknown driver ' + r[0]); }
+  console.log(`catalogue: ${real.length} events, ${TR.map(w => w + ' ' + at(w)).join(', ')}`);
 }
 
 async function one(id) {
@@ -74,7 +65,7 @@ async function one(id) {
     if (skill === AUTO && seed === 1) rivals = r.rivals; rows.push({ skill, seed, value: R.value, time: R.time, medal: R.medal, crashes: r.crashes, rec: r.recoveries, top: r.top, npc: [r.rivals.reduce((a, n) => a + n.crashes, 0), r.rivals.reduce((a, n) => a + n.rec, 0)] });
   }
   if (race && def.levels) { const a = rows.filter(q => q.skill === AUTO); ok(a.filter(q => q.value <= 2).length >= 2 && a.some(q => q.value === 1), `autopilot places ${a.map(q => q.value)}: a fast driver must be able to win and mostly be first or second`); }
-  const c = !/land|deliver/.test(def.kind) && G.makeEvent(def, { data: await L.worldData(def.world), env: L.env(def.world), seed: 1 });
+  const c = G.makeEvent(def, { data: await L.worldData(def.world), env: L.env(def.world), seed: 1 });
   return { id, world: def.world, kind: def.kind, vehicle: def.vehicle, unit: def.unit, laps: def.laps || 1, length: c ? c.course.L * (def.laps || 1) : null, medals: def.medals, rows, rivals, gate, fails: fails.map(m => `${id}: ${m}`) };
 }
 

@@ -8,7 +8,7 @@ const bytes = f => mine(f) || process.env.RACE_LIVE ? (fs.existsSync(path.join(R
 globalThis.G ??= {};
 const has = f => !!bytes(f);
 const load = f => { const b = bytes(f); if (b) vm.runInThisContext(b.toString('utf8'), { filename: f }); };
-['js/util.js', 'js/sim.js', 'js/worlds.js', 'js/circuit.js', 'js/harbour.js', 'js/ground.js', 'js/formula.js', 'js/rivals.js', 'js/crash.js', 'js/race.js', 'js/racing.js', 'js/events.js', 'js/alps.js'].forEach(load);
+['js/util.js', 'js/worlds.js', 'js/circuit.js', 'js/harbour.js', 'js/ground.js', 'js/formula.js', 'js/rivals.js', 'js/crash.js', 'js/race.js', 'js/racing.js', 'js/events.js', 'js/alps.js'].forEach(load);
 
 function readPng(file) {
   const b = bytes(path.relative(ROOT, path.resolve(ROOT, file))); let p = 8, w, h, bits, type; const idat = []; let pal;
@@ -30,7 +30,7 @@ function readPng(file) {
 const cache = {};
 const worldData = id => cache[id] ||= G.worldData(id, readPng);
 const env = id => { const W = G.WORLDS[id]; return { g: W.g, rho: W.rho, a: W.a, wind: W.wind }; };
-const stamp = () => ['js/ground.js', 'js/sim.js', 'js/worlds.js'].map(f => f.slice(3, -3) + ' ' + (String(git('log', '-1', '--format=%h', '--', f) || '').trim() || 'none')).join(', ');
+const stamp = () => ['js/ground.js', 'js/worlds.js'].map(f => f.slice(3, -3) + ' ' + (String(git('log', '-1', '--format=%h', '--', f) || '').trim() || 'none')).join(', ');
 
 // Runs an event with the player driven by the AI at a given skill. Keeps going until every rival is home when all is set.
 async function run(def, { skill = 0.97, seed = 1, all = false, max = 700, each, assist } = {}) {
