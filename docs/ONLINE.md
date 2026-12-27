@@ -15,7 +15,7 @@ The site is static files, so there is no server of ours. The browsers connect to
 
 1. Guests say hello with the protocol version, a name and a colour. Another version is refused.
 2. The host chooses the race, laps and computer drivers. Guests press "I am ready". The host starts with everybody who is ready.
-3. `load` carries the event, laps, seed and starting grid. Every computer builds the same grid from it.
+3. `load` carries the event, laps, seed and starting grid. Every computer builds the same grid from it. `easy` in it says that the host drives with help on Normal: then the computer rivals suit their pace to the people, on every computer that ever drives them.
 4. When all have loaded, or after 60 s, the host sends `go` with a time on its own clock. Guests know that clock from pings: they trust the quickest answers most and correct in steps too small to see.
 5. Each computer drives its own car with the normal physics and sends its state 30 times a second. The host also drives the computer rivals.
 6. A finished car reports its time. The host checks it, orders the table by time and sends the same table to everybody. That table is the result.

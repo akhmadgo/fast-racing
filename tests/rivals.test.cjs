@@ -23,5 +23,13 @@ let bad = 0, n = 0; const ok = (c, m, x = '') => { n++; if (!c) { bad++; console
 
   // same seed, same race: also after another race, and it starts from nothing each time
   const key = r => JSON.stringify([r.time, r.place, Object.values(r.by).map(b => b.time), r.says]), again = await race({ who: 'fast', assist: 'full', seed: 1 }); ok(key(again) === key(R[4]), 'the same seed gives the same race');
+  // a slow person on the narrow street track, help on Normal: the field drives at that pace, without anything sudden
+  const human = require('./formula.human.cjs'), street = G.EVENTS.find(e => e.id === 'castelmira-gp'), data = await L.worldData('castelmira'), mk = o => G.makeEvent(street, { data, env: L.env('castelmira'), seed: 3, ...o });
+  { const ev = mk({ assist: 'some' }), me = ev.units.find(u => u.player), h = human(ev, me, { seed: 3, lead: .4, care: .5 }), was = new Map(); let t = 0, rate = 0, low = 1;
+    while (t < 400 && ev.state !== 'done') { ev.step(1 / 120, ev.state === 'running' ? h(1 / 120) : { gas: 0, brake: 0, steer: 0 }); t += 1 / 120; for (const u of ev.units) if (u !== me && u.ai?.mind) { const b = u.ai.mind.base, k = was.get(u); if (k !== undefined) rate = Math.max(rate, Math.abs(b - k) * 120); was.set(u, b); low = Math.min(low, b); } }
+    const T = ev.result?.table || [], y = T.findIndex(x => x.player), gap = y > 0 ? T[y].time - T[y - 1].time : 0; ok(y >= 0 && T[y].time && gap < 15, 'a beginner stays with the field', `${y + 1} ${gap}`); ok(low < -.5, 'the rivals slow down for a beginner', low); ok(rate <= .1, 'the pace changes slowly', rate); console.log(`beginner, help some, street track: place ${y + 1}, ${gap.toFixed(1)} s behind the car in front, slowest pace ${low.toFixed(2)}`); }
+  // who asks for it: the driver's own setting, or online the host, whatever this computer is set to
+  const two = [{ id: 1, name: 'A', control: 'me' }, { id: 100, name: 'Mira', driver: 'mira', skill: .5, control: 'remote' }];
+  ok(!mk({ assist: 'full' }).easy && !mk({ assist: 'off' }).easy && mk({ players: two, easy: true, assist: 'full' }).easy && !mk({ players: two, assist: 'some' }).easy, 'online the host decides');
   console.log(bad ? `${bad} of ${n} rival checks failed` : `rivals: ${n} checks passed`); process.exit(bad ? 1 : 0);
 })();

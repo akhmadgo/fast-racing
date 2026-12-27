@@ -35,7 +35,7 @@ The single-seater races have start lights, qualifying, slipstream, boost, tyre w
 | **Rafa** | Covers the inside every time. The way past is round the outside |
 | **Ilya** | Careful. Leaves room and passes only when it is easy |
 
-They drive the same car as you, with the same physics.
+They drive the same car as you, with the same physics. With help on Normal they suit their pace to yours: they measure how fast you drive and brake earlier or later. With None they are at their fastest.
 
 ## Controls
 
