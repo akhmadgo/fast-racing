@@ -41,12 +41,13 @@ async function grids() {
       for (let k = -1; k * c.ds < 40; k++) { const i = c.ix(i0 + k), [x, z] = c.at(i, lat), r = (data.rocks(x, z, 6) || []).find(r => (r.h ?? 1) > 0.1 && Math.hypot(r.x - x, r.z - z) < r.r + half + 0.4); if (r) { ok(false, `${e.id}: ${u.name} has a ${r.kind || 'rock'} ${k * c.ds} m ahead on the grid`); break; } } }
   }
 }
-function catalogue() {
+async function catalogue() {
   ok(G.formatValue({ unit: 's' }, 59.96) === '1:00.0' && G.formatValue({ unit: 's' }, 119.97) === '2:00.0' && G.formatValue({ unit: 's' }, 5.04) === '0:05.0', 'times round before minutes are split out');     // counts and texts
   const E = G.EVENTS, real = E.filter(e => e.medals), TR = ['circuit', 'harbour', 'alps', 'earth'], at = w => real.filter(e => e.world === w).length;
   for (const w of TR) { ok(G.WORLDS[w], w + ' exists'); ok(real.some(e => e.world === w && e.kind === 'race'), w + ' needs a race'); ok(real.some(e => e.world === w && e.kind === 'trial'), w + ' needs a time trial'); } ok(Object.keys(G.WORLDS).sort().join() === [...TR].sort().join(), 'only these tracks: ' + Object.keys(G.WORLDS)); ok(E.every(e => TR.includes(e.world) && ['race', 'trial', 'free'].includes(e.kind)), 'every event is a race, a trial or free driving');
   ok(new Set(E.map(e => e.id)).size === E.length, 'ids unique');
   for (const e of real) { ok(e.brief && (e.brief.match(/[.!?]/g) || []).length === 1 && e.brief.length < 140, e.id + ': brief must be one sentence'); const m = e.medals; ok(m.silver > m.gold && m.bronze > m.silver, e.id + ': medals out of order'); for (const r of e.rivals || []) ok(G.DRIVERS[r[0]], e.id + ': unknown driver ' + r[0]); }
+  for (const e of E.filter(q => q.kind === 'free')) for (const vehicle of e.vehicles) { let ev = null; try { ev = G.makeEvent({ ...e, vehicle }, { data: await L.worldData(e.world), env: L.env(e.world), seed: 1 }); for (let i = 0; i < 1200; i++) ev.step(1 / 120, { gas: .6 }); } catch (x) { ev = null; } ok(ev && ev.state === 'running' && ev.player.dist > 5, `${e.id} with the ${vehicle}: free driving starts`); }
   console.log(`catalogue: ${real.length} events, ${TR.map(w => w + ' ' + at(w)).join(', ')}`);
 }
 
@@ -72,7 +73,7 @@ async function one(id) {
 (async () => {
   if (arg && arg !== '--logic') { const r = await one(arg); console.log(process.send ? JSON.stringify(r) : JSON.stringify(r, null, 1)); if (process.send) process.send(r); process.exitCode = r.fails.length ? 1 : 0; return; }
   const t0 = Date.now(); logic(); if (arg !== '--logic' && G.EVENTS) {
-    console.log('physics commits: ' + L.stamp()); catalogue(); await grids(); const list = G.EVENTS.filter(e => e.medals).map(e => e.id), out = {}, queue = list.slice();
+    console.log('physics commits: ' + L.stamp()); await catalogue(); await grids(); const list = G.EVENTS.filter(e => e.medals).map(e => e.id), out = {}, queue = list.slice();
     await Promise.all([...Array(Math.max(2, os.cpus().length - 2))].map(async () => { let id; while ((id = queue.shift())) await new Promise(done => { const p = cp.fork(__filename, [id], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }); let err = ''; p.stderr.on('data', d => { err += d; }); p.on('message', m => { out[id] = m; }); p.on('exit', () => { if (!out[id]) fails.push(id + ': ' + err.slice(0, 400)); done(); }); }); }));
     const v = r => r.unit === 'place' ? r => r.time?.toFixed(0) : r => r.value == null ? 'fail' : r.value.toFixed(1), M = { gold: 'G', silver: 'S', bronze: 'B', null: '-' };
     console.log('\nPlayer driven by the AI. Each cell: time in s (m for jump and land) and medal. auto = autopilot() on 3 seeds, weak = skill 0.3 on 3 seeds.');
