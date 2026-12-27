@@ -12,7 +12,7 @@
   "scripts": {
     "start": "node tools/serve.cjs",
     "test": "node tools/test.cjs",
-    "test:browser": "node tests/hands.cjs shots/hands && node tests/ui.test.cjs shots/ui && node tests/play.cjs shots/play earth-buggy alps-lake",
+    "test:browser": "node tests/switch.cjs && node tests/hands.cjs shots/hands && node tests/ui.test.cjs shots/ui && node tests/play.cjs shots/play earth-buggy alps-lake",
     "verify": "node verify/run.cjs --all",
     "shots": "node docs/shots.cjs"
   },

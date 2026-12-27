@@ -48,7 +48,7 @@ F.load = async (R, tell) => {
   // the same sky for the cars' reflections, with the road below the horizon
   const skyRow = pixels(I['sky.webp']), sw = I['sky.webp'].width, W = 512, H = 256, hd = new Uint16Array(W * H * 4), hf = T.DataUtils.toHalfFloat, st = sw / W; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const o = (j * W + i) * 4, up = j >= H / 2; let c = [.075, .078, .08]; if (up) { const y = (H - 1 - j) * st; c = [0, 0, 0]; for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) { const u = (((i + .5) / W - .25 + 1) % 1 * sw + b * st / 4 | 0) % sw, k = ((y + a * st / 4 | 0) * sw + u) * 4; for (let q = 0; q < 3; q++) { const v = min(.985, skyRow[k + q] / 255) ** 2; c[q] += v / (1 - v) / 16; } } } else { const t = min(1, (H / 2 - j) / 14); c = c.map((v, q) => [.05, .065, .03][q] * (1 - t) + v * t); } for (let q = 0; q < 3; q++) hd[o + q] = hf(c[q]); hd[o + 3] = hf(1); }
   const sky = new T.DataTexture(hd, W, H, T.RGBAFormat, T.HalfFloatType); sky.mapping = T.EquirectangularReflectionMapping; sky.minFilter = sky.magFilter = T.LinearFilter; sky.wrapS = T.RepeatWrapping; sky.needsUpdate = true; own(sky); F.sky = sky; F.U = U; F.on = true;
-  return { I, U, junk, own, pic, mail, sun1, sunny, got, have: i => !!got[i], open: C.open, info: I['pictures.json'], sun: [SUN_C, SUN_I], sky, dispose() { mail.stop(); junk.forEach(o => o.dispose()); F.on = false; F.sky = F.shadeAt = null; } };
+  return { I, U, junk, own, pic, mail, sun1, sunny, got, have: i => !!got[i], open: C.open, info: I['pictures.json'], sun: [SUN_C, SUN_I], sky, dispose() { mail.stop(); junk.forEach(o => o.dispose?.()); F.on = false; F.sky = F.shadeAt = null; } };
 };
 
 // ---------- shaders ----------
