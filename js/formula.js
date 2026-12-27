@@ -288,7 +288,8 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
   let acc = 0, off = 0, drift = 0, mood = 0, q = 1, was = v.state, down = 0, still = 0, back = 0, backs = 0, side = 1, ax = 0, az = 0, sx = 0, sz = 0, err = 0, cool = 0, lean = 0, wait = 0, kerb = 0, half = false, kept = 1e9, to = 0;
   const room = c.hw - 1.35, seen = new Map();             // seen: how fast every other car nearby gains or loses speed
   const pick = (i, sp) => {                                 // a lane beside the racing line: free of other cars, close to the line
-    const near = []; for (const u of ev.units) { if (u === unit) continue; const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 130 * 130) continue;
+    const near = []; for (const u of ev.units) { if (u === unit || u.away) continue;      // away: online, no news from that car. It is not solid, so nobody brakes for it or queues behind it
+      const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 130 * 130) continue;
       let ahead = u.s - unit.s; if (c.closed) ahead -= Math.round(ahead / c.L) * c.L; const g = seen.get(u) || { v: u.along, a: 0, t: 0 }, dt = ev.total - g.t; if (dt > 0.3) g.a = 0; else if (dt > 0.01) g.a += (clamp((u.along - g.v) / dt, -60, 30) - g.a) * 0.4; if (dt > 0.01) { g.v = u.along; g.t = ev.total; } seen.set(u, g); if (ahead > -9) near.push({ u, side: w.vx * c.nx[u.i] + w.vz * c.nz[u.i], ahead, acc: g.a, me: (!!u.player || u.control === 'remote') && !u.auto, lat: u.lat, off: u.lat - c.off[u.i], along: u.along, len: 2.6 + (w.radius || 1), wide: 1.05 + (w.kind === 'formula' ? 1.05 : 0.9), go: w.state !== 'crashed' && u.along > 8 }); }
     let best = 1e18, bo = 0, cap = 1e9, ff = 0, turn = 0, wish = 1e9; for (let b = 0; b <= 1.2 * sp / c.ds; b += 3) wish = min(wish, fast(i + b)); wish = min(wish, sp + 9);      // wish: my speed if nobody were here
     for (let b = 0; b <= 1.4 * sp / c.ds; b += 2) turn = max(turn, abs(c.k[c.ix(i + b)])); const bendy = min(1, turn * 120), extra = 0.35 + 0.45 * bendy + (mind ? mind.extra : 0), soft = 14 - 7 * bendy + 0.15 * max(0, sp - 45);      // more room in a bend
@@ -311,13 +312,13 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
     acc += dt; if (acc < 1 / 60 - 1e-9) return inp; const h = acc; acc = 0;
     const i = unit.i, sp = v.speed, up = 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2), fwd = -(v.vx * v.M[6] + v.vz * v.M[8]);
     if (v.state === 'crashed' && was !== 'crashed') d.crashes++; was = v.state; inp.handbrake = inp.boost = false;
-    if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; const jam = down < 6 && ev.units.some(u => u !== unit && u.s > unit.s && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 7); if (down > 1.8 && !jam) { v.recover(); d.recoveries++; down = still = back = 0; } return inp; }
+    if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; const jam = down < 6 && ev.units.some(u => u !== unit && !u.away && u.s > unit.s && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 7); if (down > 1.8 && !jam) { v.recover(); d.recoveries++; down = still = back = 0; } return inp; }
     down = 0; if (ev.state === 'countdown') return inp;
     drift += -drift * 0.4 * h + (1 - skill) * hands * 0.9 * sqrt(h) * (rng() - 0.5) * 2; mood += -mood * 0.25 * h + (1 - skill) * hands * 0.05 * sqrt(h) * (rng() - 0.5) * 2;      // unsteady hands, early and late braking
     // stuck: back out, turning the other way each time
     const far = hypot(v.x - ax, v.z - az); if (back <= 0 && far > 0.35) { ax = v.x; az = v.z; still = max(0, still - 0.4); }
     if (sp < 0.8 && back <= 0 && !stop) { still += h; d.stuckTime += h; d.worstStuck = max(d.worstStuck, d.stuckTime); } else { still = max(0, still - 2 * h); if (sp > 6) d.stuckTime = 0; if (hypot(v.x - sx, v.z - sz) > 25) backs = 0; }
-    if (mind && still > 1.4 && wait < 8 && ev.units.some(u => u !== unit && !u.gone && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 9)) { wait += h; still = 1.4; }      // a jam: wait for the others instead of backing into them
+    if (mind && still > 1.4 && wait < 8 && ev.units.some(u => u !== unit && !u.gone && !u.away && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 9)) { wait += h; still = 1.4; }      // a jam: wait for the others instead of backing into them
     else if (still <= 0) wait = 0;
     if (still > 1.4) { still = 0; ax = v.x; az = v.z; if (!backs) { sx = v.x; sz = v.z; } else if (backs > 1) { backs = 0; d.recoveries++; v.recover(); return inp; } back = 1.3 + 0.5 * min(backs, 5); backs++; d.recoveries++; side = backs % 2 ? -sign(err || 1) : -side; }
     if (back > 0) { back -= h; if (far > 3 + backs) back = min(back, 0); inp.gas = 0; inp.brake = 1; inp.steer = side * 0.8; if (back <= 0) off = clamp(-side * 2, -3, 3); return inp; }
