@@ -76,11 +76,10 @@ F.GLSL = L => ({ ...G.Circuit.GLSL,
    float sec=floor(s/210.),tone=hsh(vec2(sec,3.))*.22-.11;vec3 A=vec3(.128,.125,.120)*(1.+tone+w1*.42+w2*.36+w3*.45+n2*.12*f1)*mix(1.,gr,.25+.75*f2);
    float jn=abs(abs(d+n1*.05)-3.62);A*=1.-.55*bandw(jn,-1.,.016,wd)*(.55+n1)*f2;A*=1.+.10*smoothstep(-.4,.4,abs(d)-3.62);      // paving strips, sealed between
    A*=1.-.5*bandw(fract(s/210.)*210.,-1.,.05,ws);
-   {vec2 c=vec2(floor(s/17.),floor((d+hw)/3.7));float r=hsh(c+7.);if(r<.06){vec2 q=vec2(fract(s/17.)*17.,fract((d+hw)/3.7)*3.7);float l=3.+r*100.,in1=bandw(q.x,2.,2.+l,ws)*bandw(q.y,.5,3.1,wd),rim=in1-bandw(q.x,2.05,1.95+l,ws)*bandw(q.y,.55,3.05,wd);A*=1.-in1*.20;A*=1.-rim*.28*f2;}}      // repairs
    float cr=smoothstep(.022,.0,abs(texture2D(tD,p.xz*.019+.13).b-.5+n3*.012))*smoothstep(.05,.2,w1)*f2;A*=1.-cr*.16;                 // hair cracks in the oldest parts
    // ---- rubber laid down by the cars
    float x=d-ln,st1=texture2D(tD,vec2(s*.0051,d*1.33)).b,st2=texture2D(tD,vec2(s*.0019+.4,d*.47)).b-.5,st3=texture2D(tD,vec2(s*.0062+.3,d*1.9+.7)).b;
-   float ax=abs(x)/2.5,rub=exp(-ax*ax*ax)*(.90+.08*br)+(exp(-(x-.85)*(x-.85)*4.)+exp(-(x+.85)*(x+.85)*4.))*(.20+.14*br)+.30*exp(-d*d*.045);rub*=.90+.5*st2+.5*(st1-.5);
+   float wob=(texture2D(tD,vec2(s*.0043+.7,d*.06)).b-.5)*1.5+(texture2D(tD,vec2(s*.017,d*.23+.3)).b-.5)*.7,ax=(x+wob)/mix(1.55,2.15,br),rub=exp(-ax*ax)*(.44+.14*br)+(exp(-(x-.85)*(x-.85)*4.)+exp(-(x+.85)*(x+.85)*4.))*(.13+.14*br)+.12*exp(-d*d*.045);rub*=.90+.9*st2+.9*(st1-.5);
    float skid=smoothstep(.60,.72,st1)*smoothstep(.40,.62,texture2D(tD,vec2(s*.0083+.2,d*.21)).b+.18*br)*exp(-x*x*.055)*(.12+.55*br);skid+=smoothstep(.60,.66,st3)*exp(-x*x*.030)*br*.75*smoothstep(.35,.6,texture2D(tD,vec2(s*.0131,d*.3+.2)).b+.12);rub=clamp(rub+skid,0.,.95);rub*=mix(1.,.55+.75*up,f2*.7);
    A=mix(A,vec3(.024,.024,.026)*mix(1.,gr,.5*f2),rub);rgh=mix(.86,.74,rub)-.10*(gr-1.)*f2;
    float off=abs(x),mz=smoothstep(2.7,3.9,off)*(1.-smoothstep(5.,7.5,off))*(.35+.65*br);A=mix(A,vec3(.045),mz*.22*(1.+w2));float mb=mz*smoothstep(.55,.70,texture2D(tD,p.xz*3.1).b+.14*w2)*f2;A=mix(A,vec3(.016),mb*.85);       // crumbs of rubber beside the line
