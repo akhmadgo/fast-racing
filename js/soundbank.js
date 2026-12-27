@@ -39,10 +39,10 @@ function engine({ rpm, load = 1, secs = 2, seed = 1 }) {
   const hiss = noise(n, R), deep = noise(n, R);                      // rushing gas: thick with every pulse, thinner between them
   biquad(hiss, 'high', 700, .6); biquad(hiss, 'low', 5200, .6); biquad(deep, 'band', 420, .5);
   for (let i = 0; i < n; i++) { hiss[i] *= .16 + .84 * min(1.6, air[i]); deep[i] *= .35 + .65 * min(1.6, air[i]); }
-  biquad(x, 'low', load ? 2600 : 1500, .6);                        // the turbine
-  for (let i = 0; i < n; i++) x[i] = tanh((x[i] * 1.15 + deep[i] * (load ? .5 : .32)) * (load ? 1.5 : .9)) + hiss[i] * (load ? .30 : .13) * (.55 + .45 * high);
+  biquad(x, 'low', load ? 3300 : 1500, .6);                        // the turbine
+  for (let i = 0; i < n; i++) x[i] = tanh((x[i] * 1.15 + deep[i] * (load ? .5 : .32)) * (load ? 1.5 : .9)) + hiss[i] * (load ? .25 : .13) * (.55 + .45 * high);
   pipe(x, 2.9, .42, .45); pipe(x, 1.27, .28, .5);
-  biquad(x, 'peak', 330, .9, load ? 4 : 2); biquad(x, 'peak', 1050, 1.1, load ? 3 : 0); biquad(x, 'high', 95, .7); biquad(x, 'low', load ? 9000 : 5200, .6);
+  biquad(x, 'peak', 330, .9, load ? 4 : 2); biquad(x, 'peak', 1050, 1, load ? 5.5 : 0); biquad(x, 'high', 95, .7); biquad(x, 'low', load ? 9000 : 5200, .6);
   return { data: level(x, load ? .2 : .11), hz: SR / P };
 }
 // The same engine heard from the seat: intake roar, valve gear and injectors, everything that comes through the frame and not out of the pipe

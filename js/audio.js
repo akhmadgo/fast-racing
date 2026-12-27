@@ -19,7 +19,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v, fin = (v, d = 0) => Number
 const MEDIUM = {
   mars:  { cut: 1000,  near: .5, body: 520, bodyG: .55, far: 5 },
   moon:  { cut: 60,    near: 0,  body: 380, bodyG: 1.15, far: 0 },
-  earth: { cut: 15000, near: 1,  body: 500, bodyG: .15, far: 9 },
+  earth: { cut: 15000, near: 1,  body: 500, bodyG: .15, far: 11 },
   titan: { cut: 6500,  near: 1,  body: 500, bodyG: .15, far: 16 }
 };
 const medium = w => MEDIUM[w?.id] || (fin(w?.rho, w?.cfg?.rho) < .001 ? MEDIUM.moon : fin(w?.cfg?.rho, 1) < .1 ? MEDIUM.mars : MEDIUM.earth);
@@ -49,7 +49,7 @@ G.makeAudio = () => {
     const clip = c.createWaveShaper(), n = 2049, cv = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1, a = abs(x); cv[i] = Math.sign(x) * (a < .6 ? a : .6 + .29 * Math.tanh((a - .6) / .29)); }
     clip.curve = cv; clip.connect(c.destination);
     const comp = c.createDynamicsCompressor(); comp.threshold.value = -13; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = .003; comp.release.value = .16; comp.connect(clip);
-    const master = gain(0, comp), game = gain(1, master), ui = gain(.8, master), B = {};
+    const master = gain(0, comp), trim = gain(.58, master), game = gain(1, trim), ui = gain(.8, master), B = {};
     for (const k of ['on0', 'on1', 'on2', 'on3', 'on4', 'off0', 'off1', 'off2', 'in0', 'in1', 'kerb', 'stones', 'squeal', 'noise']) B[k] = buf(bank[k].data);
     B.pops = bank.pops.map(x => buf(x)); B.cracks = bank.cracks.map(x => buf(x)); B.drift = bank.drift.map(x => buf(x, 3000));
     const loop = (b, to, at = 0) => { const q = c.createBufferSource(); q.buffer = b; q.loop = true; q.connect(to); q.start(0, at); return q; };
@@ -169,11 +169,11 @@ G.makeAudio = () => {
       // throttle shut at high revs: a short run of bangs in the pipe
       if (ld > .55) v.hot = min(1, fin(v.hot) + dt * 2); else if (gas < .05 && v.hot > 0 && dead) { v.hot -= dt * 1.5; if (r > .5 && random() < dt * 15 * v.hot * r) shot(B.pops[random() * 6 | 0], (.07 + .2 * random() ** 2) * r, v.exg, { rate: .8 + .5 * random(), at: random() * .012 }); }
       const pit = me && ev?.pit && ev.pit.stage !== 'work' && spd > 16 && spd < 24, lim = pit ? .42 : gas > .5 && r > .992 ? .32 : 0; S(v.lim.gain, lim * dead, .02);
-      S(v.ef.frequency, (seat ? 900 : roof ? 2400 : 3200) + (seat ? 1500 : 9000) * ld * r, .03); S(v.exg.gain, seat ? .62 : roof ? .72 : me ? .95 : .55 + .75 * rear, .05);
+      S(v.ef.frequency, (seat ? 900 : roof ? 2400 : 3200) + (seat ? 1500 : 9000) * ld * r, .03); S(v.exg.gain, seat ? .62 : roof ? .72 : me ? .82 : .45 + .75 * rear, .05);
       v.spool += ((.25 + .75 * ld) * (.35 + .65 * r) - v.spool) * min(1, dt * (ld > .4 ? 3.2 : 2)); const sp = v.spool, tf = (900 + 1500 * sp) * dop; S(v.wh.frequency, tf, .04); S(v.wh2.frequency, tf * 2.01, .04); S(v.wnf.frequency, tf * 1.9, .04); S(v.wg.gain, live * (seat ? .016 : .011) * sp * (1.5 - ld), .05);
       const bo = o.boost?.on, br = fin(o.brake) > .1 && spd > 12; S(v.m1.frequency, (70 + 95 * r) * dop, .02); S(v.mg.gain, dead * (bo ? .045 : br ? .035 : .006) * (seat ? 1.3 : 1), .05);
       if (me) { spread(v.inn, rpm, (.35 + .65 * full) * live, .02); S(v.ing.gain, seat ? .8 : roof ? .75 : .12, .05); S(v.g1.frequency, 4 + spd * 1.05, .03); S(v.gg.gain, live * (seat ? .05 : roof ? .03 : .008) * ramp(2, 30, spd) * (.5 + .5 * max(ld, br ? .8 : 0)), .05); }
-      const k = clamp(spd / 90, 0, 1); S(v.tf.frequency, (380 + 900 * k) * dop, .04); S(v.tg.gain, me ? .05 * k * k : .9 * k ** 2.2, .04);
+      const k = clamp(spd / 90, 0, 1); S(v.tf.frequency, (380 + 900 * k) * dop, .04); S(v.tg.gain, me ? .05 * k * k : .55 * k ** 2.2, .04);
     } else if (v.kind === 'drone') {
       const r = clamp(fin(o.rpm), 0, 1.3) * dead, f = max(3, o.craft?.rpm > 0 ? o.craft.rpm / 30 * dead : r * (W.rho > 1 ? 34 : 85)) * dop, k = min(1, r * 1.5), n = v.rot.length;      // two blades: two beats a turn. The four rotors never turn alike
       for (let i = 0; i < n; i++) S(v.rot[i].frequency, f * (1 + (i - 1.5) * .011 + (i % 2 ? .02 : -.02) * clamp(fin(o.roll) + fin(o.pitch), -1, 1)), .04); for (const w of v.wob) S(w.gain, f * .012, .2);
@@ -234,7 +234,7 @@ G.makeAudio = () => {
       if (!player) { for (const v of voices.values()) v.kill(); voices.clear(); S(A.wind.gain, 0); for (const k in A.beds) bed(k, null, A.game, 0); return; }
       const cfg = world?.cfg || world || {}, id = world?.id || cfg.id, M = medium({ id, cfg }); listener(camera, player); const foot = player.kind === 'walker';
       W.id = id; W.g = fin(cfg.g, 9.8); W.rho = fin(cfg.rho); W.a = fin(cfg.a); W.soft = fin(cfg.ground?.soft, .4); W.kind = null; W.paved = !!world?.track; if (world?.surface) try { const s = world.surface(player.x, player.z); W.soft = fin(s?.soft, W.soft); W.kind = s?.kind; } catch {} else if (Number.isFinite(player.soft)) W.soft = player.soft;
-      const dc = hypot(L.x - player.x, L.y - player.y, L.z - player.z), car = player.kind === 'formula'; W.seat = !foot && player.kind !== 'drone' && dc < (car ? 1.15 : 1.75) ? 1 : 0; W.roof = car && !W.seat && dc < 2.2 ? 1 : 0; W.rival = foot ? 1 : W.seat ? .6 : .72;
+      const dc = hypot(L.x - player.x, L.y - player.y, L.z - player.z), car = player.kind === 'formula'; W.seat = !foot && player.kind !== 'drone' && dc < (car ? 1.15 : 1.75) ? 1 : 0; W.roof = car && !W.seat && dc < 2.2 ? 1 : 0; W.rival = foot ? 1.7 : W.seat ? .95 : 1.35;
       S(A.air.frequency, W.seat && M.cut > 5000 ? min(M.cut, 9000) : M.cut); S(A.airG.gain, M.near * (dc > 9 ? .8 : 1)); S(A.body.frequency, M.body); S(A.body2.frequency, M.body); S(A.bodyG.gain, M.bodyG * (W.seat ? 1.8 : 1));
       if (foot && player.grounded !== false && fin(player.speed) > .3) { const h = Math.floor(fin(player.gait) * 2) % 2; if (h !== step) { step = h; const k = min(1, fin(player.speed) / 4), snow = W.kind === 'snow' || soften(W.soft, id) === 'snow'; thump(.06 + k * .12, W.rho < .001 ? 170 : min(M.cut, (snow ? 1500 : 420) + 500 * (1 - W.soft)), snow ? .14 : .09); } }   // boots: through the suit where there is no air, through the gas elsewhere
       // you, and the nearest others
