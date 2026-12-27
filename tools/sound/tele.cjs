@@ -1,0 +1,11 @@
+// Drives real races without a picture and writes down what the sound needs, 60 times a second.
+// node tools/sound/tele.cjs <event> <out.json> [from] [to] [ears]    from, to: seconds after the start; ears: chase, eyes, roof, or x,y,z of a listener beside the track
+const L = require('../../tests/race.lib.cjs'), fs = require('fs'), [id, out, from = -3, to = 20, ears = 'chase', off = ''] = process.argv.slice(2);
+(async () => {
+const def = G.EVENTS.find(e => e.id === id), w = await L.worldData(def.world), ev = G.makeEvent({ ...def }, { data: w, env: L.env(def.world), seed: 7 }), rows = [], r2 = v => Math.round(v * 1000) / 1000;
+const me = ev.units.find(u => u.player), pack = u => { const v = u.vehicle; return { id: u.id ?? u.name, kind: v.kind, x: r2(v.x), y: r2(v.y), z: r2(v.z), vx: r2(v.vx), vy: r2(v.vy), vz: r2(v.vz), yaw: r2(v.yaw), speed: r2(v.speed), gas: r2(v.gas || 0), brake: r2(v.brake || 0), load: r2(v.load || 0), rpm: r2(v.rpm || 0), revs: r2(v.revs || 0), gear: v.gear, shiftT: r2(v.shiftT || 0), slip: r2(v.slip || 0), state: v.state, boost: { on: !!v.boost?.on }, draft: r2(v.draft || 0), dirty: r2(v.dirty || 0), pitch: r2(v.pitch || 0), roll: r2(v.roll || 0),
+  V: { vmax: v.V?.vmax }, wheels: (v.wheels || []).map(q => ({ contact: q.contact, kind: q.kind, soft: q.soft, slip: r2(q.slip || 0), full: q.full === undefined ? undefined : r2(q.full), omega: r2(q.omega || 0), travel: r2(q.travel || 0) })) }; };
+let t = -(ev.countdown || 0), n = 0, hits = []; while (t < +to) { ev.step(1 / 120, ev.state === 'done' ? null : ev.autopilot(1)); t = ev.state === 'countdown' ? -ev.countdown : ev.total; if (ev.state === 'done') t = (rows.done ||= t) + (rows.over = (rows.over || 0) + 1 / 120); if (++n % 2 || t < +from) continue;
+  const v = me.vehicle, s = w.surface(v.x, v.z); rows.push({ t: r2(t - +from), me: me.id, soft: s.soft, kind: s.kind, v: ev.units.filter(u => !u.gone).map(pack), ev: { state: ev.state, run: ev.run, countdown: r2(ev.countdown || 0), lights: ev.lights && { ...ev.lights }, pit: ev.pit ? { stage: ev.pit.stage } : null, place: ev.place }, walls: w.walls ? w.walls(v.x, v.z, 8).map(q => ({ x1: r2(q.x1), z1: r2(q.z1), x2: r2(q.x2), z2: r2(q.z2) })) : null }); }
+fs.writeFileSync(out, JSON.stringify({ world: def.world, ears, rows })); console.log(rows.length, 'rows', out);
+})();

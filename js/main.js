@@ -16,7 +16,7 @@ addEventListener('resize', size);
 
 function drop() { if (!run) return; const r = run; run = null; if (r.ex) return r.ex.dispose(); r.cast.forEach(c => c.model.dispose()); r.fx.dispose(); r.view.dispose(); r.line?.dispose(); world.clearDents(); }
 async function enter(id, me, tell) {                           // loads a world unless it is already here
-  await lib; if (me !== token) return false; if (world?.id === id) return true; world?.dispose(); world = null; R.renderLists.dispose();
+  await lib; if (me !== token) return false; if (world?.id === id && world.asked === !!G.Fine?.wanted(id)) return true; world?.dispose(); world = null; R.renderLists.dispose();
   const w = await G.makeWorld(id, { renderer: R, onProgress: tell }); if (me !== token) { w.dispose(); return false; } world = w; return true;
 }
 // ---------- exploring and story ----------
@@ -26,7 +26,7 @@ async function explore(def, quiet) {
   try {
     if (!quiet) ui.show('loading', { def, progress: 0 }); if (!await enter(def.world, me, p => me === token && !quiet && ui.show('loading', { def, progress: p * .8 }))) return;
     if (!quiet) { ui.show('loading', { def, progress: .84, text: 'Placing buildings and vehicles' }); await new Promise(r => setTimeout(r, 30)); }
-    cams.reset(0); const ex = G.makeExplore({ world, def, cams, audio }); run = { def, ex, cast: ex.cast, shown: false, ground: 0 }; pad.setWorld(world); exFrame(0, true); R.compile(world.scene, cam); exFrame(0, true); exFrame(0, true);
+    cams.reset(0); const ex = G.makeExplore({ world, def, cams, audio }); run = { def, ex, cast: ex.cast, shown: false, ground: 0 }; pad.setWorld(world); exFrame(0, true); if (!world.fine) R.compile(world.scene, cam); exFrame(0, true); exFrame(0, true);
     await new Promise(q => setTimeout(q, 60)); if (me !== token) return; screen('play', { def, vehicle: ex.kind }); acc = 0; last = performance.now(); audio.pause(false);
   } catch (e) { fail(e); if (me === token) { drop(); ui.show('title'); ui.toast('This place did not load. Check the connection and try again.', 6000); } }
 }
@@ -49,7 +49,7 @@ function exPhysics(dt) {
 function exFrame(dt, warm) {
   const ex = run.ex, p = ex.active, h = ex.mode === 'fly' && view() < 2; ex.frame(dt, cam); const eye = ex.mode === 'walk' ? cams.eyes(world, ex.walker) ? ex.model.eyePosition() : null : ex.model.eye;
   cams.update(dt || STEP, p, world, { calm: calm.matches, held: h, eye }); focus.x = p.x; focus.y = p.y; focus.z = p.z; world.update(cam, focus, dt); run.ground = p.y - world.ground(p.x, p.z);
-  R.info.reset(); if (h) pad.feed(world, p, [ex.model.root], warm ? 1 : 2); R.render(world.scene, cam); t.draw = { tris: R.info.render.triangles, calls: R.info.render.calls };
+  R.info.reset(); if (h) pad.feed(world, p, [ex.model.root], warm ? 1 : 2); world.draw(cam); t.draw = { tris: R.info.render.triangles, calls: R.info.render.calls };
   if (h) handset(dt, p, ex.mission?.objective?.distance);
 }
 // ---------- trips ----------
@@ -72,7 +72,7 @@ async function start(def, vehicle, { race = null, quali = false } = {}) {       
     const d = { ...def, vehicle: vehicle || def.vehicle }, W = world.cfg, ev = G.makeEvent(d, { data: world, env: { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, seed: race?.seed ?? 7, quali: race ? race.quali : quali, host: race?.host, playerColor: '#e6542c', players: race?.players(), remote: race?.place });
     const cast = ev.units.map(u => { const model = G.makeModel(d.vehicle, { color: u.color, rider: true, world: def.world }); world.scene.add(model.root); model.root.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); return { u, v: u.vehicle, model, down: false }; });
     const r = { def, ev, cast, me: cast.find(c => c.u.player), fx: G.makeFx(world.scene, world), view: G.makeCourseView(world.scene, world, ev), shown: false, after: 0, over: null, ground: 0, net: race || null, sim: race ? -race.lead : -3 };
-    pad.setWorld(world); run = r; cams.reset(0); begin(); frame(0, true); R.compile(world.scene, cam); if (d.vehicle === 'drone') pad.compile(); frame(0, true); frame(0, true);
+    pad.setWorld(world); run = r; cams.reset(0); begin(); frame(0, true); if (!world.fine) R.compile(world.scene, cam); if (d.vehicle === 'drone') pad.compile(); frame(0, true); frame(0, true);
     await new Promise(q => setTimeout(q, 60)); if (me !== token) return; if (race) { race.bind(ev); net.loaded(); if (race.at == null) { ui.show('loading', { def, progress: .98, step: 'Waiting for the others to load' }); await new Promise(q => { net.onGo = q; }); if (me !== token) return; } audio.pause(false); } ui.show('play', { def, vehicle: d.vehicle }); pad.layout(ui.bottom); acc = 0; last = performance.now();
   } catch (e) { fail(e); if (me === token && race) { const code = room; closeNet(); drop(); ui.show('neterr', { why: 'world', code }); } else if (me === token) { drop(); ui.show('events', { world: def.world }); ui.toast('This world did not load. Check the connection and try again.', 6000); } }
 }
@@ -111,7 +111,7 @@ function frame(dt, warm) {
   for (const c of r.cast) c.model.update(c.v, dt); raceLook(r); r.me.model.firstPerson?.(eyes());
   cams.update(dt || STEP, p, world, { calm: calm.matches, held: held(), eye: r.me.model.eye }); focus.x = p.x; focus.y = p.y; focus.z = p.z;
   r.view.update(p); r.fx.update(r.cast.filter(c => !c.ghost && !c.v.gone).map(c => c.v), dt, cam); world.update(cam, focus, dt); r.ground = p.y - world.ground(p.x, p.z);
-  R.info.reset(); if (held()) pad.feed(world, p, [r.me.model.root], warm ? 1 : 2); R.render(world.scene, cam); t.draw = { tris: R.info.render.triangles, calls: R.info.render.calls };
+  R.info.reset(); if (held()) pad.feed(world, p, [r.me.model.root], warm ? 1 : 2); world.draw(cam); t.draw = { tris: R.info.render.triangles, calls: R.info.render.calls };
   if (held()) { const g = r.ev.gates[r.ev.next]; handset(dt, p, g ? Math.hypot(g.x - p.x, g.z - p.z) : null); }
 }
 function handset(dt, p, far) {

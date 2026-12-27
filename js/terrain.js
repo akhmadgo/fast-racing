@@ -80,7 +80,8 @@ function shrubGeo(T) { const p = [], n = [], u = [], ix = [], r = G.rng(8), N = 
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(u, 2)); g.setIndex(ix); return g; }
 
 G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
-  const T = G.THREE, W = G.WORLDS[id], L = LOOK[id], junk = [], own = o => (junk.push(o), o);
+  const T = G.THREE, W = G.WORLDS[id], junk = [], own = o => (junk.push(o), o), fine = G.Fine?.wanted(id) ? await G.Fine.load(R, p => onProgress(.6 * p)) : null, F = G.Fine;       // fine: the detailed look of the circuit (fine.js), or null
+  const L = fine ? { ...LOOK[id], exp: 1, sun: [new T.Color(...fine.sun[0]), fine.sun[1]], hemi: [new T.Color(...fine.info.sky.irradiance), new T.Color(.20, .24, .14), 1], env: 1, clouds: false, disc: .99999, discC: [60, 56, 50] } : LOOK[id];
   // ---------- load ----------
   const got = {}, size = {}, est = { 'height.png': 2.5e6, 'height-far.png': 4e5, 'ground.jpg': 2e6, 'ground-far.jpg': 2.5e5 };
   const grab = async path => { const k = path.split('/').pop(), r = await fetch(path); if (!r.ok) throw Error(path + ' ' + r.status); size[k] = +r.headers.get('content-length') || est[k]; got[k] = 0; const rd = r.body.getReader(), parts = [];
@@ -95,10 +96,10 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
   const sun = new T.DirectionalLight(L.sun[0], L.sun[1]), hemi = new T.HemisphereLight(...L.hemi); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.intensity = L.shadow;
   Object.assign(sun.shadow.camera, { left: -REACH, right: REACH, top: REACH, bottom: -REACH, near: 1, far: 1300 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -.00006; sun.shadow.normalBias = .03; scene.add(sun, sun.target, hemi);
   const WX = { value: new T.Vector4(0, 1, 0, 1) };     // x dust 0..1, y haze density factor, z flare 0..1, w how much of the sun's disc gets through
-  const s = L.sky, SKY = s ? `uniform vec4 wx;vec3 skyCol(vec3 n){float c=max(dot(n,${glv(SUN.toArray())}),0.);vec3 k=mix(${glv(s[0])},${glv(s[1])},smoothstep(${L.lo.toFixed(3)},${L.hi.toFixed(3)},n.y))+(1.-.75*wx.x)*(1.+1.1*wx.z)*(${glv(s[2])}*pow(c,${s[3].toFixed(1)})+${glv(s[4])}*pow(c,${s[5].toFixed(1)}));k=mix(k,${glv(DUST[id] || [0, 0, 0])}*(1.-.30*smoothstep(0.,.9,n.y)+.35*pow(c,3.)),wx.x*.94);return k*(1.+.45*wx.z);}` : 'vec3 skyCol(vec3 n){return vec3(0.);}';
-  const FARD = NF * SF / 2, hz = (L.haze || 1) * 2 / (FARD - 1480), HAZE = s ? `{vec3 v=wp-cameraPosition;float q=length(v)*${hz.toFixed(8)}*wx.y;v.y=max(v.y,0.);gl_FragColor.rgb=mix(skyCol(normalize(v)),gl_FragColor.rgb,exp(-q*q));}` : '';
-  const sky = new T.Mesh(own(new T.SphereGeometry(1000, 48, 24)), own(new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { wx: WX }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec3 d;${SKY}${L.clouds ? NOISE : ''}void main(){vec3 n=normalize(d);float c=dot(n,${glv(SUN.toArray())});vec3 b0=skyCol(n);${L.clouds ? CLOUDS : ''}vec3 k=b0+${s ? 'wx.w*' : ''}${glv(L.discC)}*smoothstep(${L.disc.toFixed(7)},${(1 - (1 - L.disc) * .72).toFixed(7)},c)${s ? '' : '+vec3(1.,.97,.92)*(.8*pow(max(c,0.),30000.)+.03*pow(max(c,0.),500.))'};gl_FragColor=vec4(k,1.);
+  const s = L.sky, FU = fine ? fine.U : {}, SKY = fine ? `uniform vec4 wx;${F.HEAD}${F.SKY}` : s ? `uniform vec4 wx;vec3 skyCol(vec3 n){float c=max(dot(n,${glv(SUN.toArray())}),0.);vec3 k=mix(${glv(s[0])},${glv(s[1])},smoothstep(${L.lo.toFixed(3)},${L.hi.toFixed(3)},n.y))+(1.-.75*wx.x)*(1.+1.1*wx.z)*(${glv(s[2])}*pow(c,${s[3].toFixed(1)})+${glv(s[4])}*pow(c,${s[5].toFixed(1)}));k=mix(k,${glv(DUST[id] || [0, 0, 0])}*(1.-.30*smoothstep(0.,.9,n.y)+.35*pow(c,3.)),wx.x*.94);return k*(1.+.45*wx.z);}` : 'vec3 skyCol(vec3 n){return vec3(0.);}';
+  const FARD = NF * SF / 2, hz = (L.haze || 1) * 2 / (FARD - 1480), HAZE = fine ? `{vec3 v=wp-cameraPosition;float q=length(v)*.00014;v.y=max(v.y,0.)*.5+.02*length(v);gl_FragColor.rgb=mix(skyCol(normalize(v))*vec3(.92,.97,1.05),gl_FragColor.rgb,exp(-q*sqrt(q)));}` : s ? `{vec3 v=wp-cameraPosition;float q=length(v)*${hz.toFixed(8)}*wx.y;v.y=max(v.y,0.);gl_FragColor.rgb=mix(skyCol(normalize(v)),gl_FragColor.rgb,exp(-q*q));}` : '';
+  const sky = new T.Mesh(own(new T.SphereGeometry(1000, 48, 24)), own(new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: { wx: WX, ...FU }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `varying vec3 d;${SKY}${L.clouds ? NOISE : ''}void main(){vec3 n=normalize(d);float c=dot(n,${glv(SUN.toArray())});vec3 b0=${fine ? 'skyAt(n,0.)' : 'skyCol(n)'};${L.clouds ? CLOUDS : ''}vec3 k=b0+${s ? 'wx.w*' : ''}${glv(L.discC)}*smoothstep(${L.disc.toFixed(7)},${(1 - (1 - L.disc) * .72).toFixed(7)},c)${s ? '' : '+vec3(1.,.97,.92)*(.8*pow(max(c,0.),30000.)+.03*pow(max(c,0.),500.))'};gl_FragColor=vec4(k,1.);
      #include <tonemapping_fragment>
      #include <colorspace_fragment>
     }` }))); sky.renderOrder = -10; sky.frustumCulled = false;
@@ -110,7 +111,7 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
     WX.value.set(d, 1 + now.dust * 2.5 + now.storm * 9, f, (1 - d) ** 3 * (1 + 1.2 * f));
     sun.intensity = L.sun[1] * (1 - .80 * d) * (1 + .9 * f); sun.color.copy(sun0).lerp(cA.setRGB(1, .52, .24), d * .7).lerp(cA.setRGB(1, .93, .90), f * .6); sun.shadow.intensity = L.shadow * (1 - .80 * d);
     hemi.intensity = L.hemi[2] * (1 - .05 * d) * (1 + .35 * f); if (DUST[id]) hemi.color.copy(hemi0).lerp(cA.setRGB(...DUST[id].map(v => v / DUST[id][0] * .8)), d * .6); scene.environmentIntensity = L.env * (1 - .4 * d) * (1 + .3 * f);
-    if (s) { const h = [0, 1, 2].map(i => mix(s[0][i], DUST[id][i], d * .94) * (1 + .45 * f)); scene.fog.color.setRGB(...film(h, L.exp)); scene.fog.density = hz * WX.value.y; } }
+    if (s) { const h = [0, 1, 2].map(i => mix(s[0][i], DUST[id][i], d * .94) * (1 + .45 * f)); scene.fog.color.setRGB(...film(h, L.exp)); scene.fog.density = hz * WX.value.y; if (fine) { scene.fog.color.setRGB(.42, .50, .62); scene.fog.density = .00016; } } }
   function setWeather(w = {}) { for (const k in want) if (w[k] !== undefined) want[k] = k === 'flare' ? (id === 'proxima' ? Math.min(1, Math.max(0, +w[k] || 0)) : 0) : s ? Math.min(1, Math.max(0, +w[k] || 0)) : 0; }
   function stepWeather(dt) { let moved = false; for (const k in want) { const e = want[k] - now[k]; if (!e) continue; moved = true; now[k] = Math.abs(e) < .002 ? want[k] : now[k] + e * (1 - Math.exp(-dt / (k === 'flare' ? calm ? 9 : 3.5 : calm ? 5 : 2.5))); } if (moved) applyWeather(); }   // eased, so nothing can flash
   applyWeather();
@@ -132,15 +133,15 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
 
   // ---------- ground material ----------
   // kind: 'near' map pieces, 'far' ring, 'dent' overlays, 'own' = for meshes other files draw over the ground (they bring vertex normals)
-  const X = L.turf && G.Circuit.GLSL, ND = 6, dentU = { value: Array.from({ length: ND }, () => new T.Vector3(0, 0, 0)) }, holeU = { value: new T.Vector4(1, 1, 0, 0) }, airless = !s;
+  const X = L.turf && (fine ? F.GLSL(G.Circuit.T.L) : G.Circuit.GLSL), ND = 6, dentU = { value: Array.from({ length: ND }, () => new T.Vector3(0, 0, 0)) }, holeU = { value: new T.Vector4(1, 1, 0, 0) }, airless = !s;
   const SOIL = L.soil ? `vec3 soil(vec3 c){float a=c.r;${L.soil}return k;}` : 'vec3 soil(vec3 c){return c;}';
-  const LIGHT = `reflectedLight.directDiffuse*=${L.shade ? `mix(${L.shade.toFixed(2)},1.,lit)` : 'lit'}${airless ? '*moonK' : ''};reflectedLight.indirectDiffuse*=1.-${L.ao.toFixed(2)}*hol;`;
+  const LIGHT = fine ? 0 : `reflectedLight.directDiffuse*=${L.shade ? `mix(${L.shade.toFixed(2)},1.,lit)` : 'lit'}${airless ? '*moonK' : ''};reflectedLight.indirectDiffuse*=1.-${L.ao.toFixed(2)}*hol;`;
   // Moon: Lommel-Seeliger reflection with a bright spot opposite the sun, as real lunar dust has
   const MOONK = airless ? `float m0=max(dot(normal,directionalLights[0].direction),0.),mv=max(dot(normal,normalize(vViewPosition)),0.),cg=dot(normalize(vViewPosition),directionalLights[0].direction),moonK=1.05/(m0+mv+.12)*(.62+.38*cg*cg*step(0.,cg)+.55*exp(-acos(clamp(cg,-1.,1.))*9.));` : '';
   const HOLE = 'if(wp.x>hole.x&&wp.z>hole.y&&wp.x<hole.z&&wp.z<hole.w)discard;';
-  function mat(kind) { const m = own(new T.MeshLambertMaterial({ side: T.FrontSide, fog: false })), near = kind !== 'far';
-    m.onBeforeCompile = c => { Object.assign(c.uniforms, { wx: WX, tN: { value: near ? tN : tNF }, tG: { value: near ? tG : tF }, tD: { value: tD }, tA: { value: tA }, tB: { value: tB }, tO: { value: tO }, dent: dentU, hole: holeU });
-      c.vertexShader = c.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wp,dn;' + (kind === 'road' ? X.vs : '')).replace('#include <begin_vertex>', '#include <begin_vertex>\nwp=(modelMatrix*vec4(position,1.)).xyz;dn=normal;' + (kind === 'road' ? X.vsMain : ''));
+  function mat(kind, map) { const std = !!fine && kind === 'road', blade = kind === 'blade', m = own(std ? new T.MeshStandardMaterial({ fog: false }) : new T.MeshLambertMaterial({ side: blade ? T.DoubleSide : T.FrontSide, fog: false, ...(blade ? { map, alphaToCoverage: true } : {}) })), near = kind !== 'far';
+    m.onBeforeCompile = c => { Object.assign(c.uniforms, FU, { wx: WX, tN: { value: near ? tN : tNF }, tG: { value: near ? tG : tF }, tD: { value: tD }, tA: { value: tA }, tB: { value: tB }, tO: { value: tO }, dent: dentU, hole: holeU });
+      c.vertexShader = c.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wp,dn;' + (kind === 'road' ? X.vs : blade ? F.BLADE.vs : '')).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (blade ? F.BLADE.vsMain + 'wp=transformed;dn=normal;' : 'wp=(modelMatrix*vec4(position,1.)).xyz;dn=normal;') + (kind === 'road' ? X.vsMain : ''));
       const col = near ? `${kind === 'near' ? `for(int i=0;i<${ND};i++)if(distance(wp.xz,dent[i].xy)<dent[i].z)discard;` : ''}${kind === 'own' || kind === 'road' ? '' : HOLE}vec2 uv=wp.xz/${(N * S).toFixed(1)}+.5;float dist=distance(wp,cameraPosition);vec3 base=texture2D(tG,uv).rgb;vec4 nt=texture2D(tN,uv);lit=nt.a;hol=texture2D(tO,uv).r;
          vec3 wn;wn.xz=nt.rg*2.-1.;wn.y=sqrt(max(0.,1.-dot(wn.xz,wn.xz)));${kind === 'own' || kind === 'road' ? 'wn=normalize(dn);' : ''}float steep=smoothstep(.93,.86,wn.y),f1=exp(-dist*.003),f2=exp(-dist*.011),f3=exp(-dist*.06);
          vec3 d1=texture2D(tD,wp.xz*.021).rgb-.5,d2=texture2D(tD,wp.zx*.17+.3).rgb-.5,d3=texture2D(tD,wp.xz*.83).rgb-.5;
@@ -148,11 +149,11 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
           : `float sf=nt.b,wa=smoothstep(.38,.62,sf+d1.b*.35)*(1.-steep),wb=smoothstep(.62,.30,sf+d2.b*.25+d1.b*.2);mat2 rA=mat2(.93,.37,-.37,.93);vec3 a1=texture2D(tA,rA*wp.xz*.39+d1.xy*.10).rgb-.5,a2=texture2D(tA,rA*wp.xz*.071+d1.yx*.2).rgb-.5,b1=texture2D(tB,wp.xz*.62).rgb-.5,b2=texture2D(tB,wp.zx*.17+.5).rgb-.5;a1.xy=a1.xy*rA;a2.xy=a2.xy*rA;float fa=exp(-dist*.028),fb=exp(-dist*.05),f4=exp(-dist*.012);vec2 na=a1.xy*fa+a2.xy*.5*f4;float ba=a1.b*fa+a2.b*.5*f4;b1=b1*fb+b2*.22*f4;`}
          float tone=d1.b*.13*f1+(d2.b*.17*f2+d3.b*.2*f3)*${L.grit.toFixed(2)}+wa*ba*${(L.aB * 2).toFixed(3)}+wb*b1.b*${(L.bB * 2).toFixed(3)};
          ${L.gray ? `base=vec3(base.r*${L.contrast.toFixed(2)}+tone);` : 'base*=1.+tone*1.6;'}${kind === 'dent' ? 'base*=1.-.42*dn.y;' : ''}diffuseColor.rgb=soil(base);
-         wn.xz+=d1.xy*.30*f1+(vec2(d2.y,d2.x)*.55*f2+d3.xy*.7*f3)*${L.grit.toFixed(2)}+na*wa*${(L.aAmp * 1.6).toFixed(3)}+b1.xy*wb*${(L.bAmp * 1.6).toFixed(3)};${kind === 'dent' ? 'wn.xz+=dn.xz*2.;' : ''}${X ? kind === 'road' ? 'wn=normalize(dn);diffuseColor.rgb=road(texture2D(tG,uv).rgb,wp,dist,wn);' : 'diffuseColor.rgb=turf(texture2D(tG,uv).rgb,wp,dist);' : ''}`
-        : `if(max(abs(wp.x),abs(wp.z))<${(HALF - 2).toFixed(1)})discard;vec2 uv=wp.xz/${(NF * SF).toFixed(1)}+.5;vec4 nt=texture2D(tN,uv);lit=nt.a;hol=0.;vec3 wn;wn.xz=nt.rg*2.-1.;wn.y=sqrt(max(0.,1.-dot(wn.xz,wn.xz)));vec3 d1=texture2D(tD,wp.xz*.0021).rgb-.5,d2=texture2D(tD,wp.zx*.0087).rgb-.5;vec3 base=texture2D(tG,uv).rgb;float tone=d1.b*.10+d2.b*.10;${L.gray ? `base=vec3(base.r*${(L.contrast * .97).toFixed(2)}+tone*.6);` : 'base*=1.+tone;'}diffuseColor.rgb=soil(base);wn.xz+=d1.xy*.16+d2.xy*.2;`;
-      c.fragmentShader = c.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 wp,dn;uniform vec4 hole;uniform vec3 dent[${ND}];uniform sampler2D tN,tG,tD,tA,tB,tO;float lit=1.,hol=0.;\n${SOIL}${SKY}${X ? X.turf + (kind === 'road' ? X.fs + X.road : '') : ''}`).replace('#include <map_fragment>', col)
-        .replace('#include <normal_fragment_begin>', 'vec3 normal=normalize((viewMatrix*vec4(wn,0.)).xyz);vec3 nonPerturbedNormal=normal;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${MOONK}${LIGHT}`).replace('#include <tonemapping_fragment>', (X && kind === 'road' ? X.after : '') + HAZE + '\n#include <tonemapping_fragment>'); };
-    m.customProgramCacheKey = () => id + kind; return m; }
+         wn.xz+=d1.xy*.30*f1+(vec2(d2.y,d2.x)*.55*f2+d3.xy*.7*f3)*${L.grit.toFixed(2)}+na*wa*${(L.aAmp * 1.6).toFixed(3)}+b1.xy*wb*${(L.bAmp * 1.6).toFixed(3)};${kind === 'dent' ? 'wn.xz+=dn.xz*2.;' : ''}${X ? kind === 'road' ? 'wn=normalize(dn);diffuseColor.rgb=road(texture2D(tG,uv).rgb,wp,dist,wn);' : 'diffuseColor.rgb=turf(texture2D(tG,uv).rgb,wp,dist);' : ''}${fine ? (kind === 'road' ? '' : 'wn.xz+=turfN;') + 'baked(wp,lit,hol);' : ''}${blade ? 'vec4 bl=texture2D(map,vMapUv);float bz=clamp((bl.a-.4)/max(fwidth(bl.a),1e-3)*.8+.5,0.,1.)*step(dist,52.);if(bz<.02)discard;diffuseColor.a=bz;diffuseColor.rgb*=mix(1.,1.7,tip)*(.72+.5*bl.r);wn=normalize(dn);' : ''}`
+        : `if(max(abs(wp.x),abs(wp.z))<${(HALF - 2).toFixed(1)})discard;vec2 uv=wp.xz/${(NF * SF).toFixed(1)}+.5;vec4 nt=texture2D(tN,uv);lit=nt.a;hol=0.;vec3 wn;wn.xz=nt.rg*2.-1.;wn.y=sqrt(max(0.,1.-dot(wn.xz,wn.xz)));vec3 d1=texture2D(tD,wp.xz*.0021).rgb-.5,d2=texture2D(tD,wp.zx*.0087).rgb-.5;vec3 base=texture2D(tG,uv).rgb;float tone=d1.b*.10+d2.b*.10;${L.gray ? `base=vec3(base.r*${(L.contrast * .97).toFixed(2)}+tone*.6);` : 'base*=1.+tone;'}diffuseColor.rgb=soil(base);wn.xz+=d1.xy*.16+d2.xy*.2;${fine ? 'diffuseColor.rgb*=vec3(.60,.56,.80);baked(wp,lit,0.);' : ''}`;
+      c.fragmentShader = c.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 wp,dn;uniform vec4 hole;uniform vec3 dent[${ND}];uniform sampler2D tN,tG,tD,tA,tB,tO;float lit=1.,hol=0.;\n${blade ? 'varying float tip;' : ''}${SOIL}${SKY}${fine ? F.LIT(fine.open) : ''}${X ? X.turf + (kind === 'road' ? X.fs + X.road : '') : ''}`).replace('#include <map_fragment>', col)
+        .replace('#include <normal_fragment_begin>', 'vec3 normal=normalize((viewMatrix*vec4(wn,0.)).xyz);vec3 nonPerturbedNormal=normal;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=rgh;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${MOONK}${fine ? F.LIGHT(std, undefined, std ? '(.12+.88*gloss)' : '1.') : LIGHT}`).replace('#include <tonemapping_fragment>', (X && kind === 'road' ? X.after : '') + HAZE + '\n#include <tonemapping_fragment>'); };
+    m.customProgramCacheKey = () => id + kind + (fine ? 'fine' : ''); return m; }
 
   // ---------- near ground: 12 x 12 pieces with four levels of detail and skirts ----------
   const terrain = new T.Group(); terrain.name = 'terrain'; scene.add(terrain); const chunks = [], blocks = [], CN = 128;
@@ -224,17 +225,17 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
     for (const b of blocks) b.o.castShadow = !(h && h.x0 < b.cx + 130 && h.x1 > b.cx - 130 && h.z0 < b.cz + 130 && h.z1 > b.cz - 130); };   // or the sunk copy would shade the pit floor
   const groundMaterial = () => mat('own');
 
-  const extra = made ? G.drawCircuit({ scene, data, mat, own, junk }) : null;                       // the asphalt circuit: road, buildings, crowd, trees
+  if (fine) Object.assign(fine, { wx: WX, HAZE }); const extra = made ? G.drawCircuit({ scene, data, mat, own, junk, fine }) : null;                       // the asphalt circuit: road, buildings, crowd, trees
   const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), SUN).normalize(), upv = new T.Vector3().crossVectors(SUN, right), f3 = new T.Vector3(), tx = 2 * REACH / 2048, FARC = Math.ceil(FARD * 1.5), cp = new T.Vector3();
   function update(camera, focus, dt = 1 / 60) {
-    stepWeather(Math.min(.1, dt || 0));
+    stepWeather(Math.min(.1, dt || 0)); if (fine) { extra.fine(camera); post.floor = ground(camera.position.x, camera.position.z); }
     if (camera.far < FARC) { camera.far = FARC; camera.updateProjectionMatrix(); }
     camera.getWorldPosition(cp); dome.position.copy(cp); lod(cp.x, cp.z); const F = focus || cp; placeBig(cp.x, cp.z); placeTiny(F.x, F.z); placeGravel(cp.x * .5 + F.x * .5, cp.z * .5 + F.z * .5);
     f3.set(F.x, F.y, F.z); const a = Math.round(f3.dot(right) / tx) * tx, b = Math.round(f3.dot(upv) / tx) * tx, d = f3.dot(SUN); f3.copy(right).multiplyScalar(a).addScaledVector(upv, b).addScaledVector(SUN, d);   // whole texels, so shadows do not crawl
     sun.target.position.copy(f3); sun.position.copy(f3).addScaledVector(SUN, 1000);
   }
-  function dispose() { setWeather({ dust: 0, storm: 0, flare: 0 }); Object.assign(now, want); applyWeather(); clearDents(); junk.forEach(o => o.dispose && o.dispose()); sun.dispose(); hemi.dispose(); iG.close(); iF.close(); scene.clear(); }
-  onProgress(1);
-  return { ...data, id, cfg: W, scene, update, setWeather, dig, clearDents, setHole, groundMaterial, dispose, sun, hemi, sunDir: SUN, far: FARC, setLights: extra?.setLights };
+  function dispose() { setWeather({ dust: 0, storm: 0, flare: 0 }); Object.assign(now, want); applyWeather(); clearDents(); junk.forEach(o => o.dispose && o.dispose()); extra?.dispose?.(); post?.dispose(); fine?.dispose(); sun.dispose(); hemi.dispose(); iG.close(); iF.close(); scene.clear(); }
+  const post = fine ? F.post(R) : null; onProgress(1);
+  return { ...data, id, cfg: W, scene, fine: !!fine, asked: !!G.Fine?.wanted(id), draw: camera => fine ? post.render(scene, camera) : R.render(scene, camera), update, setWeather, dig, clearDents, setHole, groundMaterial, dispose, sun, hemi, sunDir: SUN, far: FARC, setLights: extra?.setLights };
 };
 }

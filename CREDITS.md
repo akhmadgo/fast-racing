@@ -14,10 +14,38 @@ The MIT licence covers the code in this repository. The material below comes fro
 
 If you own any of this material and something here is wrong, please open an issue.
 
+## Recordings in `data/sound/`
+
+All are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) by their makers on Freesound. `tools/sound/clips.sh` cut them from the site's public previews. All other sound is synthesized in `js/soundbank.js` and `js/audio.js`.
+
+| File | Recording | By |
+|---|---|---|
+| `crash`, `crash2` | [Various side swipes and metallic crashes](https://freesound.org/s/675850/) | craigsmith |
+| `debris` | [Fall debris (crash)](https://freesound.org/s/703248/) | xkeril |
+| `gravel` | [Tires on Gravel Road 1](https://freesound.org/s/251661/) | OBXJohn |
+| `scrape` | [Metal Rail Scrape Mono](https://freesound.org/s/385939/) | Pól |
+| `wrench` | [Air Impact Wrench](https://freesound.org/s/349398/) | sevenbsb |
+| `squeal`, `squeal2` | [Screeching tyres](https://freesound.org/s/614627/), rubber dragged over tiles, as film sound is made | johnnydekk |
+| `crowd` | [MLB Crowd Cheer](https://freesound.org/s/649156/) | tylermyers1992 |
+| `cheer` | [Large Crowd Screaming and Whistling](https://freesound.org/s/480725/) | craigsmith |
+| `birds` | [Single Skylark](https://freesound.org/s/387426/) | Kinoton |
+
 ## In the code
 
 - **Stars** in `js/travel.js`: [d3-celestial](https://github.com/ofrohn/d3-celestial), Copyright (c) 2015 Olaf Frohn, BSD 3-clause. The full licence text is in that file.
 - **Coastlines** in `js/travel.js`: [Natural Earth](https://www.naturalearthdata.com/), public domain.
+
+## Photographs behind the detailed circuit
+
+All CC0 (public domain dedication). Changed by `tools/blender/pictures.py` and stored in `data/circuit/fine/`.
+
+- `asphalt-c.webp`, `asphalt-h.webp`: [asphalt_track](https://polyhaven.com/a/asphalt_track), Poly Haven, CC0.
+- `wear-c.webp`: [asphalt_04](https://polyhaven.com/a/asphalt_04), Poly Haven, CC0.
+- `gravel-c.webp`, `gravel-h.webp`: [gravel_floor](https://polyhaven.com/a/gravel_floor), Poly Haven, CC0.
+- `grass-c.webp`, `grass-h.webp`: [Grass004](https://ambientcg.com/view?id=Grass004), ambientCG, CC0.
+- `sky.webp`: [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), Poly Haven, CC0.
+
+The trees, spectators, barriers, stands and baked light in the same folder are our own, made by the scripts in `tools/blender/`.
 
 ## Loaded from a CDN
 
