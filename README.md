@@ -1,11 +1,12 @@
 # Planet racers
 
-A 3D racing game that runs in the browser. Race a single-seater on an asphalt circuit, alone or against friends, or drive, fly and walk on Mars, the Moon, an Earth desert, Titan and Proxima b, each with its own gravity and air.
+A 3D racing game that runs in the browser. Race a single-seater on an asphalt circuit, alone or against friends, or drive, fly and walk on Mars, the Moon, an Earth desert, a snow mountain, Titan and Proxima b, each with its own gravity and air.
 
 **[Play now in your browser](https://akhmadgo.github.io/planet-racers/)**. Nothing to install. Best in Chrome on a computer.
 
 [![Title screen: a single-seater on Mars](docs/title.jpg)](https://akhmadgo.github.io/planet-racers/)
 
+- **Snow mountain:** three events on packed snow and ice above Zermatt in Switzerland, on measured heights: a buggy race down the mountain, a quad race over a frozen lake, and a timed run with jumps through the forest.
 - **Single-seater:** two laps of the Fallowmere circuit against five rivals, with start lights, qualifying, slipstream, boost, tyre wear, pit stops, penalties and damage. A coloured line on the road shows where to brake.
 - **More races:** a quad bike, a desert buggy and a drone on four other worlds, against computer rivals that use the same physics as you.
 - **Race friends:** open a room, send the link, and race up to five friends live. No account.

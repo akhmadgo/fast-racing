@@ -2,6 +2,7 @@
 :root[data-world=moon]{--ground:#1c1e21;--ink:#f6f6f2;--dim:#cbced2;--hot:#7fc0ff}
 :root[data-world=earth]{--ground:#1d2b33;--ink:#fdf3df;--dim:#cdd3cf;--hot:#ffd27a}
 :root[data-world=proxima]{--ground:#241318;--ink:#ffeade;--dim:#e2c0b4;--hot:#ffb36b}
+:root[data-world=alps]{--ground:#13202e;--ink:#f4f9ff;--dim:#c6d6e4;--hot:#ff8a3c}
 :root[data-world=circuit]{--ground:#17211a;--ink:#f6f8ee;--dim:#cbd3c2;--hot:#d8e06a}
 :root[data-world=titan]{--ground:#2c1c07;--ink:#fff0cf;--dim:#e6cc9c;--hot:#7fe6d2}
 *{box-sizing:border-box;min-width:0}
@@ -373,3 +374,6 @@ a.btn{display:inline-flex;align-items:center;min-height:56px;padding:0 30px;bord
 .touch .rc .tools [data-a=pitstop] svg{display:none}.touch .rc .tools [data-a=pitstop] span{display:block;font-size:14px;line-height:1.05;font-weight:600;white-space:normal;text-align:center}
 @media(max-height:480px) and (min-width:561px){.touch .brief .body{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px 28px;margin-block:auto}.touch .brief h1{font-size:34px}.touch .brief .goal{font-size:17px;margin-top:6px}.touch .brief .bits{font-size:14px}.touch .brief .go{position:static}.touch .brief .q2 span{display:none}}
 .title .copy{pointer-events:none}.title .copy>*{pointer-events:auto}
+/* more than five places: one row with the names under the pictures, on a phone rows of four */
+.pick.lots{grid-template-columns:repeat(var(--n),minmax(0,1fr))}.pick.lots button{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;padding:8px 4px 10px;align-content:start}.pick.lots .globe{grid-row:auto;width:62px;height:62px}.pick.lots b{font-size:18px;margin-top:4px}
+@media(max-width:699px){.pick.lots{grid-template-columns:repeat(4,minmax(0,1fr))}.pick.lots .globe{width:46px;height:46px}.pick.lots b{font-size:15px}}

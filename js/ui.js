@@ -1,6 +1,6 @@
 // Front end: planet pictures, menus, HUD, input. Vanilla DOM. See the end of the file for G.makeUI / G.readInput.
 { globalThis.G ??= {};
-const ALL = ['mars', 'moon', 'earth', 'titan', 'proxima'], IDS = [...ALL.slice(0, 4), 'circuit'];      // IDS: places with races. ALL: worlds you can walk on and travel to
+const ALL = ['mars', 'moon', 'earth', 'titan', 'proxima'], IDS = [...ALL.slice(0, 4), 'circuit', ...Object.keys(G.WORLDS || {}).filter(i => G.WORLDS[i].races)];      // IDS: places with races. ALL: worlds you can walk on and travel to
 // ---------- planet pictures: a small ray-marched landscape per world, drawn once and kept as a flat picture ----------
 const FRAG = `#version 300 es
 precision highp float; out vec4 O; uniform vec2 R; uniform int W, AA, GL; uniform float SH;
@@ -98,6 +98,7 @@ const WORDS = {
   proxima: { name: 'Proxima b', air: 'Unknown', drive: 'Nobody has seen this ground. Everything you see here is invented.' },
   titan: { name: 'Titan', air: 'Thick, cold nitrogen', drive: 'Gravity is weaker than on the Moon, but the air is thicker than on Earth. It slows you at speed, and drones lift off with little effort.' }
 };
+for (const [k, w] of Object.entries(G.WORLDS || {})) { if (w.words) WORDS[k] = w.words; if (w.picture) PHOTO[k] = w.picture; }      // places that bring their own words and picture
 const KIND = { race: 'Race', trial: 'Time trial', jump: 'Longest jump', land: 'Precision landing', deliver: 'Delivery', dronerace: 'Drone race', free: 'Free roam', roam: 'Free roam' };
 const VEH = { quad: 'Quad bike', buggy: 'Desert buggy', drone: 'Drone', formula: 'Single-seater' };
 const world = id => ({ id, name: WORDS[id]?.name || id, ...(G.WORLDS?.[id] || {}) }), wname = id => WORDS[id]?.name || world(id).name || id, vname = k => G.VEHICLES?.[k]?.name || VEH[k] || k;
@@ -226,8 +227,8 @@ G.makeUI = root => {
       <div class="copy"><h1 tabindex="-1">${esc(wname(picked))}</h1><p class="blurb">${w.place ? esc(w.place) + '. ' : ''}${esc(w.blurb)}</p><p>${esc(t.drive)}</p>
       <dl class="facts"><div><dd class="num">${ratio(g)}</dd><dt>gravity, ${num(w.g).toFixed(2)} m/s²</dt></div><div><dd class="num">${ratio(r)}</dd><dt>${r < 1e-4 ? 'so sound does not travel here' : 'air density, ' + (w.rho < .1 ? w.rho.toFixed(3) : w.rho.toFixed(1)) + ' kg/m³'}</dt></div><div><dd class="num">${dist(stopLen(w))}</dd><dt>to stop from ${spd(50 / 3.6)} ${sunit()}, calculated</dt></div></dl>
       <button class="main" data-f data-a="world:${picked}">See ${esc(wname(picked))} events</button></div>
-      <div class="pick" role="group" aria-label="Planets, drawn to the same scale">${IDS.map(i => { const [a, b] = count(i); return `<button data-a="look:${i}" id="pick-${i}" aria-pressed="${i === picked}"><span class="globe" data-g="${i}"></span><b>${esc(wname(i))}</b><span>${b ? `${a} of ${b} medals` : ''}</span></button>`; }).join('')}</div>`,
-        after() { const R = { earth: 1, mars: .532, titan: .404, moon: .2727 }; scr.querySelectorAll('.globe').forEach(async e => { if (e.dataset.g === 'circuit') return e.innerHTML = G.Circuit.badge(); const c = await Scenes.globe(e.dataset.g), v = document.createElement('canvas'), s = Math.round(e.clientWidth * R[e.dataset.g]); v.width = v.height = s * 2; v.style.cssText = `width:${s}px;height:${s}px`; const x = v.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, s * 2, s * 2); e.replaceChildren(v); }); } };
+      <div class="pick${IDS.length > 5 ? ' lots' : ''}" style="--n:${IDS.length}" role="group" aria-label="Planets, drawn to the same scale">${IDS.map(i => { const [a, b] = count(i); return `<button data-a="look:${i}" id="pick-${i}" aria-pressed="${i === picked}"><span class="globe" data-g="${i}"></span><b>${esc(wname(i))}</b><span>${b ? `${a} of ${b} medals` : ''}</span></button>`; }).join('')}</div>`,
+        after() { const R = { earth: 1, mars: .532, titan: .404, moon: .2727 }; scr.querySelectorAll('.globe').forEach(async e => { if (e.dataset.g === 'circuit') return e.innerHTML = G.Circuit.badge(); const bd = G.WORLDS[e.dataset.g].badge; if (bd) return e.innerHTML = bd(); const c = await Scenes.globe(e.dataset.g), v = document.createElement('canvas'), s = Math.round(e.clientWidth * R[e.dataset.g]); v.width = v.height = s * 2; v.style.cssText = `width:${s}px;height:${s}px`; const x = v.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, s * 2, s * 2); e.replaceChildren(v); }); } };
     },
     events(p) {
       picked = p.world || picked; const l = eventsOf(picked), n = nextUp(picked), pts = points(), locked = l.filter(d => !open(d));

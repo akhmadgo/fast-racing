@@ -361,7 +361,7 @@ G.makeEvent = (def, opts = {}) => {
 
   // gates
   if (c) {
-    const mk = (s, kind) => { const i = c.ix(Math.round(s / c.ds)); return { i, s: i * c.ds, x: c.pts[i][0], z: c.pts[i][1], y: drone ? c.y[i] : data.ground(c.pts[i][0], c.pts[i][1]), yaw: c.yawC[i], width: (data.track ? (data.track.reach || (() => c.hw + 12))(c.pts[i][0], c.pts[i][1]) : c.hw) * 2, kind }; };
+    const mk = (s, kind) => { const i = c.ix(Math.round(s / c.ds)); return { i, s: i * c.ds, x: c.pts[i][0], z: c.pts[i][1], y: drone ? c.y[i] : data.ground(c.pts[i][0], c.pts[i][1]), yaw: c.yawC[i], width: (data.track ? (data.track.reach || (() => c.hw + 12))(c.pts[i][0], c.pts[i][1]) : c.hw + (def.reach || 0)) * 2, kind }; };
     const s0 = c.closed ? 0 : def.startS || 24, end = c.closed ? c.L : c.L - (def.runout || 40);
     if (def.kind === 'jump') ev.gates = [mk(s0, 'start'), mk(def.rampS, 'ramp'), mk(end, 'finish')];
     else {
@@ -549,6 +549,7 @@ G.makeEvent = (def, opts = {}) => {
   };
   function guide(dt) {
     const v = me.vehicle, sp = hyp(v.vx, v.vz);
+    if (def.rescue) for (const u of ev.units) { if (u.remote || u.gone || u.finished) continue; const w = u.vehicle; u.lostT = u.missed || Math.abs(u.lat) > c.hw + (hyp(w.vx, w.vz) < 5 ? 1 : 16) ? (u.lostT || 0) + dt : 0; if (u.lostT > 2.5) { u.lostT = 0; putBack(u); if (u === me) say('You left the track, so you are back on it.', 3); } }
     wrongT = !me.missed && sp > 2.5 && me.along < -0.5 * sp ? wrongT + dt : Math.max(0, wrongT - 3 * dt); ev.wrongWay = wrongT > 1.2;
     if (!rc && Math.abs(me.lat) > c.hw + 12 && !me.missed) { offT += dt; if (offT > 3 && noteT <= 0) say(data.track ? 'You left the road. Follow the arrow back.' : 'You are off the course. Follow the arrow to the next gate.', 3); } else offT = 0;
   }
@@ -556,7 +557,9 @@ G.makeEvent = (def, opts = {}) => {
   function getAuto(skill = 0.97) { return auto[skill] ||= (drone ? makePilot : makeDriver)(ev, me, skill, { brave: 0, push: 0 }, seed * 977 + 5); }
   ev.autopilot = skill => rc?.pilot(me, 1 / 120, true) || getAuto(skill).drive(1 / 120, false);
   ev.auto = getAuto;                              // the driver object behind autopilot(), for tests
-  ev.recover = () => { me.vehicle.recover(); if (c) locate(me); };
+  // def.rescue(ev, unit) gives [x, z, yaw, speed]: an event can put a car that is off its course back on it
+  const putBack = u => { const b = c && def.rescue?.(ev, u); const v = u.vehicle, q = b && b[3] || 0; if (b) { v.reset(b[0], b[1], b[2]); v.vx = -Math.sin(b[2]) * q; v.vz = -Math.cos(b[2]) * q; for (const w of v.wheels || []) w.omega = q / (v.V?.R?.[0] || .3); } else v.recover(); if (c) locate(u); if (b) u.missed = u.behind = false; };
+  ev.recover = () => putBack(me);
   ev.restart = restart;
   ev.need = need; ev.project = project;
   ev.adopt = id => {                              // the computer that drove this unit has gone: this one carries on from what it last saw
