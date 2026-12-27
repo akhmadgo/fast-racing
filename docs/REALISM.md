@@ -39,4 +39,4 @@ Time trials are always driven in the standard weather of the track, so that time
 
 ## What is invented
 
-Fallowmere and Port Velane do not exist and copy no real track. The drivers, the companies on the boards and all event names are invented. The desert and the mountain use measured heights, and the courses on them are ours.
+Fallowmere, Port Velane and Castelmira do not exist and copy no real track. The drivers, the companies on the boards and all event names are invented. The desert and the mountain use measured heights, and the courses on them are ours.

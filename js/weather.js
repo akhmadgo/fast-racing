@@ -32,6 +32,12 @@ const LIST = {
     { id: 'dry', name: 'Clear night', icon: 'moon', line: 'A clear, dry night.', chance: 1.6, shine: 0 },
     { id: 'mist', name: 'Mist', icon: 'mist', line: 'Mist from the harbour. The road is dry, but you see less.', chance: 1.6, haze: 1, cloud: .8, shine: .1 }
   ],
+  castelmira: [
+    { id: 'clear', name: 'Evening sun', icon: 'evening', line: 'Clear evening sun. The road is dry.', chance: 3, standard: true },
+    { id: 'overcast', name: 'Cloudy', icon: 'cloud', line: 'Clouds over the sea. The road is dry.', chance: 2, cloud: .92, haze: .15 },
+    { id: 'rain', name: 'Rain', icon: 'rain', line: 'Rain today. The road is slippery: brake earlier.', chance: 2, cloud: 1, haze: .5, rain: [[0, .75], [.4, .9], [.7, .65], [1, .8]], soaked: .95, thunder: .35 },
+    { id: 'rainlater', name: 'Rain later', icon: 'rain', line: 'Dry now, but rain is coming from the sea.', chance: 1.3, starts: [.24, .42], cloud: [[-.24, .55], [-.04, .95], [.1, 1]], haze: [[-.2, .06], [.1, .45]], rain: [[0, 0], [.06, .45], [.2, .9], [1, .85]], thunder: .3 }
+  ],
   alps: [
     { id: 'clear', name: 'Clear and cold', icon: 'sun', line: 'Clear and cold.', chance: 3, standard: true, snow: .1 },
     { id: 'snow', name: 'Snowfall', icon: 'snow', line: 'It is snowing. Fresh snow is a little more slippery.', chance: 2.4, snow: 1, cloud: 1, haze: .55, mu: .93 },
@@ -52,7 +58,7 @@ let forced = null;
 const force = G.forceWeather = id => (forced = id || null);
 // seen: how many races this player has started on the track. last: the weather of the one before. r: a random number 0..1.
 function choose(def, { seen = 1, last = null, r = 0 } = {}) {
-  const w = def.world, S = standard(w); if (forced && find(w, forced)) return forced; if (def.kind !== 'race' || (w === 'circuit' && !seen)) return S.id;
+  const w = def.world, S = standard(w); if (forced && find(w, forced)) return forced; if (def.kind !== 'race' || ((w === 'circuit' || w === 'castelmira') && !seen)) return S.id;
   const l = list(w).filter(q => q.id !== last && q.chance > 0); if (!l.length) return S.id; let x = r * l.reduce((a, q) => a + q.chance, 0); for (const q of l) if ((x -= q.chance) < 0) return q.id; return l[l.length - 1].id;
 }
 // The same with a memory in this browser. A race started again gets new weather too.

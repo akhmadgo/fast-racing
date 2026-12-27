@@ -57,13 +57,13 @@ const GREY = { fine: [.50, .52, .555], circuit: [.60, .625, .66], alps: [.56, .6
 
 // ---------- light and air: called by terrain.js after it worked out its own light ----------
 // c: { sun, hemi, scene, WX, L, fine, id, film }, o: the state (rain, cloud, haze, shine, flash). Only strengths and colours change, never which lights there are.
-let tint = null; const FOG = .0062;
+let tint = null; const FOG = .0062, REST = { cloud: 0, haze: 0, rain: 0, flash: 0 };
 function grade(c, o) {
   const m = tint ||= new G.THREE.Color(), k = o.cloud, g = GREY[c.fine ? 'fine' : c.id] || c.L.grey || GREY.circuit, d = (1 - .30 * o.rain) * (1 + o.flash * .6), night = c.id === 'harbour' || c.L.night;
   set(U.wB, night ? 0 : k, o.haze, (1 - k) ** 2, c.id === 'earth' ? o.sand : o.shine); set(U.wL, g[0] * d, g[1] * d, g[2] * d, o.flash * .25); if (night) { const M = c.L.mist, f = c.scene.fog; if (M && f) { const q = c.film(M, c.L.exp); f.color.lerp(m.setRGB(q[0], q[1], q[2]), .85 * o.haze); f.density *= 1 + 12 * o.haze; } return; }
   c.sun.intensity *= 1 - .97 * k; c.sun.shadow.intensity *= 1 - .6 * k; c.WX.value.w *= max(0, 1 - 1.6 * k) ** 2; if (o.sand > 0) { c.WX.value.x = max(c.WX.value.x, .75 * o.sand); c.WX.value.w *= 1 - .6 * o.sand; }
   const h = c.fine ? 3.4 : c.L.hemi[2] * (c.id === 'alps' ? 1.85 : 1.55), e = 1 / max(g[0], g[1], g[2]); c.hemi.color.lerp(m.setRGB(g[0] * e, g[1] * e, g[2] * e), k); c.hemi.intensity = mix(c.hemi.intensity, h * g[2] * d, k); c.scene.environmentIntensity *= 1 - .3 * k;
-  if (c.scene.fog) { const f = c.film([g[0] * d * .78, g[1] * d * .78, g[2] * d * .78], c.L.exp); c.scene.fog.color.lerp(m.setRGB(f[0], f[1], f[2]), k); if (c.fine) c.scene.fog.density *= 1 + 7 * o.haze; else { c.scene.fog.density += FOG * 1.5 * o.haze; if (o.sand > 0) { const s = c.film([.50, .37, .22], c.L.exp); c.scene.fog.color.lerp(m.setRGB(s[0], s[1], s[2]), .7 * o.sand); } } }
+  if (c.scene.fog) { const f = c.film([g[0] * d * .78, g[1] * d * .78, g[2] * d * .78], c.L.exp); c.scene.fog.color.lerp(m.setRGB(f[0], f[1], f[2]), k); if (c.fine) c.scene.fog.density *= 1 + 7 * o.haze; else if (c.L.fog) c.scene.fog.density = c.L.fog(o.haze); else { c.scene.fog.density += FOG * 1.5 * o.haze; if (o.sand > 0) { const s = c.film([.50, .37, .22], c.L.exp); c.scene.fog.color.lerp(m.setRGB(s[0], s[1], s[2]), .7 * o.sand); } } }
 }
 
 // The same place about an hour before sunset: a warm low sun, long shadows, a sky that goes from orange to deep blue.
@@ -121,7 +121,7 @@ G.makeWeatherView = (world, ev, renderer) => {
       if (!P) return; dt = min(.1, dt || 0); time += dt; clock.value = time; const o = ev.wx; cam.updateMatrixWorld(); cam.getWorldPosition(eye); if (fresh || eye.distanceToSquared(was) > 400) { vel.set(0, 0, 0); was.copy(eye); } if (dt > .001) { const k = min(1, dt * 12); vel.x += ((eye.x - was.x) / dt - vel.x) * k; vel.y += ((eye.y - was.y) / dt - vel.y) * k; vel.z += ((eye.z - was.z) / dt - vel.z) * k; } was.copy(eye);
       const now = ev.phase === 'quali' ? 0 : ev.total || 0; if (boltAt < P.bolts.length && now >= P.bolts[boltAt].t) { const b = P.bolts[boltAt++]; if (now - b.t < 1) { flash = calm ? 0 : .9 - .4 * b.far; self.bolt?.(b); } } flash *= exp(-dt * 5);
       if (W.roof && count++ % 6 === 0) { const w = world.where?.(eye.x, eye.z); cover = w ? W.roof(w.s) : 0; }
-      if (fresh || off(S.cloud, o.cloud) || off(S.haze, o.haze) || off(S.rain, o.rain) || off(S.sand, o.sand) || off(S.shine, o.shine) || off(S.flash, flash < .01 ? 0 : flash)) { S.cloud = o.cloud; S.haze = o.haze; S.rain = o.rain; S.sand = o.sand; S.shine = o.shine; S.flash = flash < .01 ? 0 : flash; S.gold = o.gold; world.setAir?.(S); lightHere(); W.setSnow?.(o.snow); } else if (W.dustLight || W.lampLight) lightHere();
+      if (fresh || off(S.cloud, o.cloud) || off(S.haze, o.haze) || off(S.rain, o.rain) || off(S.sand, o.sand) || off(S.shine, o.shine) || off(S.flash, flash < .01 ? 0 : flash)) { S.cloud = o.cloud; S.haze = o.haze; S.rain = o.rain; S.sand = o.sand; S.shine = o.shine; S.flash = flash < .01 ? 0 : flash; S.gold = o.gold; world.setAir?.(S); W.sky?.(S); lightHere(); W.setSnow?.(o.snow); } else if (W.dustLight || W.lampLight) lightHere();
       fresh = false; set(U.wA, o.wet, o.line, o.rain * (1 - cover), time % 600); cam.getWorldDirection(dir);
       if (drops) { const on = (sandy ? o.sand : o.rain) * (1 - cover), m = R.mid.value, f = R.off.value; drops.geometry.instanceCount = max(1, NR * min(1, .25 + .85 * on) | 0); R.k.value = on > .01 ? (sandy ? .55 : .40) * min(1, .4 + on) : 0;
         m.set(eye.x + dir.x * box[0] * .36, sandy ? world.ground(eye.x + dir.x * 10, eye.z + dir.z * 10) + 1.1 : eye.y + dir.y * 4 + 1.5, eye.z + dir.z * box[2] * .36); f.set(wrap(fall[0] * time - m.x + box[0] / 2, box[0]), wrap(fall[1] * time - m.y + box[1] / 2, box[1]), wrap(fall[2] * time - m.z + box[2] / 2, box[2]));
@@ -130,7 +130,7 @@ G.makeWeatherView = (world, ev, renderer) => {
       if (data) spray(cars, dt, me);
     },
     clear() { if (data) { for (let i = 0; i < NP; i++) data[i * 12 + 8] = -1; buf.updateRanges.length = 0; buf.needsUpdate = true; } flash = 0; boltAt = 0; fresh = true; due.fill(0); },
-    dispose() { scene.remove(root); for (const o of junk) o.dispose(); world.setAir?.(null); set(U.wA, 0, 0, 0, 0); set(U.wB, 0, 0, 1, .62); W.setSnow?.(.1); }
+    dispose() { scene.remove(root); for (const o of junk) o.dispose(); world.setAir?.(null); W.sky?.(REST); set(U.wA, 0, 0, 0, 0); set(U.wB, 0, 0, 1, .62); W.setSnow?.(.1); }
   }; return self;
 };
 G.WeatherView = { FOG, SNAKES, U, HEAD, ROAD, POST, cars, evening, grade, GREY };

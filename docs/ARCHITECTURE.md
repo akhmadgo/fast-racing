@@ -36,6 +36,7 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | `ui.js` | Menus, on-screen information and input |
 | `audio.js`, `soundbank.js`, `soundclips.js` | Sound made in code, and a few recordings |
 | `harbour.js` | The night street circuit: layout, walls and events (runs in Node), then its drawing |
+| `castelmira.js` | The harbour and hill town in the sun: layout, walls and events (runs in Node), then its drawing. `C.setAir` changes sun, sky, haze and a wet road; `air` on the world holds the fair-weather numbers |
 | `racing.js` | What a single-seater race adds: qualifying, start lights, pit stops, tyres, penalties |
 | `cameras.js` | Cameras |
 

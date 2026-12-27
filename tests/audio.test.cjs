@@ -20,7 +20,7 @@ globalThis.AudioContext = class { constructor() { C = this; this.currentTime = 0
   run(dt) { this.currentTime += dt; for (let i = this.ends.length; i--;) if (this.ends[i].end <= this.currentTime) { const [q] = this.ends.splice(i, 1); live--; q.onended?.(); } } };
 for (const k of ['Gain', 'BiquadFilter', 'WaveShaper', 'DynamicsCompressor', 'Oscillator', 'StereoPanner', 'Convolver', 'Delay', 'ConstantSource', 'BufferSource']) AudioContext.prototype['create' + k] = function () { return new N(k); };
 const car = (kind, o = {}) => ({ kind, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: -50, yaw: 0, speed: 50, gas: 1, brake: 0, load: .8, rpm: .8, revs: .8, gear: 4, shiftT: 0, slip: .4, state: 'moving', boost: { on: false }, wheels: [0, 1, 2, 3].map(() => ({ contact: true, slip: .4, full: 1.2, travel: .3, soft: .3, omega: 140 })), ...o });
-const worlds = { earth: { g: 9.8, rho: 1.16, a: 349 }, alps: { g: 9.8, rho: 1, a: 325 }, circuit: { g: 9.8, rho: 1.225, a: 340 }, harbour: { g: 9.8, rho: 1.2, a: 343 }, nowhere: {} };
+const worlds = { earth: { g: 9.8, rho: 1.16, a: 349 }, alps: { g: 9.8, rho: 1, a: 325 }, circuit: { g: 9.8, rho: 1.225, a: 340 }, harbour: { g: 9.8, rho: 1.2, a: 343 }, castelmira: { g: 9.8, rho: 1.18, a: 346 }, nowhere: {} };
 const world = (id, kind, o) => ({ id, cfg: { id, ...worlds[id], ground: { soft: .4 } }, surface: () => ({ soft: .4, kind }), ...o });
 
 // ---------- nothing before a click, and calls in any order are safe ----------

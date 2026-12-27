@@ -13,6 +13,11 @@ Every picture is taken in the game.
 | ![An orange single-seater in a bend at Fallowmere](data/site/circuit.webp) | ![A red and a blue single-seater side by side at night in Port Velane](data/site/harbour.webp) |
 | A 5 km circuit in green hills. Two-lap race, one-lap time trial, and a buggy race. | 3 km of harbour streets at night, between walls and through a tunnel. Two-lap race and time trial. |
 
+| Castelmira | |
+|---|---|
+| ![Single-seaters beside moored yachts in Castelmira](data/site/castelmira.webp) | |
+| 3.4 km in the sun: along a harbour full of yachts, up through narrow streets to a palace, and a fast fall back to the sea. Two-lap race and time trial. | |
+
 | Snow mountain | Glamis dunes |
 |---|---|
 | ![A blue buggy on a packed snow track below the Matterhorn](data/site/alps.webp) | ![Two buggies between sand dunes](data/site/earth.webp) |
@@ -28,6 +33,7 @@ The game picks the weather, and it is seldom the same twice. The start card tell
 |---|---|
 | Fallowmere | Sun, clouds, rain, rain that starts during the race, or a wet road that dries |
 | Port Velane | A damp night, heavy rain, a clear dry night, or mist |
+| Castelmira | Evening sun, clouds, rain, or rain that starts during the race |
 | Snow mountain | Clear and cold, snowfall, or low cloud |
 | Glamis dunes | Sun, late sun with long shadows, or blowing sand |
 
