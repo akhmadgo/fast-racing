@@ -93,5 +93,5 @@ const LIST = [['on0', () => engine({ rpm: 3900 })], ['on1', () => engine({ rpm: 
 G.SoundBank = { SR, engine, inside, pop, kerb, squeal, stones, snow, crack, room, drift, join, ORDERS, GEARS, FIRE, names: LIST.map(q => q[0]),
   // One piece at a time while the page is idle, so that nothing waits for it; all() does what is left at once
   step() { store ||= {}; const q = LIST.find(q => !store[q[0]]); if (q) store[q[0]] = q[1](); return !!q; }, all() { while (this.step()); return store; }, get ready() { return !!store && LIST.every(q => store[q[0]]); } };
-if (globalThis.document) { const go = () => { if (G.SoundBank.step()) setTimeout(go, 40); }; addEventListener('load', () => setTimeout(go, 1200)); }
+if (globalThis.document) { const go = () => { if (G.SoundBank.step()) setTimeout(go, 40); }; addEventListener('load', () => setTimeout(go, 400)); }
 }

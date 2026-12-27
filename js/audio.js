@@ -18,7 +18,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v, fin = (v, d = 0) => Number
 // Mars: thin CO2 swallows high pitch within metres (heard by the Perseverance microphones). Titan: 4x denser than Earth air.
 const MEDIUM = {
   mars:  { cut: 1000,  near: .5, body: 520, bodyG: .55, far: 5 },
-  moon:  { cut: 60,    near: 0,  body: 420, bodyG: 1.9, far: 0 },
+  moon:  { cut: 60,    near: 0,  body: 420, bodyG: 1.45, far: 0 },
   earth: { cut: 15000, near: 1,  body: 500, bodyG: .15, far: 11 },
   titan: { cut: 6500,  near: 1,  body: 500, bodyG: .15, far: 16 }
 };
@@ -112,7 +112,7 @@ G.makeAudio = () => {
   function tyres(v) {
     const { gain, filt, noise, loop, B } = A, got = G.SoundClips?.got || {}, out = v.out, q = (b, to, at) => { const s = loop(b, to, at); v.src.push(s); return s; };
     v.sc = gain(0, out); v.scf = filt('bandpass', 620, .8, v.sc); noise(v.scf, 2); v.s1g = gain(0, out); v.s1 = q(got.squeal || B.squeal, v.s1g, .4); v.s2g = gain(0, out); v.s2 = q(got.squeal2 || B.squeal, v.s2g, .2);
-    v.kg = gain(0, out); v.k1 = q(B.kerb, v.kg, 0); v.gsg = gain(0, out); v.gsf = filt('lowpass', 1100, .5, v.gsg); noise(v.gsf, 0); v.sdg = gain(0, out); v.sdf = filt('bandpass', 1700, .4, v.sdg); noise(v.sdf, 1);
+    v.kg = gain(0, out); v.k1 = q(B.kerb, v.kg, 0); v.gsg = gain(0, out); v.gsf = filt('lowpass', 1100, .5, v.gsg); noise(v.gsf, 0); v.sdg = gain(0, out); v.sdf = filt('bandpass', 1700, .4, v.sdg); noise(v.sdf, 1); for (const s of [v.s1, v.s2]) { const g = gain(.035); A.gust.connect(g); g.connect(s.playbackRate); v.wob.push(g); }
   }
 
   // ---------- one-shots ----------
@@ -193,7 +193,7 @@ G.makeAudio = () => {
     if (!wh.length) w8.road = 1; const k = clamp(spd / (race ? 80 : 24), 0, 1.1), firm = clamp(w8.road, 0, 1), mv = ramp(1.5, 9, spd);
     const loud = race ? 1 : .8; S(v.tg.gain, (race ? .05 * k * k : 0) + firm * (race ? .085 : .12) * k * (W.seat ? 1.2 : 1), .06); if (race) S(v.tf.frequency, 300 + 700 * k); else S(v.tf.frequency, 260 + 500 * k);
     S(v.sc.gain, firm * mv * loud * .5 * ramp(.5, 1.15, max(F, R)) * (.4 + .6 * min(1, k * 1.6)), .05); S(v.scf.frequency, 420 + 380 * min(1, k) + 160 * ramp(.6, 1.4, F), .06);
-    const sq = race ? .62 : .45, a = max(ramp(1.0, 1.75, F), .9 * ramp(.5, .9, lock)), b = max(ramp(1.0, 1.75, R), .7 * spin); S(v.s1g.gain, firm * mv * sq * a, .05); S(v.s1.playbackRate, (lock > .5 ? .84 : 1.02) + .1 * min(1, k) + .06 * a, .07); S(v.s2g.gain, firm * mv * sq * b, .05); S(v.s2.playbackRate, .80 + .1 * min(1, k) + .06 * b, .07);
+    const sq = race ? .62 : .45, a = max(ramp(.94, 1.65, F), .9 * ramp(.5, .9, lock)), b = max(ramp(.94, 1.65, R), .7 * spin); S(v.s1g.gain, firm * mv * sq * a, .05); S(v.s1.playbackRate, (lock > .5 ? .84 : 1.02) + .1 * min(1, k) + .06 * a, .07); S(v.s2g.gain, firm * mv * sq * b, .05); S(v.s2.playbackRate, .80 + .1 * min(1, k) + .06 * b, .07);
     S(v.kg.gain, w8.kerb * ramp(1, 14, spd) * (race ? .75 : .5), .02); S(v.k1.playbackRate, clamp(spd / .62 / A.hz.kerb.hz, .12, 3), .04);                                                              // blocks 0.62 m apart
     const hard = 1 + .9 * all, M = min(1, k * 1.5); S(v.gsg.gain, w8.grass * M * .85 * hard, .05); S(v.gsf.frequency, 500 + 900 * k); S(v.sdg.gain, (w8.sand * .42 * M + w8.ice * .16 * M) * hard, .05); S(v.sdf.frequency, w8.ice > w8.sand ? 3400 : 700 + 900 * k + 500 * all, .08);
     bed('gravel', A.B.stones, A.own, w8.gravel * (race ? .95 : .7) * M * hard, .05, .75 + .5 * k); bed('snow', A.B.snow, A.own, w8.snow * .8 * M * hard, .06, .8 + .45 * k);
@@ -235,7 +235,7 @@ G.makeAudio = () => {
       const cfg = world?.cfg || world || {}, id = world?.id || cfg.id, M = medium({ id, cfg }); listener(camera, player); const foot = player.kind === 'walker';
       W.id = id; W.g = fin(cfg.g, 9.8); W.rho = fin(cfg.rho); W.a = fin(cfg.a); W.soft = fin(cfg.ground?.soft, .4); W.kind = null; W.paved = !!world?.track; if (world?.surface) try { const s = world.surface(player.x, player.z); W.soft = fin(s?.soft, W.soft); W.kind = s?.kind; } catch {} else if (Number.isFinite(player.soft)) W.soft = player.soft;
       const dc = hypot(L.x - player.x, L.y - player.y, L.z - player.z), car = player.kind === 'formula'; W.seat = !foot && player.kind !== 'drone' && dc < (car ? 1.15 : 1.75) ? 1 : 0; W.roof = car && !W.seat && dc < 2.2 ? 1 : 0; W.rival = foot ? 1.7 : W.seat ? .95 : 1.35;
-      S(A.air.frequency, W.seat && M.cut > 5000 ? min(M.cut, 9000) : M.cut); S(A.airG.gain, M.near * (dc > 9 ? .8 : 1)); S(A.body.frequency, M.body); S(A.body2.frequency, M.body); S(A.bodyG.gain, M.bodyG * (W.seat ? 1.8 : 1));
+      S(A.air.frequency, W.seat && M.cut > 5000 ? min(M.cut, 9000) : M.cut); S(A.airG.gain, M.near * (dc > 9 ? .8 : 1)); S(A.body.frequency, M.body); S(A.body2.frequency, M.body); S(A.bodyG.gain, M.bodyG * (W.seat ? 1.8 : player.kind === 'drone' ? .4 : 1));
       if (foot && player.grounded !== false && fin(player.speed) > .3) { const h = Math.floor(fin(player.gait) * 2) % 2; if (h !== step) { step = h; const k = min(1, fin(player.speed) / 4), snow = W.kind === 'snow' || soften(W.soft, id) === 'snow'; thump(.06 + k * .12, W.rho < .001 ? 170 : min(M.cut, (snow ? 1500 : 420) + 500 * (1 - W.soft)), snow ? .14 : .09); } }   // boots: through the suit where there is no air, through the gas elsewhere
       // you, and the nearest others
       list.length = sorted.length = 0; if (!foot) list.push(player); if (M.far && vehicles) for (const o of vehicles) { if (!o || o === player || o.kind === 'walker') continue; const q = hypot(o.x - L.x, o.z - L.z); if (q < 420) { o._d = q; sorted.push(o); } } if (sorted.length > MAXV - 1) sorted.sort((a, b) => a._d - b._d); for (let i = 0; i < sorted.length && i < MAXV - 1; i++) list.push(sorted[i]);
