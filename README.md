@@ -11,7 +11,7 @@ A free car racing game that runs in the browser. Drive a single-seater against f
 | | |
 |---|---|
 | ![Single-seaters at Fallowmere](data/circuit/menu.jpg) <br> **Fallowmere.** A 5 km circuit in green hills. Two-lap race with qualifying, one-lap time trial, and a buggy race. | ![Single-seaters at night in Port Velane](data/harbour/menu.jpg) <br> **Port Velane.** Harbour streets at night, between walls and through a tunnel. Two-lap race and time trial. |
-| ![A buggy on a snow track](data/alps/menu.jpg) <br> **Snow mountain.** Packed snow and ice above Zermatt, on measured heights. A buggy race down the mountain, a quad bike race over a frozen lake, and a timed run with jumps. | ![Buggies in the dunes](data/earth/menu.jpg) <br> **Desert dunes.** The Imperial Sand Dunes in California, on measured heights. A buggy race and a time trial. |
+| ![A buggy on a snow track](data/alps/menu.jpg) <br> **Snow mountain.** Packed snow and ice above Zermatt, on measured heights. A buggy race down the mountain, a quad bike race over a frozen lake, and a timed run with jumps. | ![Buggies in the dunes](data/earth/menu.jpg) <br> **Glamis dunes.** Real desert dunes in California, on measured heights. A buggy race and a time trial. |
 
 The single-seater races have start lights, qualifying, slipstream, boost, tyre wear, pit stops, penalties and damage. The snow and the desert also have free driving without a clock.
 
