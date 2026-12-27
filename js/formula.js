@@ -112,16 +112,16 @@ class Formula extends G.Ground {
     if (this.gear < 0) [gas, brk] = [brk, gas];
     const v = max(ff, 0), road = full && this.gear > 0 && !off ? this.road : null;
     if (full && !off) {
-      // Keys are all or nothing, so the push builds up over 0.14 s when slow and 0.3 s when fast, and goes away sooner. It starts at once.
-      const up = 1 / (0.14 + v / 500), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st > was && was >= 0 ? up : 2.6 * up), dt * (st < was && was <= 0 ? up : 2.6 * up)); st = this.cmd;
-      // On the road, a key turns the car up to 15 degrees (slow) or 5 degrees (fast) away from the way the road goes, instead of ever tighter: letting
+      // Keys are all or nothing, so the push builds up over 0.07 s when slow and 0.15 s when fast, and goes away sooner. It starts at once.
+      const up = 1 / (0.06 + v / 1000), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st > was && was >= 0 ? up : 2.6 * up), dt * (st < was && was <= 0 ? up : 2.6 * up)); st = this.cmd;
+      // On the road, a key turns the car up to 11 degrees (slow) or 4 degrees (fast) away from the way the road goes, instead of ever tighter: letting
       // go makes it run along the road again. With no key the help uses a third of the grip at most, so bends still have to be steered.
       if (road && !this.airborne) { const edge = road.lat * sign(st), way = st * clamp(0.28 - v * 0.0030, 0.085, 0.26) * (edge > 0 ? clamp((road.hw + 0.4 - edge) / 2.6, 0.12, 1) : 1);
-        const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 2.8 * v * (road.turn + way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = 0.34 + 0.66 * min(1, abs(st) * 1.8);
+        const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 4 * v * (road.turn + 0.75 * way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = 0.34 + 0.66 * min(1, abs(st) * 1.8);
         const on = clamp((v - 6) / 6, 0, 1) * clamp((0.75 - abs(road.turn)) / 0.25, 0, 1) * clamp((road.hw + 9 - abs(road.lat)) / 4, 0, 1); st += (clamp(a, -reach, reach) - st) * on; }
     } else if (!u.raw && !off) {
-      // The other two levels leave the steering to the driver. A key still asks for all or nothing, so here too the push builds up over a time that grows with speed; letting go or steering the other way is quick.
-      const up = 1 / (help ? 0.12 + v / 380 : 0.16 + v / 280), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st < was && was <= 0 ? up : 7), dt * (st > was && was >= 0 ? up : 7)); st = this.cmd * (0.72 + 0.28 * abs(this.cmd));
+      // The other two levels leave the steering to the driver. A key still asks for all or nothing, so here too the push builds up over a time that grows with speed (with some help never above 0.23 s); letting go or steering the other way is quick.
+      const back = help ? 7 + 3 * clamp((v - 20) / 20, 0, 1) : 7, up = 1 / (help ? min(0.12 + v / 380, 0.23) : 0.16 + v / 280), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st < was && was <= 0 ? up : back), dt * (st > was && was >= 0 ? up : back)); st = this.cmd * (0.72 + 0.28 * abs(this.cmd));
     } else this.cmd = st;
     if (road && v > (road.car < v ? 3 : 12)) { const over = v - min(road.safe, road.car ?? 99); if (over > 0.5) { this.braking = over > 2; brk = max(brk, clamp(over / 3.5, 0, 1)); gas = 0; } else if (over > -2) gas = min(gas, clamp(0.3 - over * 0.35, 0, 1)); }      // brake help
     this.gas += (gas - this.gas) * min(1, dt / (gas > this.gas ? 0.09 : 0.03)); this.brake += (brk - this.brake) * min(1, dt / 0.05);
@@ -288,7 +288,8 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
   let acc = 0, off = 0, drift = 0, mood = 0, q = 1, was = v.state, down = 0, still = 0, back = 0, backs = 0, side = 1, ax = 0, az = 0, sx = 0, sz = 0, err = 0, cool = 0, lean = 0, wait = 0, kerb = 0, half = false, kept = 1e9, to = 0;
   const room = c.hw - 1.35, seen = new Map();             // seen: how fast every other car nearby gains or loses speed
   const pick = (i, sp) => {                                 // a lane beside the racing line: free of other cars, close to the line
-    const near = []; for (const u of ev.units) { if (u === unit) continue; const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 130 * 130) continue;
+    const near = []; for (const u of ev.units) { if (u === unit || u.away) continue;      // away: online, no news from that car. It is not solid, so nobody brakes for it or queues behind it
+      const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 130 * 130) continue;
       let ahead = u.s - unit.s; if (c.closed) ahead -= Math.round(ahead / c.L) * c.L; const g = seen.get(u) || { v: u.along, a: 0, t: 0 }, dt = ev.total - g.t; if (dt > 0.3) g.a = 0; else if (dt > 0.01) g.a += (clamp((u.along - g.v) / dt, -60, 30) - g.a) * 0.4; if (dt > 0.01) { g.v = u.along; g.t = ev.total; } seen.set(u, g); if (ahead > -9) near.push({ u, side: w.vx * c.nx[u.i] + w.vz * c.nz[u.i], ahead, acc: g.a, me: (!!u.player || u.control === 'remote') && !u.auto, lat: u.lat, off: u.lat - c.off[u.i], along: u.along, len: 2.6 + (w.radius || 1), wide: 1.05 + (w.kind === 'formula' ? 1.05 : 0.9), go: w.state !== 'crashed' && u.along > 8 }); }
     let best = 1e18, bo = 0, cap = 1e9, ff = 0, turn = 0, wish = 1e9; for (let b = 0; b <= 1.2 * sp / c.ds; b += 3) wish = min(wish, fast(i + b)); wish = min(wish, sp + 9);      // wish: my speed if nobody were here
     for (let b = 0; b <= 1.4 * sp / c.ds; b += 2) turn = max(turn, abs(c.k[c.ix(i + b)])); const bendy = min(1, turn * 120), extra = 0.35 + 0.45 * bendy + (mind ? mind.extra : 0), soft = 14 - 7 * bendy + 0.15 * max(0, sp - 45);      // more room in a bend
@@ -311,13 +312,13 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
     acc += dt; if (acc < 1 / 60 - 1e-9) return inp; const h = acc; acc = 0;
     const i = unit.i, sp = v.speed, up = 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2), fwd = -(v.vx * v.M[6] + v.vz * v.M[8]);
     if (v.state === 'crashed' && was !== 'crashed') d.crashes++; was = v.state; inp.handbrake = inp.boost = false;
-    if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; const jam = down < 6 && ev.units.some(u => u !== unit && u.s > unit.s && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 7); if (down > 1.8 && !jam) { v.recover(); d.recoveries++; down = still = back = 0; } return inp; }
+    if (v.state === 'crashed' || up < 0.35) { down += h; inp.gas = inp.brake = inp.steer = 0; const jam = down < 6 && ev.units.some(u => u !== unit && !u.away && u.s > unit.s && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 7); if (down > 1.8 && !jam) { v.recover(); d.recoveries++; down = still = back = 0; } return inp; }
     down = 0; if (ev.state === 'countdown') return inp;
     drift += -drift * 0.4 * h + (1 - skill) * hands * 0.9 * sqrt(h) * (rng() - 0.5) * 2; mood += -mood * 0.25 * h + (1 - skill) * hands * 0.05 * sqrt(h) * (rng() - 0.5) * 2;      // unsteady hands, early and late braking
     // stuck: back out, turning the other way each time
     const far = hypot(v.x - ax, v.z - az); if (back <= 0 && far > 0.35) { ax = v.x; az = v.z; still = max(0, still - 0.4); }
     if (sp < 0.8 && back <= 0 && !stop) { still += h; d.stuckTime += h; d.worstStuck = max(d.worstStuck, d.stuckTime); } else { still = max(0, still - 2 * h); if (sp > 6) d.stuckTime = 0; if (hypot(v.x - sx, v.z - sz) > 25) backs = 0; }
-    if (mind && still > 1.4 && wait < 8 && ev.units.some(u => u !== unit && !u.gone && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 9)) { wait += h; still = 1.4; }      // a jam: wait for the others instead of backing into them
+    if (mind && still > 1.4 && wait < 8 && ev.units.some(u => u !== unit && !u.gone && !u.away && hypot(u.vehicle.x - v.x, u.vehicle.z - v.z) < 9)) { wait += h; still = 1.4; }      // a jam: wait for the others instead of backing into them
     else if (still <= 0) wait = 0;
     if (still > 1.4) { still = 0; ax = v.x; az = v.z; if (!backs) { sx = v.x; sz = v.z; } else if (backs > 1) { backs = 0; d.recoveries++; v.recover(); return inp; } back = 1.3 + 0.5 * min(backs, 5); backs++; d.recoveries++; side = backs % 2 ? -sign(err || 1) : -side; }
     if (back > 0) { back -= h; if (far > 3 + backs) back = min(back, 0); inp.gas = 0; inp.brake = 1; inp.steer = side * 0.8; if (back <= 0) off = clamp(-side * 2, -3, 3); return inp; }

@@ -86,8 +86,9 @@ G.readInput = kind => {
   if (p) { const e = (i, n) => { const d = B(i) > .5; if (d && !padWas[i]) bus(n); padWas[i] = d; }; e(9, 'pause'); e(3, 'camera'); e(2, 'recover'); }
   const rec = flip1; flip1 = false;
   const st = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), F = kind === 'formula';      // the single-seater shapes key presses itself (js/formula.js): smoothing them here as well felt like lag
+  // A key turns the wheel quickly for the first third, so that the vehicle answers at once, and then slowly, so that a tap stays small.
   return { gas: clamp(go('gas', k('KeyW', 'ArrowUp'), F ? 20 : 5, F ? 30 : 9) + tch.gas + B(7), 0, 1), brake: clamp(go('brake', k('KeyS', 'ArrowDown'), F ? 20 : 6, F ? 30 : 12) + tch.brake + B(6), 0, 1),
-    steer: clamp(go('steer', st, F ? 30 : 3.2, F ? 30 : 6) + tch.steer + X(0), -1, 1), handbrake: !!(keys.Space || tch.hb || B(0) > .5), lean: clamp(go('lean', k('KeyE') - k('KeyQ'), 4, 6) - X(3), -1, 1), boost: !!(k('ShiftLeft', 'ShiftRight', 'Enter') || tch.boost || B(1) > .5 || B(5) > .5), recover: rec };
+    steer: clamp(go('steer', st, F ? 30 : Math.abs(axes.steer) < .35 ? 8 : 3.2, F ? 30 : 6) + tch.steer + X(0), -1, 1), handbrake: !!(keys.Space || tch.hb || B(0) > .5), lean: clamp(go('lean', k('KeyE') - k('KeyQ'), 4, 6) - X(3), -1, 1), boost: !!(k('ShiftLeft', 'ShiftRight', 'Enter') || tch.boost || B(1) > .5 || B(5) > .5), recover: rec };
 };
 G.readInput.clear = () => { dropKeys(); flip1 = false; for (const a in axes) axes[a] = 0; };
 

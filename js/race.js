@@ -9,7 +9,7 @@
 //
 // Online races (js/net.js): opts.players = grid order [{ id, name, color, control: 'me' | 'remote' | 'ai', skill, driver }] replaces the usual cast.
 // A 'remote' unit is never stepped here: opts.remote(unit, dt) places it. ev.drop(id) takes a unit out, ev.skip(s) moves the clock on without driving,
-// unit.gone = left the race, unit.away = nobody at the wheel or no news: it is drawn but not solid.
+// unit.gone = left the race, unit.away = nobody at the wheel or no news: it is drawn but not solid, and the computer drivers take no notice of it.
 {
 globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot;
@@ -197,7 +197,7 @@ function makeDriver(ev, unit, skill, style, seed) {
           if (gap < 0) { cost += (30 - 12 * gap) * (1.3 - e / m); if (gap < -0.1) cap = Math.min(cap, Math.max(2, Math.sqrt(2 * 0.45 * c.mu[j] * env.g * Math.max(0, e * c.ds - 2)))); } else if (gap < 0.7) cost += 2 * (0.7 - gap); }
       }
       for (const u of ev.units) {
-        if (u === unit) continue; const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 1600) continue;
+        if (u === unit || u.away) continue; const w = u.vehicle, dx = w.x - v.x, dz = w.z - v.z; if (dx * dx + dz * dz > 1600) continue;
         const ahead = u.s - unit.s, gap2 = Math.abs(u.lat - (c.off[i] + o)) - (w.radius || 1) - lim.r - 0.35 + (style.push || 0) * 0.2;
         const close = sp - u.along;
         if (ahead > 0 && ahead < 6 + Math.max(0, close) * 2.2 && gap2 < 0) { cost += 5 * (1 - gap2); cap = Math.min(cap, Math.max(0, u.along) + 0.7 * (ahead - 2 - lim.r * 2)); }

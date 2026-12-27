@@ -42,7 +42,7 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 
 1. `main.js` adds the time since the last frame to a counter.
 2. It takes as many 1/120 s physics steps as fit.
-3. It draws a blend of the last two steps, so motion is smooth on any screen.
+3. It draws every car where it is at this exact moment: the newest step plus the part of a step that has passed since (`G.ahead`). Motion is smooth on any screen and nothing is shown late.
 
 Races step every vehicle, then `race.js`.
 
