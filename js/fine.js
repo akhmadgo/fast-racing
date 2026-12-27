@@ -46,7 +46,7 @@ F.load = async (R, tell) => {
 
 // ---------- shaders ----------
 F.HEAD = 'uniform sampler2D tSky,tAs,tGr,tNn,tGv,tWe,tLM;uniform vec4 lmR;';
-F.SKY = `vec3 skyAt(vec3 n,float l){float e=asin(clamp(n.y,-1.,1.))*.63661977;vec3 v=textureLod(tSky,vec2(atan(n.x,-n.z)*.15915494,min((1.-e)*.98461538,.985)),l).rgb;v=min(v,.985)*min(v,.985);v=v/(1.-v);v=max(mix(vec3(dot(v,vec3(.3,.6,.1))),v,1.18),0.);return mix(v,vec3(.50,.60,.76)*(.80+.55*clamp(dot(v,vec3(.33))*2.,0.,1.)),.62*exp(-max(e,0.)*13.));}vec3 skyCol(vec3 n){return skyAt(n,5.);}`;
+F.SKY = `vec3 skyAt(vec3 n,float l){float e=asin(clamp(n.y,-1.,1.))*.63661977;vec3 v=textureLod(tSky,vec2(atan(n.x,-n.z)*.15915494,min((1.-e)*.98461538,.985)),l).rgb;v=min(v,.985)*min(v,.985);v=v/(1.-v);v=max(mix(vec3(dot(v,vec3(.3,.6,.1))),v,1.18),0.);return mix(v,vec3(.42,.57,.84)*(.80+.55*clamp(dot(v,vec3(.33))*2.,0.,1.)),.60*exp(-max(e,0.)*9.));}vec3 skyCol(vec3 n){return skyAt(n,5.);}`;
 const open = o => `vec3(${o.map(v => v.toFixed(4)).join()})`;
 // baked(): light of the sky (amb, for a white surface) and how much sun arrives (lit), from the pictures made in Blender where there are any
 F.LIT = o => `vec3 amb=${open(o)};const vec3 OPEN=${open(o)};void baked(vec3 p,inout float lit,float hol){vec2 u=(p.xz-lmR.xy)*lmR.zw,q=min(u,1.-u)/lmR.zw;float w=smoothstep(0.,7.,min(q.x,q.y));amb=OPEN*(1.-.35*hol)*(.55+.45*lit);if(w>0.){vec4 m=texture2D(tLM,u);amb=mix(amb,m.rgb*m.rgb*.6,w);lit=mix(lit,m.a,w);}}`;
