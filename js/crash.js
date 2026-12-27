@@ -297,8 +297,8 @@ G.backOnTrack = v => {
 // Sound and camera shake for the vehicle you drive, in proportion to the hit. Called once a frame; true when a new hit was felt.
 const felt = new WeakMap();
 G.crashFeel = (v, audio, cams) => {
-  if (!v.hits) return false; const f = felt.get(v) || { n: v.hitCount || 0, dv: 0 }; felt.set(v, f); let big = 0; for (const h of v.hits) { if (h.n < f.n) continue; if (h.n > f.n) { f.n = h.n; f.dv = 0; } if (h.dv > f.dv * 1.4 + .4) { big = max(big, h.dv - f.dv); f.dv = h.dv; } }
-  if (big) { audio?.hit(clamp(big / 9, .06, 1)); cams?.bump(clamp(big * .022, .004, .22)); } const s = G.scraping(v); audio?.scrape?.(s ? min(1, s.v / 22) : 0, s && s.metal ? 'metal' : 'soft'); return big > 0; };
+  if (!v.hits) return false; const f = felt.get(v) || { n: v.hitCount || 0, dv: 0 }; felt.set(v, f); let big = 0, what = ''; for (const h of v.hits) { if (h.n < f.n) continue; if (h.n > f.n) { f.n = h.n; f.dv = 0; } if (h.dv > f.dv * 1.4 + .4) { if (h.dv - f.dv > big) { big = h.dv - f.dv; what = h.other; } f.dv = h.dv; } }
+  if (big) { audio?.hit(clamp(big / 9, .06, 1), what); cams?.bump(clamp(big * .022, .004, .22)); } const s = G.scraping(v); audio?.scrape?.(s ? min(1, s.v / 22) : 0, s && s.metal ? 'metal' : 'soft'); return big > 0; };
 // What the vehicle is being dragged along right now, or null: { x, y, z, v (m/s), metal }
 G.scraping = v => { const t = (v.clock || 0) - .03, r = v.rub && v.rub.t > t - (CR.wall[v.rub.on] ? .07 : 0) && v.rub.v > 2 ? v.rub : null, g = v.grind && v.grind.t > t ? v.grind : null; return r && (!g || r.v > g.v) ? r : g ? Object.assign(g, { metal: true, on: 'ground' }) : null; };
 

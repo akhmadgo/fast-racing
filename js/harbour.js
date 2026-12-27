@@ -7,16 +7,16 @@ const step = (a, b, v) => { const t = clamp((v - a) / (b - a || 1e-9), 0, 1); re
 
 // Corner points: x, z, radius, height, name. run: length of the escape road straight on where people brake hard.
 const V = [
-  { x: 610, z: 330, r: 34, h: 2.4, off: 3, run: 46, name: 'Breakwater' },          // last corner, on to the quay with the start line
+  { x: 610, z: 330, r: 40, h: 2.4, off: 4, run: 52, name: 'Breakwater' },          // last corner, on to the quay with the start line
   { x: -290, z: 330, r: 21, h: 2.6, off: 3, run: 62, name: 'Customs House' },
   { x: -290, z: 178, r: 20, h: 4, off: 3, name: 'Ropewalk' },
   { x: -432, z: 178, r: 20, h: 5, off: 3, run: 34, name: 'Fishmarket' },
   { x: -432, z: -62, r: 30, h: 14, off: 3, run: 36, name: 'Signal Hill' },          // the climb out of the old town
-  { x: -190, z: -205, r: 130, h: 17.5, off: 3, name: 'Opera' },                     // flat out along the boulevard
+  { x: -190, z: -205, r: 175, h: 17.5, off: 10, name: 'Opera' },                     // flat out along the boulevard
   { x: 280, z: -222, r: 17, h: 18.5, off: 3, run: 62, name: 'Crown Hairpin' },
   { x: 60, z: -112, r: 25, h: 15.5, off: 3, name: 'Bell Street' },
   { x: 60, z: 34, r: 22, h: 10, off: 3, run: 44, name: 'Arsenal' },                 // into the tunnel
-  { x: 610, z: 34, r: 168, h: 6.2, off: 3, name: 'Long Water' }];                   // the flat-out sweep on the bridge
+  { x: 610, z: 34, r: 176, h: 6.2, off: 10, name: 'Long Water' }];                   // the flat-out sweep on the bridge
 const VIA = [[.5, 2], [5.6, 18.5], [8.5, 5], [8.72, 4.4], [9.55, 4.6]];
 const PIT = { from: -300, out: -204, a: -188, b: -6, back: 18, to: 128, d: 21.25, w: 7.75, lane: 2.75, speed: 80 / 3.6, wall: 4.8, box0: -170, gap: 13.5 };
 const SHORE = 358, BAY = [446, -190, 236], EAST = 646, MOLE = [588, 652, 452];
@@ -27,9 +27,9 @@ const hills = (x, z) => { const { vn } = lib, land = 2.4 + 15 * step(300, -150, 
 const lib = { vn: G.Circuit?.vn };
 
 const D = { V, VIA, START_X: 128, GRID: 12, PIT, hills,
-  HW: (s, { win, C }) => 6.2 + max(1.2 * win(s, C[0].s1, C[1].s0, 45), 1.1 * win(s, C[6].s0 - 10, C[6].s1 + 10, 40), .4 * win(s, C[1].s0, C[4].s1, 30)),
+  HW: (s, { win, C }) => 6.2 + max(1.2 * win(s, C[0].s1, C[1].s0, 45), 1.1 * win(s, C[6].s0 - 10, C[6].s1 + 10, 40), .4 * win(s, C[1].s0, C[4].s1, 30), 1.4 * win(s, C[5].s0 - 10, C[5].s1 + 20, 40), 1.4 * win(s, C[9].s0 + 20, C[9].s1, 40)),      // wider in the two fast sweeps
   // Walls stand 2 to 3 m from the edge. Where people brake hard the outside opens into an escape road that goes straight on, laid out as a real rectangle.
-  W: (s, q, { win, C, T, HW }) => { let v = 2; for (const [i, c] of C.entries()) { if (q === c.side) continue; v = max(v, mix(2, c.off, win(s, c.s0 - 10, c.s1 + 30, 30, 30))); const D = V[i].run; if (!D) continue;
+  W: (s, q, { win, C, T, HW }) => { let v = 2; for (const [i, c] of C.entries()) { if (q === c.side) { if (c.r > 100) v = max(v, mix(2, 3.4, win(s, c.s0 + 10, c.s1, 30))); continue; } v = max(v, mix(2, c.off, win(s, c.s0 - 10, c.s1 + (c.r > 100 && i ? 55 : 30), 30, 30))); const D = V[i].run; if (!D) continue;
       const A = V[(i + V.length - 1) % V.length], B = V[i], l = hypot(B.x - A.x, B.z - A.z), ux = (B.x - A.x) / l, uz = (B.z - A.z) / l, sd = q ? 1 : -1, bx = -uz * sd, bz = ux * sd, k = T.ix(round(s / T.ds)), h = HW[k];      // u: straight on, b: outwards
       if (!win(s, c.s0 - 12, c.s1 + 4, 0)) continue; const px = T.X[k] - B.x, pz = T.Z[k] - B.z, a0 = px * ux + pz * uz, b0 = px * bx + pz * bz, nx = -T.TZ[k] * sd, nz = T.TX[k] * sd, da = nx * ux + nz * uz, db = nx * bx + nz * bz, tb = db > .01 ? (h + 2.4 - b0) / db : 1e9, ta = da > .01 ? (D - a0) / da : 1e9, t = min(ta, tb), b = b0 + db * t; if (t < 1e8 && b > -h - 1.5) v = max(v, t - h); }
     return v; },
@@ -47,7 +47,7 @@ G.WORLDS.harbour = { id: 'harbour', name: 'Port Velane', place: 'An invented har
   estimates: ['The place is invented: the city, the road, the corner names, the buildings and every company name on the boards.', 'The road looks wet, but the tyres grip as on dry asphalt.', 'Road width (12 to 15 m), wall distance (2 to 3 m), kerb height (5 cm) and the pit lane limit (80 km/h) are our choices.', 'The floodlights are drawn as one light from above with bright patches on the road, not as hundreds of lamps.'] };
 const base = { world: 'harbour', closed: true, points: C.points, width: 12, gates: 16, needs: 0, vehicle: 'formula' };
 G.WORLDS.harbour.events = [
-  { ...base, id: 'harbour-gp', kind: 'race', name: 'Port Velane night race', brief: 'Race two laps of the harbour streets in the single-seater against five rivals.', laps: 2, rivals: [['mira', .9], ['kesi', .72], ['nadia', .55], ['rafa', .38], ['ilya', .2]], unit: 'place', medals: { gold: 1, silver: 2, bronze: 3 }, limit: 600, grid: 1, levels: { full: [.42, .3, .18, .08, 0], some: [.8, .71, .63, .55, .46], off: [.96, .88, .8, .7, .6] } },
+  { ...base, id: 'harbour-gp', kind: 'race', name: 'Port Velane night race', brief: 'Race two laps of the harbour streets in the single-seater against five rivals.', laps: 2, rivals: [['mira', .9], ['kesi', .72], ['nadia', .55], ['rafa', .38], ['ilya', .2]], unit: 'place', medals: { gold: 1, silver: 2, bronze: 3 }, limit: 600, grid: 1, levels: { full: [.44, .38, .32, .27, .22], some: [.52, .44, .36, .26, .16], off: [.76, .7, .62, .54, .46] } },
   { ...base, id: 'harbour-trial', kind: 'trial', name: 'One lap at night', brief: 'Drive one lap of the harbour streets in the single-seater as fast as you can, from a rolling start.', laps: 1, rivals: [], unit: 's', medals: { gold: 65, silver: 75, bronze: 95 }, limit: 420, flying: 300 }];
 }
 // ============================================================ drawing ============================================================
