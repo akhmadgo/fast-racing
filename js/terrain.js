@@ -208,7 +208,8 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
     for (const b of blocks) b.o.castShadow = !fine && !(h && h.x0 < b.cx + 260 && h.x1 > b.cx - 260 && h.z0 < b.cz + 260 && h.z1 > b.cz - 260); };   // or the sunk copy would shade the pit floor
   const groundMaterial = () => mat('own');
 
-  if (fine) Object.assign(fine, { wx: WX, HAZE }); const extra = W.draw ? W.draw({ scene, data, mat, own, junk, R, sun: SUN, HAZE, SKY, WX, tN }) : made ? (K.draw || G.drawCircuit)({ scene, data, mat, own, junk, fine, R, sun, hemi }) : null;                       // the asphalt circuit: road, buildings, crowd, trees scene.traverse(o => { if (o !== sky && (o.userData.sky || o.renderOrder < -1)) sky.visible = false; });      // a world with its own sky hides this one
+  if (fine) Object.assign(fine, { wx: WX, HAZE }); const extra = W.draw ? W.draw({ scene, data, mat, own, junk, R, sun: SUN, HAZE, SKY, WX, tN }) : made ? (K.draw || G.drawCircuit)({ scene, data, mat, own, junk, fine, R, sun, hemi }) : null;                       // the asphalt circuit: road, buildings, crowd, trees
+  scene.traverse(o => { if (o !== sky && (o.userData.sky || o.renderOrder < -1)) sky.visible = false; });      // a world with its own sky hides this one
   const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), SUN).normalize(), upv = new T.Vector3().crossVectors(SUN, right), f3 = new T.Vector3(), tx = 2 * REACH / 2048, FARC = Math.ceil(FARD * 1.5), cp = new T.Vector3();
   function update(camera, focus, dt = 1 / 60) {
     stepWeather(Math.min(.1, dt || 0)); if (fine) { extra.fine(camera); post.floor = ground(camera.position.x, camera.position.z); }
