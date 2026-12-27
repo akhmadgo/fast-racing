@@ -49,7 +49,8 @@ const RELAX = 0.3, SUB = 1 / 720, LX = [-1, 1, -1, 1], AX = [0, 0, 1, 1];
 // Rises to 1 at the peak (s = 1) and falls to 0.74 for a tyre that slides fully (est).
 const curve = s => s < 1 ? s * (2 - s) : 1 - 0.26 * (1 - exp(-(s - 1) * 0.55));
 // Rubber: working temperature, grip against the hard tyre, how fast it wears. est, order of size from tyre makers' public notes.
-const RUBBER = { soft: { best: 98, grip: 1.0, life: 1 }, hard: { best: 108, grip: 0.965, life: 2.1 } };
+const RUBBER = { soft: { best: 98, grip: 1.0, life: 1 }, hard: { best: 108, grip: 0.965, life: 2.1 },
+  wet: { best: 62, grip: 1, life: 0.9, warm: 60 } };      // grooved, soft, made for cold water: on a dry road it gets too hot and wears three times as fast. Its grip on water: js/weather.js
 const heat = (T, best) => 1 - 0.13 * min(1.4, abs(T - best) / 45) ** 2, worn = w => 1 - 0.09 * w - 0.35 * max(0, w - 0.8);
 // A tyre lasts about 18 laps in a real race. Here it wears 2.5 times as fast, so that it matters in a race of 5 laps.
 const LIFE = 18e6 / 2.5;                                                        // J of sliding that use up a soft tyre
@@ -67,7 +68,7 @@ const FORMULA = G.FORMULA = {
 
 class Formula extends G.Ground {
   constructor(o) { super('formula', o); this.assist = o.assist ?? 'full'; this.compound = o.compound || 'soft'; this.fit(this.compound); }
-  fit(c) { c = RUBBER[c] ? c : 'soft'; this.tyres = { wear: [0, 0, 0, 0], temp: [80, 80, 80, 80], compound: c }; }     // tyres come from a heater at 80 C
+  fit(c) { c = RUBBER[c] ? c : 'soft'; const t = RUBBER[c].warm || 80; this.tyres = { wear: [0, 0, 0, 0], temp: [t, t, t, t], compound: c }; }     // tyres come from a heater at 80 C, those for rain at 60 C
   reset(x, z, yaw = 0) {
     super.reset(x, z, yaw);
     Object.assign(this, { gear: 1, revs: 0.3, shiftT: 0, shiftWait: 0, shifts: 0, boost: { store: 1, on: false }, draft: 0, dirty: 0, fuel: 1, gforce: [0, 0], load: 0 });
@@ -88,12 +89,12 @@ class Formula extends G.Ground {
 
   step(dt, input) {
     const n = max(1, Math.ceil(dt / SUB - 1e-6)), vx = this.vx, vz = this.vz; this.mark(); this.look(this.cx, this.cz); this.impact = 0; this.into = 0;
-    const T = this.tyres, h = this.health, e = 0.35;
+    const T = this.tyres, h = this.health, e = 0.35, wash = this.water, sea = G.Weather?.grip;      // water: 0..1 under each wheel, set by js/race.js
     this.wheels.forEach((w, i) => {                        // ground under each wheel, once a step: kind, slope, and the grip factor of this tyre
       const x = w.gx || this.x, z = w.gz || this.z, s = this.data.surface ? this.data.surface(x, z) : null; if (s) { w.mu = s.mu; w.roll = s.roll; w.soft = s.soft || 0; w.kind = s.kind; }
       const hub = this.cy + 0.5, a = (this.floor(x - e, z, hub) - this.floor(x + e, z, hub)) / (2 * e), c = (this.floor(x, z - e, hub) - this.floor(x, z + e, hub)) / (2 * e), L = 1 / sqrt(1 + a * a + c * c); w.nx = a * L; w.ny = L; w.nz = c * L;
       const R = RUBBER[T.compound], su = h?.susp ? h.susp[i] : 1, on = w.on = !s || paved(s);
-      w.grip = w.mu * R.grip * (on ? heat(T.temp[i], R.best) : LOOSE) * worn(T.wear[i]) * (su < 0.1 ? 0.4 : 0.85 + 0.15 * su); w.su = su;
+      w.grip = w.mu * R.grip * (on ? heat(T.temp[i], R.best) * (sea ? sea(T.compound, wash ? wash[i] : 0, this.speed) * (wash && s?.kind === 'kerb' ? 1 - 0.12 * min(1, wash[i]) : 1) : 1) : LOOSE * (wash ? 1 - 0.22 * min(1, wash[i]) : 1)) * worn(T.wear[i]) * (su < 0.1 ? 0.4 : 0.85 + 0.15 * su); w.su = su;
       w.drag = w.roll + (su < 0.1 ? 0.25 : 0) + (on ? 0 : (s.kind === 'gravel' ? 0.2 : 0.04) + 0.30 * min(1, this.speed / 60) ** 1.5);   // narrow loads sink: 200 kg on every tyre, and at speed the wheels dig in and the floor drags, est
     });
     this.aid(dt, input || {});
@@ -116,8 +117,8 @@ class Formula extends G.Ground {
       const up = 1 / (0.06 + v / 1000), was = this.cmd || 0; this.cmd = was + clamp(st - was, -dt * (st > was && was >= 0 ? up : 2.6 * up), dt * (st < was && was <= 0 ? up : 2.6 * up)); st = this.cmd;
       // On the road, a key turns the car up to 11 degrees (slow) or 4 degrees (fast) away from the way the road goes, instead of ever tighter: letting
       // go makes it run along the road again. With no key the help uses a third of the grip at most, so bends still have to be steered.
-      if (road && !this.airborne) { const edge = road.lat * sign(st), way = st * clamp(0.28 - v * 0.0030, 0.085, 0.26) * (edge > 0 ? clamp((road.hw + 0.4 - edge) / 2.6, 0.12, 1) : 1);
-        const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 4 * v * (road.turn + 0.75 * way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = 0.34 + 0.66 * min(1, abs(st) * 1.8);
+      if (road && !this.airborne) { const edge = road.lat * sign(st), damp = road.hold < 1 ? road.hold : 1, way = st * damp * clamp(0.28 - v * 0.0030, 0.085, 0.26) * (edge > 0 ? clamp((road.hw + 0.4 - edge) / 2.6, 0.12, 1) : 1);
+        const near = max(0, abs(road.lat) - road.hw + 2), most = max(this.most || 20, 5), a = (road.k * v * v + 4 * v * (road.turn + 0.75 * way) - sign(road.lat) * near * 1.6 * min(1, v / 25)) / most, reach = (0.34 + 0.66 * min(1, abs(st) * 1.8)) * (damp < 1 ? 0.88 : 1);      // on a wet road a key turns the car more gently and leaves some grip for the engine
         const on = clamp((v - 6) / 6, 0, 1) * clamp((0.75 - abs(road.turn)) / 0.25, 0, 1) * clamp((road.hw + 9 - abs(road.lat)) / 4, 0, 1); st += (clamp(a, -reach, reach) - st) * on; }
     } else if (!u.raw && !off) {
       // The other two levels leave the steering to the driver. A key still asks for all or nothing, so here too the push builds up over a time that grows with speed (with some help never above 0.23 s); letting go or steering the other way is quick.
@@ -129,9 +130,9 @@ class Formula extends G.Ground {
     // The steering input asks for a share of the tightest turn the tyres can hold at this speed, so the wheel turns less and less as
     // speed rises. The turn rate is compared with the one asked for and corrected, and the front tyres are kept short of sliding.
     let mu = 0, touch = 0; for (const w of W) { mu += w.grip / 4 * (w.on ? 1 : 0.8); if (w.contact) touch++; }
-    const hold = this.most = FORMULA.grip(v, e, mu, this.press ?? 1), tight = min(tan(V.steer) / V.base, hold * (help ? 0.97 : u.raw ? 1.15 : 0.94 - 0.4 * min(1, this.brake * V.brake * 9.81 / max(FORMULA.grip(v, e, 1), 1))) / max(v * v, 1)), bend = st * tight; let want = atan(V.base * bend);
+    const hold = this.most = FORMULA.grip(v, e, mu, this.press ?? 1), tight = min(tan(V.steer) / V.base, hold * (help ? road?.hold < 1 ? 0.84 : 0.97 : u.raw ? 1.15 : 0.94 - 0.4 * min(1, this.brake * V.brake * 9.81 / max(FORMULA.grip(v, e, 1), 1))) / max(v * v, 1)), bend = st * tight; let want = atan(V.base * bend);
     // Keys on gas and brake: never more than the tyres have left next to the turn that is asked for. Without help this looks only at the pedals and the wheel, not at a slide.
-    this.esc = 0; if (!u.raw && !off && !this.hand && touch > 1) { const used = clamp(max(abs(bend) * v * v, help ? abs(yr) * v : 0) / max(hold, 1), 0, 1), left = sqrt(1 - used * used), rear = min(1, min(W[2].grip, W[3].grip) / max(mu, 0.05)), most = (help ? 0.12 + 0.50 * left : (0.08 + 0.42 * left) * rear * clamp(1.5 - 5 * abs(beta), 0.1, 1)) * hold * V.m * max(v, 4) / V.P;
+    this.esc = 0; if (!u.raw && !off && !this.hand && touch > 1) { const used = clamp(max(abs(bend) * v * v, help ? abs(yr) * v : 0) / max(hold, 1), 0, 1), left = sqrt(1 - used * used), rear = min(1, min(W[2].grip, W[3].grip) / max(mu, 0.05)), most = (help ? 0.12 + 0.50 * left : (0.08 + 0.42 * left) * rear * clamp(1.5 - 5 * abs(beta), 0.1, 1)) * hold * V.m * max(v, full && this.gear === 1 ? 0.33 * V.gears[0] : 4) / V.P;      // below a third of the revs the engine gives no more push, so more gas is safe
       if (this.gear > 0 && used > 0.15) this.gas = min(this.gas, most); else if (this.gear > 0 && !help) this.gas = min(this.gas, 0.62 * rear * hold * V.m * max(v, 4) / V.P); if (!help) this.brake = min(this.brake, (0.05 + 0.75 * left) * hold / (V.brake * 9.81)); }
     if (ff > 4 && touch > 1) {
       const pf = atan2(side + yr * V.zf, ff), ar = -atan2(side + yr * V.zr, ff), ask = -bend * v;
@@ -139,11 +140,12 @@ class Formula extends G.Ground {
         const a = 0.35 * AP[0] * clamp(bend * v * v / max(hold, 1), -1, 1);        // tyres need some slip of their own before they push
         want += a + clamp(0.30 * (yr - ask), -0.2, 0.2) * min(1, (ff - 4) / 6);
         const lim = AP[0] * clamp(0.98 - 1.4 * max(0, abs(ar) / AP[1] - 0.95), -1, 0.98), B = AP[0] * 0.98; want = clamp(want, pf - (ar < 0 ? lim : B), pf + (ar < 0 ? B : lim));
-        const slide = max(abs(beta) - 0.09, abs(yr - ask) > 0.25 && sign(yr - ask) === sign(yr) ? (abs(yr - ask) - 0.25) * 0.4 : 0); if (slide > 0) this.gas = min(this.gas, clamp(1 - slide * 7, 0, 1));
+        const drift = beta - (full ? atan2(-yr * V.zr, ff) * clamp((10 - ff) / 4, 0, 1) : 0);      // at walking pace a car with turned wheels always moves a little sideways: that is no slide
+        const slide = max(abs(drift) - 0.09, abs(yr - ask) > 0.25 && sign(yr - ask) === sign(yr) ? (abs(yr - ask) - 0.25) * 0.4 : 0); if (slide > 0) this.gas = min(this.gas, clamp(1 - slide * 7, 0, 1));
         // Stability aid: when the car turns more than asked for, the outer front brake pulls it straight.
         // Not while it rubs along a car or a wall and for 0.4 s after: braking one wheel there pulls it further into the other.
         const rubs = max(this.rub?.t ?? -9, this.grind?.t ?? -9) > (this.clock || 0) - 0.4;
-        if (!u.raw && !rubs) { const d = (x, z) => sign(x) * max(0, abs(x) - z); this.esc = clamp(5 * d(beta, 0.07) + 0.9 * d(yr - ask, 0.15), -1, 1); if (abs(this.esc) > 0.25) this.gas = min(this.gas, 0.1); }
+        if (!u.raw && !rubs) { const d = (x, z) => sign(x) * max(0, abs(x) - z); this.esc = clamp(5 * d(drift, 0.07) + 0.9 * d(yr - ask, 0.15), -1, 1); if (abs(this.esc) > 0.25) this.gas = min(this.gas, 0.1); }
       } else want = clamp(want, pf - AP[0] * 1.3, pf + AP[0] * 1.3);
     }
     want = clamp(want, -V.steer, V.steer); const rate = V.rate * (abs(want) < abs(this.steer) ? 1.7 : 1) / (1 + v / 70) * dt; this.steer += clamp(want - this.steer, -rate, rate);
@@ -214,7 +216,7 @@ class Formula extends G.Ground {
         Tr += N * R * min(w.drag, 0.03); const av = abs(vl), soil = -sign(vl) * min(N * (max(0, w.drag - 0.03) + 0.12 * w.soft * max(0, s - 1)) * min(1, av / 2), 0.3 * V.m / 4 / dt * av), fl = fx + soil;
         force(fl * fxw + fy * lx + N * nx, fl * fyw + fy * ly + N * ny, fl * fzw + fy * lz + N * nz, rx, ry, rz);
         // tyre: sliding heats it (half of that heat stays in the rubber) and wears it, the wind and the road cool it. est, set to settle near its best
-        const work = hypot(fx * sl, fy * vs), t = T.temp[i]; w.vs = hypot(sl, vs); T.temp[i] = min(220, t + (0.42 * work + N * 0.02 * av - (60 + 2.1 * av) * (t - 30)) / 9000 * dt); T.wear[i] = min(1, T.wear[i] + work * dt / (LIFE * RUBBER[T.compound].life) * (t > 125 ? 2 : 1));
+        const work = hypot(fx * sl, fy * vs), t = T.temp[i], wet = this.water ? min(1, this.water[i]) : 0; w.vs = hypot(sl, vs); T.temp[i] = min(220, t + (0.42 * work + N * 0.02 * av - (60 + 2.1 * av) * (1 + 0.6 * wet) * (t - 30 + 8 * wet)) / 9000 * dt); T.wear[i] = min(1, T.wear[i] + work * dt / (LIFE * RUBBER[T.compound].life) * (t > 125 ? 2 : 1) * (T.compound === 'wet' ? 1 + 2 * max(0, 1 - 3 * wet) : 1));
         w.slip = clamp((s - 0.95) / 1.6, 0, 1);
       } else { w.slip = w.vs = 0; Tr += 0.4; T.temp[i] -= (60 + 2.1 * abs(this.vf)) * (T.temp[i] - 30) / 9000 * dt; }
       w.load = N; const I = V.Iw[a], o0 = w.omega; let o1 = o0 + (Td - fx * R) / I * dt; const dr = Tr / I * dt; o1 = abs(o1) <= dr ? 0 : o1 - sign(o1) * dr;
@@ -254,6 +256,13 @@ G.wake = vs => {
     v.draft = draft; v.dirty = dirty; }
 };
 
+// Speed plans for a road with less grip. build(k) makes the plan for k times the usual grip; plans are made at steps of 0.1 when they are first needed and
+// mixed in between. Returns the same array for the same k (to 0.02), so that callers can keep what they worked out from it.
+G.gripPlans = build => { const at = new Map(), mix = new Map(), get = n => { let p = at.get(n); if (!p) at.set(n, p = build(n / 10)); return p; };
+  return k => { const q = Math.round(clamp(k, 0.3, 1) * 50); let p = mix.get(q); if (!p) { const a = Math.floor(q / 5), f = q / 5 - a, A = get(a); if (!f) p = A; else { const B = get(a + 1); p = A.map((v, i) => v + (B[i] - v) * f); } mix.set(q, p); } return p; }; };
+const less = (c, k) => k === 1 ? c : { ...c, mu: c.mu.map(m => m * k) };
+G.lessGrip = less;
+
 // What the driving help knows about the road, for the player's car: call once a step before v.step (race.js does). c: course, u: unit with i and lat.
 // road.k: bend of the road just ahead, 1/m, positive to the right. turn: angle from the car's travel to the road, positive when the road is to the right.
 // car: speed that keeps the car off the one in front, m/s. safe: speed for the bends ahead with a calm driver, m/s. It is also useful on the display: v.road.safe.
@@ -261,10 +270,11 @@ G.roadHelp = (c, u, env, all = []) => {
   const v = u.vehicle; if (v.kind !== 'formula') return; const R = v.road ||= { k: 0, turn: 0, lat: 0, hw: 0, safe: 99 };
   if (!c.calm) { const { n, ix, yawC, ds } = c, k = new Float64Array(n), m = Math.max(2, Math.round(9 / ds)), big = new Float64Array(n);      // bend of the middle of the road, over 18 m, and the tightest within 6 m
     for (let i = 0; i < n; i++) k[i] = -atan2(sin(yawC[ix(i + m)] - yawC[ix(i - m)]), cos(yawC[ix(i + m)] - yawC[ix(i - m)])) / (2 * m * ds); for (let i = 0; i < n; i++) for (let e = -2; e <= 2; e++) if (abs(k[ix(i + e)]) > abs(big[i])) big[i] = k[ix(i + e)];
-    c.calm = { k, plan: G.formulaPlan({ ...c, k: big }, env, { pace: 1, brk: 0.74 }) }; }
+    c.calm = { k, at: G.gripPlans(g => G.formulaPlan({ ...less(c, g), k: big }, env, { pace: 1, brk: 0.74 })), plan: null }; c.calm.plan = c.calm.at(1); }
+  const hold = u.hold ?? 1, calm = hold < 1 ? c.calm.at(hold) : c.calm.plan;      // hold: grip of these tyres on this much water, against a dry road (js/race.js)
   const i = u.i, s = max(v.speed, 1), at = c.ix(i + Math.round(s * 0.12 / c.ds)), fx = -sin(c.yawC[at]), fz = -cos(c.yawC[at]), hx = s > 4 ? v.vx / s : -sin(v.yaw), hz = s > 4 ? v.vz / s : -cos(v.yaw);
-  R.k = c.calm.k[at]; R.turn = clamp(hx * fz - hz * fx, -1, 1); R.lat = u.lat; R.hw = c.hw; const j = i + s * 0.1 / c.ds, a = Math.floor(j), q = v.most ? min(1, v.most / max(FORMULA.grip(s, env, c.mu[i]), 1)) : 1;
-  R.safe = (c.calm.plan[c.ix(a)] * (1 - j + a) + c.calm.plan[c.ix(a + 1)] * (j - a)) * sqrt(clamp(q, 0.4, 1)); if (hx * fx + hz * fz < 0.3) { R.turn = 0; R.k = 0; R.safe = 99; }
+  R.k = c.calm.k[at]; R.turn = clamp(hx * fz - hz * fx, -1, 1); R.lat = u.lat; R.hw = c.hw; R.hold = hold; const j = i + s * 0.1 / c.ds, a = Math.floor(j), q = v.most ? min(1, v.most / max(FORMULA.grip(s, env, c.mu[i] * hold), 1)) : 1;
+  R.safe = (calm[c.ix(a)] * (1 - j + a) + calm[c.ix(a + 1)] * (j - a)) * sqrt(clamp(q, 0.4, 1)); if (hx * fx + hz * fz < 0.3) { R.turn = 0; R.k = 0; R.safe = 99; }
   R.car = 99; const m = v.M; for (const o of all) { if (o === v || o.gone) continue; const dx = o.x - v.x, dz = o.z - v.z; if (dx * dx + dz * dz > 14400) continue; const f = -(dx * m[6] + dz * m[8]) - 5.2, r = dx * m[0] + dz * m[2], vf = -(o.vx * m[6] + o.vz * m[8]), T = clamp(f / max(v.vf - vf, 1), 0, 0.7), r1 = r + ((o.vx - v.vx) * m[0] + (o.vz - v.vz) * m[2]) * T;
     if (f > -2.5 && min(abs(r), abs(r1)) < 1.9) R.car = min(R.car, max(4, sqrt(max(0, vf) ** 2 + 2 * 11 * max(0, f - 0.8)))); }      // a car right in front: the speed that still allows to stop behind it. Steering out ends this at once, and it never holds the car below 4 m/s, so nobody gets stuck behind a stopped car
 };
@@ -282,8 +292,8 @@ G.formulaPlan = (c, env, b) => {
 // Only produces inputs, like every rival. ev, unit, style: see makeDriver in race.js. skill 0..1: how close to the limit, how steady, how often it errs.
 G.formulaDriver = (ev, unit, skill, style, seed) => {
   const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), form = 1 + (rng() - 0.5) * 0.02, wrap = a => atan2(sin(a), cos(a));
-  const plan = G.formulaPlan(c, env, { pace: clamp(0.1 + 0.9 * skill, 0, 1), brk: clamp((0.42 + 0.58 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) });
-  const mind = unit.player ? null : G.rivalMind?.(ev, unit, style, rng) || null, fast = mind ? mind.speed : i => plan[c.ix(i)], hands = mind ? mind.hands : 1;      // mind: character and racecraft, js/rivals.js. Without one it is a driver that only follows the line and keeps clear
+  const style1 = { pace: clamp(0.1 + 0.9 * skill, 0, 1), brk: clamp((0.42 + 0.58 * skill) * form + (style.push || 0) * 0.015, 0.4, 1) }, plans = G.gripPlans(k => G.formulaPlan(less(c, k), env, style1)), plan = plans(1), held = () => unit.hold ?? 1;
+  const mind = unit.player ? null : G.rivalMind?.(ev, unit, style, rng) || null, fast = mind ? mind.speed : i => (held() < 1 ? plans(held()) : plan)[c.ix(i)], hands = mind ? mind.hands : 1;      // mind: character and racecraft, js/rivals.js. Without one it is a driver that only follows the line and keeps clear
   const inp = { gas: 0, brake: 0, steer: 0, handbrake: false, lean: 0, boost: false, raw: true }, d = { skill, plan, mind, get mistakes() { return mind ? mind.mistakes : 0; }, get mode() { return mind ? mind.mode : ''; }, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: inp };
   let acc = 0, off = 0, drift = 0, mood = 0, q = 1, was = v.state, down = 0, still = 0, back = 0, backs = 0, side = 1, ax = 0, az = 0, sx = 0, sz = 0, err = 0, cool = 0, lean = 0, wait = 0, kerb = 0, half = false, kept = 1e9, to = 0;
   const room = c.hw - 1.35, seen = new Map();             // seen: how fast every other car nearby gains or loses speed
@@ -334,7 +344,7 @@ G.formulaDriver = (ev, unit, skill, style, seed) => {
       for (let t = 0.35; t < (u.me ? 1.3 : 0.4); t += 0.35) { const o = c.off[c.ix(i + Math.round(t * sp / c.ds))], lim = clamp(u.lat + clamp(u.side * 0.35, -1.5, 1.5), -room, room) + s * need, k = clamp(lim, -wide, wide) - o; full ||= s * lim > wide; if (s * lim > room && t < 0.6) kerb = min(1.1, kerb + 5 * h); if (s * (off - k) < 0) off += clamp(k - off, -7 * h, 7 * h); }      // a person may stay where it is, so I look farther ahead, and the kerb is mine to use
       if (full && u.ahead > -1.5) d.cap = min(d.cap, max(6, u.along - 1.5)); }
     // how much grip there is now against the plan's: worn or cold tyres, dirty air, a broken wing
-    const ref = FORMULA.grip(max(fwd, 5), env, c.mu[i]); q += (clamp((v.most || ref) / ref, 0.45, 1.01) - q) * min(1, h / 0.35);
+    const ref = FORMULA.grip(max(fwd, 5), env, c.mu[i] * held()); q += (clamp((v.most || ref) / ref, 0.45, 1.01) - q) * min(1, h / 0.35);
     // my own path: the racing line moved sideways, bent back smoothly before the edge of the road
     if (mind) lean += clamp(mind.wide - lean, -3 * h, 3 * h);
     const edge = room + kerb, soft = edge - 1.8, at = j => { j = c.ix(j); const o = c.off[j] + off + drift + lean, a = abs(o), l = a < soft ? o : sign(o) * (soft + 1.8 * Math.tanh((a - soft) / 1.8)); return [c.pts[j][0] + c.nx[j] * l, c.pts[j][1] + c.nz[j] * l]; };

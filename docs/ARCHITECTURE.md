@@ -22,6 +22,8 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | `worlds.js` | Settings and sources for each world. Reads heights and returns ground, slope, surface and rocks |
 | `alps.js` | The snow mountain: world numbers, events, houses and nets (runs in Node), then its drawing: snow and ice shader, trees, lift, snowfall. A place brings its own parts as properties of its world object: `look`, `plant`, `finish`, `shade`, `draw`, `words`, `badge`, `picture`, `races` |
 | `circuit.js` | The asphalt circuit: layout, road height, surfaces and walls from formulas (no files, runs in Node), then the drawing of road, stands, pits, boards and trees, and the corner guidance |
+| `weather.js` | Which weather a race gets, how it changes and what water does to grip. Pure, runs in Node. `G.forceWeather('rain')` or `play.html?weather=rain` forces one |
+| `weatherview.js` | How the weather looks: numbers and shader pieces shared by all tracks, rain, splashes and spray. Made while loading, moved on the graphics chip |
 | `terrain.js` | Draws the ground, sky, rocks and shrubs |
 | `ground.js` | Quad and buggy physics, and the common vehicle interface |
 | `formula.js` | Single-seater physics, its driving help, slipstream and computer driver |
@@ -34,7 +36,7 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | `ui.js` | Menus, on-screen information and input |
 | `audio.js`, `soundbank.js`, `soundclips.js` | Sound made in code, and a few recordings |
 | `harbour.js` | The night street circuit: layout, walls and events (runs in Node), then its drawing |
-| `castelmira.js` | The harbour and hill town in the sun: layout, walls and events (runs in Node), then its drawing. `C.setAir` changes sun, sky, haze and a wet road; `air` on the world holds the fair-weather numbers |
+| `castelmira.js` | The harbour and hill town in the sun: layout, walls and events (runs in Node), then its drawing. `C.setAir` changes sun, sky, haze and a wet road; `air` on the world holds the fair-weather numbers. During a race the weather calls `W.sky(o)` instead, which mixes towards the grey day in `look.air`, `look.fog` and `look.grey` |
 | `racing.js` | What a single-seater race adds: qualifying, start lights, pit stops, tyres, penalties |
 | `cameras.js` | Cameras |
 
@@ -65,7 +67,7 @@ Kept in the browser's `localStorage` under names that start with `fastracing.`: 
 
 **A race.** Add an entry to `js/events.js`. The top of that file explains the fields. Then run `node tests/race.test.cjs`. By default it reads the last commit, so commit first or use `RACE_LIVE=1 node tests/race.test.cjs`. `tests/race.search.cjs` helps to find routes and `tests/race.medals.cjs` helps to set medal times.
 
-**A track.** The smallest example is `js/alps.js`: one file with the settings, the events and the drawing. Add its id to `IDS` in `js/ui.js`, a picture `data/<id>/menu.jpg`, and a script line in `play.html`. Measured ground needs `height.png` and `height-far.png` in `data/<id>/`. Heights are stored in the PNG's colour channels; see the reader in `js/worlds.js`. Then run `node tests/worlds.test.cjs`.
+**A track.** The smallest example is `js/alps.js`: one file with the settings, the events and the drawing. Add its id to `IDS` in `js/ui.js`, a picture `data/<id>/menu.jpg`, and a script line in `play.html`. A track can bring its own weathers: `weathers` in its world object, with the fields described at `LIST` in `js/weather.js`; one entry must have `standard: true`. `roof(s)` gives 1 where no rain reaches the road `s` metres after the line. Ground shaders of a track call `wetRoad()` and `wOver()` from `js/weatherview.js` and take `G.WeatherView.U` into their uniforms. Measured ground needs `height.png` and `height-far.png` in `data/<id>/`. Heights are stored in the PNG's colour channels; see the reader in `js/worlds.js`. Then run `node tests/worlds.test.cjs`.
 
 ## Tests
 

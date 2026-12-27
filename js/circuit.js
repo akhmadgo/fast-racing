@@ -272,9 +272,9 @@ C.pictures = () => {
 // Ground colours in the shader. turf(): grass everywhere. road(): everything between the walls, from the same numbers the physics uses.
 C.GLSL = {
   vs: 'attribute vec4 ra,rb;attribute vec3 rc;varying vec4 vA,vB;varying vec3 vC;', vsMain: 'vA=ra;vB=rb;vC=rc;', fs: 'varying vec4 vA,vB;varying vec3 vC;',
-  turf: `float gloss=0.;
+  turf: `${G.WeatherView?.ROAD || ''}float gloss=0.;
   vec3 turf(vec3 b,vec3 p,float dist){float f=exp(-dist*.004),g=exp(-dist*.03),h=exp(-dist*.12);float a=texture2D(tD,p.xz*.031).b-.5,c=texture2D(tD,p.zx*.17+.3).b-.5,d=texture2D(tD,p.xz*.93).b-.5,e=texture2D(tD,p.zx*4.1).b-.5;
-   float s2=texture2D(tD,vec2(p.x*2.3,p.z*.7)).b-.5;b*=1.+a*.46*f+c*.55*f+d*.85*g+(e*1.3+s2*.6)*h;b=mix(b,b*vec3(1.28,1.05,.66),clamp(.5+a*1.8+c*1.2+d*.5*g,0.,1.)*.5);return b*vec3(.92,.90,.95);}`,
+   float s2=texture2D(tD,vec2(p.x*2.3,p.z*.7)).b-.5;b*=1.+a*.46*f+c*.55*f+d*.85*g+(e*1.3+s2*.6)*h;b=mix(b,b*vec3(1.28,1.05,.66),clamp(.5+a*1.8+c*1.2+d*.5*g,0.,1.)*.5);return b*vec3(.92,.90,.95)*mix(vec3(1.),vec3(.74,.80,.72),min(wA.x,1.));}`,
   road: `float band(float x,float a,float b){float w=max(fwidth(x),1e-4);return clamp((x-a)/w+.5,0.,1.)*clamp((b-x)/w+.5,0.,1.);}
   float bandw(float x,float a,float b,float w){return clamp((x-a)/w+.5,0.,1.)*clamp((b-x)/w+.5,0.,1.);}
   float digit(float n){return n;}
@@ -307,8 +307,8 @@ C.GLSL = {
      Q=mix(Q,paint,max(bandw(sn,${PIT.out.toFixed(1)},${(PIT.out + .5).toFixed(1)},ws),bandw(sn,${PIT.back.toFixed(1)},${(PIT.back + .5).toFixed(1)},ws)));k=mix(k,Q,pit);gl=mix(gl,1.,pit);gv*=1.-pit;}
     if(ka>.5&&e<${(KERB + .1).toFixed(2)}&&pit<.5){float c=mod(s,3.),wm=clamp(ws*1.2,0.,1.),st=mix(bandw(c,0.,1.5,ws),.5,smoothstep(1.2,3.,ws));vec3 Kb=mix(vec3(.62,.62,.60),vec3(.50,.022,.018),st)*(1.+n2*.35*f1+n3*.3*f2);Kb*=1.-.45*exp(-e*2.2)*(.6+n1);k=mix(k,Kb,band(e,-1.,${KERB.toFixed(2)}));gl=.5;}
    }
-   gloss=gl*(1.-.5*f3);wn.xz+=(texture2D(tD,p.xz*2.7).rg-.5)*.12*f2*gl;return k;}`,
-  after: `{vec3 v0=normalize(wp-cameraPosition),r0=reflect(v0,normalize(dn));r0.y=abs(r0.y);float fr=pow(1.-clamp(-dot(v0,normalize(dn)),0.,1.),5.);gl_FragColor.rgb=mix(gl_FragColor.rgb,skyCol(r0),gloss*fr*.24*mix(.35,1.,lit));}`
+   gloss=gl*(1.-.5*f3);wn.xz+=(texture2D(tD,p.xz*2.7).rg-.5)*.12*f2*gl;{float rg=.5;wetRoad(p,x,dist,n0+n1*1.2,k,rg,wn,normalize(dn),min(gl*1.6,1.));}return k;}`,
+  after: `{vec3 v0=normalize(wp-cameraPosition),r0=reflect(v0,normalize(dn));r0.y=abs(r0.y);float fr=pow(1.-clamp(-dot(v0,normalize(dn)),0.,1.),5.);gl_FragColor.rgb=mix(gl_FragColor.rgb,skyCol(r0),max(gloss*fr*.24*mix(.35,1.,lit),wetF*gloss*(.04+.72*fr)));}`
 };
 
 // ---------- models ----------

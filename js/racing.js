@@ -94,6 +94,22 @@ R.make = (ev, H) => {
   const kindAt = (x, z) => data.surface(x, z)?.kind;
   const log = (u, kind, text, sec = 0) => { rules.log.push({ n: ++logN, t: r3(ev.total), id: u?.id ?? null, kind, sec, text }); if (rules.log.length > 24) rules.log.shift(); if (u === me && text) H.say(text, 4.5); };
 
+  // ---------- weather: which tyres, when to change them, what to tell the player (js/weather.js) ----------
+  const sky = ev.weather && !ev.weather.dry && G.Weather || null, rainy = !!sky && fixable(), lapS = L / 43, soaked = () => rainy && sky.gain(ev.weather, 0, 1, lapS) > 0;      // lapS: about a beginner's lap, seconds
+  const wetGain = n => rainy ? sky.gain(ev.weather, flying() ? 0 : ev.total + 12, Math.max(n, 0.5), lapS) : -1, STOP = 23;      // STOP: seconds a pit stop costs
+  const bestTyre = n => wetGain(n) > 0 ? 'wet' : n >= 3 ? 'hard' : 'soft';
+  function wrongTyre(u) { const n = laps - u.lap, g = wetGain(n), wet = u.vehicle.tyres?.compound === 'wet'; return n < 1 ? -99 : (wet ? -g : g) - STOP; }      // seconds that a stop for other tyres would win
+  const SKY = { t: 0, said: {} };
+  function skies(dt) {                            // one line, for a few seconds, each only once
+    const P = ev.weather; if (!race() || ev.state !== 'running') return ''; const t = ev.total, wet = me.vehicle.tyres?.compound === 'wet', left = laps - me.lap, can = fixable() && left >= 1 && !me.pit.want && !me.pit.in, once = (k, text, s = 7) => (SKY.said[k] = (SKY.said[k] || 0) + dt) < s ? text : '';
+    if (wet && can && t > 5 && ev.wx?.shine < (sky ? 1 : .2) && (!sky || ev.wx.line < .03 && !(P.starts != null && P.starts > t - 40))) return once('driest', 'The road is dry. Press B for a pit stop with dry tyres.', 8);
+    if (!sky) return '';
+    if (P.starts != null) { const to = P.starts - t; if (to > 0 && to < 62 && t > 2.5) return once('soon', `Rain in about ${to > 45 ? 'one minute' : to > 25 ? 'half a minute' : 'a few seconds'}. ${can && !wet ? 'Press B for wet tyres.' : 'The road will be slippery.'}`);
+      if (ev.wx.line > 0.12 && !wet) return can && wrongTyre(me) > -8 ? once('wet', 'The road is getting wet. Press B for wet tyres, and brake earlier.', 9) : once('slip', 'The road is getting wet. Brake earlier.', 6); }
+    if (P.stops != null) { if (t > P.stops + 4 && t < P.stops + 11) return once('dry', 'The rain has stopped. The dark road is still wet, the pale line is drying.', 7); if (wet && can && wrongTyre(me) > 0) return once('slicks', 'The road is nearly dry. Press B for dry tyres.', 8); }
+    return '';
+  }
+
   // ---------- places on the road ----------
   function spot(q) {                              // starting position of grid place q (0 = front)
     const g = data.track?.grid?.[q]; if (race() && g) return [g.x, g.z, g.yaw];
@@ -122,16 +138,16 @@ R.make = (ev, H) => {
     if ((u.downT > RULES.help || u.lostT > RULES.lost) && assist() === 'full') { u.downT = u.lostT = 0; v.recover(); u.offT = 0; }
   }
   function restart() {                            // called by race.js after every vehicle is on its spot
-    ev.run = ++run; t0 = 0; judge = tick = 0; hintT = 0; ev.flag = null; ev.quali = null; ev.pit = null; seen = {}; rec = null;
+    ev.run = ++run; SKY.said = {}; t0 = 0; judge = tick = 0; hintT = 0; ev.flag = null; ev.quali = null; ev.pit = null; seen = {}; rec = null;
     total = race() ? R.lightPlan(H.seed, run).total : 3; ev.countdown = total; ev.lights = race() ? { on: 0, out: false } : null;
     units.forEach((u, q) => {
       const v = u.vehicle, w = G.rng(H.seed * 53 + q * 11 + run);
       Object.assign(u, { gx: v.x, gz: v.z, penalty: 0, warnings: 0, falseStart: false, stops: 0, retired: false, wrecks: 0, gone: false, deleted: false, qtime: null, qlaps: 0, qbest: null, lapsDone: 0, t0: 0, sx: u.s, offT: 0, offFrom: 0, offHit: false, onT: 1, hitT: 9, slowT: 0, outT: 0, trace: new Float32Array(Math.ceil(laps * L / HZ) + 4), traceN: 0, sect: [], lastSect: null, bestSect: [null, null, null], free: 0, downT: 0, lapTimes: [], react: 0.15 + 0.35 * (1 - (u.skill ?? 0.8)) + 0.2 * w(), pit: { in: false, call: false, want: false,  asked: 0, s: 0, lat: 0, work: 0, need: 0, done: false, tyre: null } });
       v.gone = false; v.draft = v.dirty = 0;
       if (flying()) { u.passed = -1; u.next = 0; }
-      if (v.service && !u.player && local(u)) v.service({ tyres: w() < 0.5 ? 'soft' : 'hard', wing: false });
+      if (v.service && !u.player && local(u)) { const t = w() < 0.5 ? 'soft' : 'hard'; v.service({ tyres: soaked() ? 'wet' : t, wing: false }); }
     });
-    if (me.vehicle.service && tyre) me.vehicle.service({ tyres: tyre, wing: false });
+    if (me.vehicle.service && (tyre || rainy)) me.vehicle.service({ tyres: tyre || (soaked() ? 'wet' : 'soft'), wing: false });      // the right tyres for the start, without asking
     me.pit.tyre = null; best3 = [];
     if (ev.phase === 'trial') { best = R.ghost.load(def); trace = best && traceOf(best); if (best) { const v = ev.ghost?.vehicle || G.makeVehicle(def.vehicle, { data, env: ev.env, seed: 1 }); ev.ghost = { vehicle: v, active: false, time: best.time }; } else ev.ghost = null; } else { best = trace = ev.ghost = null; }
     me.lapTrace = new Float32Array(c.n + 1); ev.timing = { lap: 0, last: null, best: best?.time ?? null, delta: null, sectors: [], sector: 0, deleted: false };
@@ -155,7 +171,7 @@ R.make = (ev, H) => {
     if (!asPlayer && ev.total < u.react) return { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 };
     if (!pits || u.finished) return null;
     const s = mod(u.sx, L), to = mod(pits.entryS - s, L), sp = v.speed || 0, p = u.pit;
-    if (!asPlayer && race() && v.service && !p.call && !p.in && p.asked !== u.lap && to < 260 && to > 120) { p.asked = u.lap; const left = laps - u.lap; p.call = left >= 1 && (worst(v) > (left > 1 ? 0.65 : 0.78) || wing(v) < 0.45); }
+    if (!asPlayer && race() && v.service && !p.call && !p.in && p.asked !== u.lap && to < 260 && to > 120) { p.asked = u.lap; const left = laps - u.lap; p.call = left >= 1 && (wrongTyre(u) > (G.RIVALS?.[u.driver || u.id]?.dare ?? 0) || worst(v) > (left > 1 ? 0.65 : 0.78) || wing(v) < 0.45); }
     if (!p.call) return null;
     const stopD = Math.max(0, sp * sp - pits.speed ** 2) / 14; const q = pits.on(v.x, v.z), inside = p.in || (q.d < 6 && q.s > 3 && q.s < pits.L / 2);
     if (!inside && to > stopD + 60 && to < L - 25) return null;                    // not there yet
@@ -237,15 +253,17 @@ R.make = (ev, H) => {
     const q = pits.on(v.x, v.z), inside = q.d < 9 && q.s > 0.5 && q.s < pits.L - 0.5 && (kinds ? kindAt(v.x, v.z) === 'pit' : q.d < 5 && Math.abs((v.x - c.pts[u.i][0]) * c.nx[u.i] + (v.z - c.pts[u.i][1]) * c.nz[u.i]) > c.hw);
     p.s = q.s; p.lat = q.lat; p.near = q.d < 5;             // also the bits of road in and out of the pit lane
     if (inside && !p.in) { p.in = true; p.want = false; p.done = false; p.work = 0; p.inT = 0; if (u === me) H.say('Pit lane. The car holds the speed limit for you.', 3); }
+    // when rain sends everybody in at once, cars can get wedged between two boxes: a car that wants to leave and cannot for 2 s (or that waits 9 s for its box) goes through the others until it is out
+    if (!p.in) { p.wedge = 0; p.loose = false; } else if (!p.loose) { p.wedge = (v.speed || 0) < 1 && !(p.work > 0 && !p.done) ? (p.wedge || 0) + dt : 0; p.loose = p.wedge > (p.done ? 2 : 9) && (u !== me || p.done); }
     p.inT = inside ? 0 : (p.inT || 0) + dt; if (p.in && p.inT > 0.4) { p.in = p.call = false; if (u === me) H.say(p.done ? 'Back in the race. The speed limit is off.' : 'You are out of the pit lane.', 3); }
     if (!p.in || !v.service || p.done || !race()) return;
     const box = pits.boxes[u.boxN % pits.boxes.length];
     if (p.work > 0 || (Math.abs(box.s - q.s) < 2.6 && Math.abs(box.lat - q.lat) < 8.5 && (v.speed || 0) < 0.6)) {
-      if (!p.work) { p.wing = wing(v) < 0.97 || (v.health?.rwing ?? 1) < 0.97; p.need = RULES.tyres + (p.wing ? RULES.wing : 0); if (!u.player) p.tyre = laps - u.lap >= 3 ? 'hard' : 'soft'; }
+      if (!p.work) { p.wing = wing(v) < 0.97 || (v.health?.rwing ?? 1) < 0.97; p.need = RULES.tyres + (p.wing ? RULES.wing : 0); if (!u.player) p.tyre = bestTyre(laps - u.lap); }
       p.work += dt; if (p.work >= p.need) { v.service({ tyres: p.tyre || nextFor(v), wing: p.wing }); p.done = true; u.stops++; p.tyre = null; log(u, 'stop', 'Go. Drive out of the pit lane.'); }
     }
   }
-  const nextFor = v => laps - me.lap >= 3 ? 'hard' : 'soft';
+  const nextFor = v => bestTyre(laps - me.lap);
   function passedPits() {                         // meant to stop but drove past
     const p = me.pit, to = mod(pits.entryS - me.sx, L); if (!p.want || p.in) { p.close = false; return; } if (to < 60) p.close = true; else if (p.close && L - to > 60 && L - to < 400) { p.close = false; H.say('You passed the pit lane. The line will lead you in on the next lap.', 5); }
   }
@@ -332,7 +350,7 @@ R.make = (ev, H) => {
   }
 
   // ---------- how fast to take the road ahead ----------
-  let plan = null; const planned = () => assist() === 'full' && c.calm?.plan || (plan ||= G.raceTools.speedPlan(c, def.vehicle, ev.env, { pace: 0.92, brave: 0.8, brk: 0.8 }));    // a calm driver's speeds, a little below what the car can do. With full help: the speeds the brake help of the car aims for
+  let plan = null; const speeds = G.gripPlans?.(k => G.raceTools.speedPlan(k === 1 ? c : G.lessGrip(c, k), def.vehicle, ev.env, { pace: 0.92, brave: 0.8, brk: 0.8 })), planned = () => { const k = me.hold ?? 1; return assist() === 'full' && c.calm ? k < 1 ? c.calm.at(k) : c.calm.plan : k < 1 ? speeds(k) : (plan ||= speeds ? speeds(1) : G.raceTools.speedPlan(c, def.vehicle, ev.env, { pace: 0.92, brave: 0.8, brk: 0.8 })); };    // a calm driver's speeds, a little below what the car can do. With full help: the speeds the brake help of the car aims for
   const level = (sp, most) => sp > most * 1.1 + 1 ? 2 : sp > most * 1.02 + 0.5 ? 1 : 0;
   let bends = null, bendsOf = null; function bendList() {         // stretches that turn one way and need less than full speed
     const P = planned(), top = P.reduce((a, b) => Math.max(a, b), 0), l = []; let b = null;
@@ -387,6 +405,7 @@ R.make = (ev, H) => {
     if (me.free > 0) return 'Back on the track. No car can touch you for a moment.';
     if (me.offT > 4 && (v.speed || 0) < 8) return 'Use Recover (R) to go back to the track.';
     if (me.offT > 2.5) { const j = c.ix(me.i + Math.round(15 / c.ds)), r = wrap(Math.atan2(-(c.pts[j][0] - v.x), -(c.pts[j][1] - v.z)) - v.yaw); return `You are off the track. It is ${Math.abs(r) < 0.35 ? 'straight ahead' : Math.abs(r) > 2.3 ? 'behind you' : r > 0 ? 'on your left' : 'on your right'}.`; }
+    { const s = !me.pit.want && !me.finished ? skies(dt) : ''; if (s) return s; }
     if (race() && fixable() && left >= 1) { const w = worst(v) > 0.7, f = wing(v) < 0.5, to = mod(pits.entryS - me.sx, L);
       if (me.pit.want || to < 60) return news(); const k = f ? 'wing' : w ? 'tyres' : ''; if (k && (seen[k] = (seen[k] || 0) + dt) < 7) return f ? 'Front wing broken. The car will not turn well. Press Pit stop (B) to have it fixed.' : 'Your tyres are worn out. Press Pit stop (B) for new ones.'; }
     return news();
@@ -404,10 +423,10 @@ R.make = (ev, H) => {
       for (const id in s.rows || {}) { const u = byId(id), r = s.rows[id]; if (!u || local(u)) continue; if (r.finished && !u.finished) { u.lapsDone = r.lapsDone; H.finish(u); }
         Object.assign(u, { penalty: r.penalty, warnings: r.warnings, falseStart: r.falseStart, stops: r.stops, retired: r.retired, lapTimes: r.lapTimes || [], lapsDone: r.lapsDone ?? u.lapsDone, qtime: r.qtime === -1 ? Infinity : r.qtime }); u.gone = u.vehicle.gone = !!r.gone; u.pit.in = !!r.pit; if (r.wear && u.vehicle.tyres) u.vehicle.tyres.wear = r.wear.slice(); if (r.finished) { u.time = r.time; u.lapsDone = r.lapsDone; } }
     },
-    nextTyre() { const v = me.vehicle; if (!v.service || (!race() && ev.state !== 'countdown')) return null; if (ev.state === 'countdown') { tyre = v.tyres?.compound === 'soft' ? 'hard' : 'soft'; v.service({ tyres: tyre, wing: false }); return tyre; } return me.pit.tyre = (me.pit.tyre || nextFor(v)) === 'soft' ? 'hard' : 'soft'; },
+    nextTyre() { const v = me.vehicle; if (!v.service || (!race() && ev.state !== 'countdown')) return null; const turn = { soft: 'hard', hard: rainy ? 'wet' : 'soft', wet: 'soft' }; if (ev.state === 'countdown') { tyre = turn[v.tyres?.compound] || 'soft'; v.service({ tyres: tyre, wing: false }); return tyre; } return me.pit.tyre = turn[me.pit.tyre || nextFor(v)]; },
     nextIs: () => me.pit.tyre || nextFor(me.vehicle), callPit() { me.pit.call = true; }, wantPit() { if (!rules.mayPit || ev.state !== 'running') return null; if (!me.pit.want && me.lap >= laps) { H.say('This is the last lap. A stop would only cost you time.', 4); return false; } me.pit.want = !me.pit.want; me.pit.off = 0; H.say(me.pit.want ? 'Pit stop at the end of this lap. The line will lead you in.' : 'No pit stop. Carry on racing.', 4); return me.pit.want; }, get mayPit() { return fixable() && race() && !me.finished && !me.pit.in; }, get wantsPit() { return !!me.pit.want; }, skipQuali() { if (ev.phase !== 'quali' || !host || ev.quali) return; if (me.qbest != null && !units.some(u => u.control === 'remote')) endQuali(0, true); else startRace(null); }, get tries() { return { lap: Math.min(me.qlaps + 1, RULES.tries), of: RULES.tries, best: me.qbest }; }, startRace
   };
-  return { restart, adopt, spot, pre, post, pilot, drive, road, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0)).map(u => u.vehicle),
+  return { restart, adopt, spot, pre, post, pilot, drive, road, passed, finished, result, advice, solid: all => ev.phase === 'quali' ? [] : units.filter(u => !u.gone && !(u.free > 0) && !u.pit?.loose).map(u => u.vehicle),
     clock: () => !flying() ? ev.total : me.passed < 0 ? 0 : lapTime(me) };
 };
 }
