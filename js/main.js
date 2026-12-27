@@ -25,7 +25,7 @@ const early = ({ id, def }) => { const w = (def || G.EVENTS?.find(e => e.id === 
 // Everything that may come into view later is drawn once now: start lights, sparks, broken bits, the other shapes of the cars.
 function warm(r) {
   const spare = new G.THREE.Group(); for (const c of new Map(r.cast.map(c => [c.model.kind, c])).values()) for (const g of c.model.shapes?.() || []) { const o = new G.THREE.Mesh(g, c.model.material); o.position.copy(c.model.root.position); o.castShadow = o.receiveShadow = true; spare.add(o); }
-  world.scene.add(spare); world.setLights?.(5); G.warm(R, world.scene, () => world.draw(cam)); world.setLights?.(0); world.scene.remove(spare);
+  world.scene.add(spare); world.setLights?.(5); G.warm(R, world.scene, () => { world.update(cam, focus, 0); world.update(cam, focus, 0); world.draw(cam); });      world.setLights?.(0); world.scene.remove(spare);      // update draws the mirror picture, every second time on a slow computer
 }
 async function start(def, vehicle, { race = null, quali = false } = {}) {                    // race: an online race from js/net.js
   const me = ++token; drop();
