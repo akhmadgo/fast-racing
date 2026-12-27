@@ -70,6 +70,7 @@ svg.map .st{fill:var(--hot)}svg.map .gt{fill:var(--ground);stroke:var(--ink);str
 
 .brief{background:linear-gradient(90deg,color-mix(in srgb,var(--ground) 95%,transparent),color-mix(in srgb,var(--ground) 80%,transparent))}
 .brief .body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:20px 64px;padding:8px var(--gut) 32px;margin-block:auto;align-items:center}
+.brief .tip{margin-top:16px;padding:12px 16px;border-left:6px solid var(--hot);background:var(--ground);max-width:52ch}.brief .tip button{margin-left:6px}
 .brief .goal{font-size:21px;line-height:1.35;margin-top:12px;max-width:36ch}
 .brief .bits+.go{margin-top:22px}.brief .bits{margin-top:10px;color:var(--dim);max-width:52ch}
 .keys{display:grid;gap:14px}
