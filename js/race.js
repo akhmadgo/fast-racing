@@ -486,15 +486,14 @@ G.medalText = (def, m) => { const t = def.medals && G.formatValue(def, def.medal
     best: id => D.best[id] || null,
     points: () => G.EVENTS.reduce((s, e) => s + rankOf(D.best[e.id]?.medal), 0),
     maxPoints: () => G.EVENTS.filter(e => e.medals).length * 3,
-    unlocked(id) { const e = def(id); return !!e && (!!G.ALL_OPEN || C.points() >= (e.needs || 0)); },
-    next: () => G.EVENTS.find(e => e.medals && C.unlocked(e.id) && !D.best[e.id]?.medal) || null,      // suggested event
+    next: () => G.EVENTS.find(e => e.medals && !D.best[e.id]?.medal) || null,      // suggested event
     record(id, r) {
-      const e = def(id); if (!e || !e.medals || !r || r.value == null) return { newBest: false, unlocked: [] };
-      const open = G.EVENTS.filter(q => C.unlocked(q.id)).map(q => q.id), b = D.best[id];
+      const e = def(id); if (!e || !e.medals || !r || r.value == null) return { newBest: false };
+      const b = D.best[id];
       const newBest = !b || r.value < b.value || (r.value === b.value && e.unit === 'place' && r.time < b.time);
       const medal = rankOf(r.medal) > rankOf(b?.medal) ? r.medal : b?.medal || null;
       D.best[id] = newBest ? { value: r.value, time: r.time, place: r.place, medal } : { ...b, medal }; C.save();
-      return { newBest, unlocked: G.EVENTS.filter(q => !open.includes(q.id) && C.unlocked(q.id)).map(q => q.id) };
+      return { newBest };
     },
     reset() { D = { v: 1, best: {} }; C.save(); }
   };

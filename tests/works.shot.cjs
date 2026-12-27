@@ -1,8 +1,0 @@
-// node tests/works.shot.cjs <group> [name]   writes screenshots to ../scratch-works
-const { chromium } = require('playwright-core'), http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), out = path.join(root, 'shots/works'), T = { html: 'text/html', js: 'text/javascript', png: 'image/png', jpg: 'image/jpeg' };
-const s = http.createServer((q, r) => { const u = q.url.split('?')[0], f = u.startsWith('/three/') ? path.join(root, 'node_modules/three/build', u.slice(7)) : path.join(root, u); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': T[f.split('.').pop()] || 'text/plain' }); r.end(fs.readFileSync(f)); }).listen(0, '127.0.0.1', async () => {
-  const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
-  try { const p = await b.newPage({ viewport: { width: 1280, height: 760 } }); p.on('pageerror', e => console.log('PAGEERR', e.message)); p.on('console', m => ['error', 'warning'].includes(m.type()) && !/404/.test(m.text()) && console.log(m.type(), m.text().slice(0, 500)));
-    await p.goto('http://127.0.0.1:' + s.address().port + '/tests/works.page.html'); await p.waitForFunction(() => window.ready, null, { timeout: 30000 });
-    const V = require('./works.views.cjs')[process.argv[2] || 'ships'], only = process.argv[3]; for (const [n, fn, arg] of V) { if (only && !n.includes(only)) continue; const r = await p.evaluate(fn, arg); await p.screenshot({ path: `${out}/${n}.png` }); console.log(n, JSON.stringify(r)); }
-  } finally { await b.close(); s.close(); } });
