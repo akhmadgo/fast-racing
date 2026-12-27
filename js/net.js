@@ -121,7 +121,7 @@ class Track {
 
 // ---------- one race, the same object on every computer ----------
 class Race {
-  constructor(sess, m) { Object.assign(this, { sess, no: m.race, seed: m.seed, def: eventDef(m.event, m.laps), grid: m.grid, weather: m.weather ?? null, at: null, table: null, final: false, tracks: new Map(), ev: null, sent: -99, told: false, latest: new Map(), rules: new Map(), lent: new Set(), ruled: 0, logN: 0 });
+  constructor(sess, m) { Object.assign(this, { sess, no: m.race, seed: m.seed, def: eventDef(m.event, m.laps), grid: m.grid, weather: m.weather ?? null, easy: m.easy === true, at: null, table: null, final: false, tracks: new Map(), ev: null, sent: -99, told: false, latest: new Map(), rules: new Map(), lent: new Set(), ruled: 0, logN: 0 });
     this.circuit = !!G.Racing?.on(this.def); this.lead = this.circuit ? G.Racing.lightPlan(this.seed, 1).total : 3; this.t = -this.lead; this.wait = this.circuit ? 200 : WAIT;      // lead: seconds from the start of the count to Go. Everybody works out the same moment for the lights
     for (const g of m.grid) if (!this.mine(g)) this.tracks.set(g.id, new Track()); }
   mine(g) { return g.id === this.sess.id || g.driver && this.sess.role === 'host'; }
@@ -225,7 +225,7 @@ G.makeHost = ({ me, now, random = Math.random, on = nothing, resume = null, pid 
     const skill = id => { const i = (d.rivals || []).findIndex(q => Array.isArray(q) && q[0] === id); return i < 0 ? 0.3 : d.levels?.[G.settings?.help]?.[i] ?? d.rivals[i][1]; };      // as strong as the host's driving help asks for
     const grid = [...who.map(p => ({ id: p.id, name: p.name, color: p.color })), ...names.map((id, i) => ({ id: 100 + i, name: G.DRIVERS[id].name, color: BOT_COLORS[i], driver: id, skill: skill(id) }))];
     for (let i = grid.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [grid[i], grid[j]] = [grid[j], grid[i]]; }
-    const m = { k: 'load', race: ++raceNo, seed: 1 + Math.floor(random() * 1e6), event: d.id, laps: d.laps, grid, weather: G.Weather ? G.Weather.next(d, random()) : null }; race = new Race(S, m); race.load = m; race.table = grid.map(newRow); firstHome = null; deadline = now() + LOADING; room.phase = 'loading';
+    const m = { k: 'load', race: ++raceNo, seed: 1 + Math.floor(random() * 1e6), event: d.id, laps: d.laps, grid, weather: G.Weather ? G.Weather.next(d, random()) : null, easy: G.settings?.help === 'some' }; race = new Race(S, m); race.load = m; race.table = grid.map(newRow); firstHome = null; deadline = now() + LOADING; room.phase = 'loading';
     for (const p of people) { p.loaded = 0; p.passed = 0; if (who.includes(p) && p !== self) { p.ready = false; send(p, m); } } change(); flush(); on('load', race); return true;
   };
   S.loaded = () => { self.loaded = race?.no; };
@@ -262,7 +262,7 @@ G.makeHost = ({ me, now, random = Math.random, on = nothing, resume = null, pid 
     if (room.phase === 'race' && race.at != null && firstHome !== null && race.time() - firstHome > race.wait) S.endRace(); if (room.phase === 'race' && race.time() > race.def.limit + 10) S.endRace(); flush();
   };
   if (resume) {                                            // carry on where the last host stopped
-    const r = race = resume.race; if (r) { raceNo = r.no; r.sess = S; r.load ||= { k: 'load', race: r.no, seed: r.seed, event: r.def.id, laps: r.def.laps, grid: r.grid, weather: r.weather }; r.table ||= r.grid.map(newRow); r.promote(); room.phase = r.final ? 'lobby' : r.at == null ? 'loading' : 'race'; deadline = now() + LOADING;
+    const r = race = resume.race; if (r) { raceNo = r.no; r.sess = S; r.load ||= { k: 'load', race: r.no, seed: r.seed, event: r.def.id, laps: r.def.laps, grid: r.grid, weather: r.weather, easy: r.easy }; r.table ||= r.grid.map(newRow); r.promote(); room.phase = r.final ? 'lobby' : r.at == null ? 'loading' : 'race'; deadline = now() + LOADING;
       const T = r.table.filter(q => q.st === 'done' && q.id < 100).map(q => q.ms / 1000); if (T.length) firstHome = min(...T); if (!r.final) { for (const q of r.table) if (q.st === 'race' && q.id < 100 && !people.some(p => p.id === q.id)) q.st = 'left'; if (r.result && inRace(self)) home(self, r.result); else if (r.at != null) table(); else r.apply(); } }
     change(); }
   S.leave = () => { all({ k: 'bye' }); const l = people.map(p => p.link).filter(Boolean); people.splice(0, people.length, self); setTimeout(() => l.forEach(q => q.close()), 250); };
@@ -292,7 +292,7 @@ G.makeGuest = ({ link, me, now, on = nothing }) => {
       const best = samples.reduce((a, b) => b.rtt + (t - b.t) / 2000 < a.rtt + (t - a.t) / 2000 ? b : a); aim = best.off; S.rtt = Math.round(samples.reduce((n, q) => n + q.rtt, 0) / samples.length); if (!have || race?.at == null) { offset = aim; have = true; } },   // the quickest answer tells the time best
     load(m) { if (!S.id || !isInt(m.race, 1, 1e6) || !isInt(m.seed, 1, 1e9) || !eventDef(m.event, 1) || !isInt(m.laps, 1, 99) || !Array.isArray(m.grid) || m.grid.length < 1 || m.grid.length > MAX_CARS) return;
       const grid = m.grid.map(g => g && isInt(g.id, 1, 120) && { id: g.id, name: cleanName(g.name) || 'Driver', color: color(g.color), ...(g.id >= 100 && typeof g.driver === 'string' && Object.hasOwn(G.DRIVERS, g.driver) ? { driver: g.driver, skill: isNum(g.skill, 0, 1) ? g.skill : 0.5 } : {}) }); if (!grid.every(Boolean) || new Set(grid.map(g => g.id)).size !== grid.length || !grid.some(g => g.id === S.id)) return;
-      race = new Race(S, { race: m.race, seed: m.seed, event: m.event, laps: m.laps, grid, weather: G.Weather?.find(eventDef(m.event, 1).world, m.weather) ? m.weather : null }); on('load', race); },
+      race = new Race(S, { race: m.race, seed: m.seed, event: m.event, laps: m.laps, grid, weather: G.Weather?.find(eventDef(m.event, 1).world, m.weather) ? m.weather : null, easy: m.easy }); on('load', race); },
     rules(m) { if (!race?.circuit || m.race !== race.no || !m.rows || typeof m.rows !== 'object') return; for (const g of race.grid) if (g.id !== S.id && Object.hasOwn(m.rows, g.id)) { const r = ruleRow(m.rows[g.id], race.def.laps); if (r) race.rules.set(g.id, r); } race.applyRules();
       const s = m.news && typeof m.news === 'object' && Object.hasOwn(m.news, S.id) ? m.news[S.id] : null, ev = race.ev; if (typeof s === 'string' && ev && !(ev.rivalNews?.text === s && ev.total - ev.rivalNews.t < 5)) ev.rivalNews = { text: s.replace(/[^\w ,.']/g, '').slice(0, 80), t: ev.total }; },
     go(m) { if (!race || m.race !== race.no || !isNum(m.at, 0, 1e15) || race.at != null) return; race.at = m.at; on('go', race); },

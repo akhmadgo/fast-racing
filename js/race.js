@@ -207,6 +207,13 @@ function makeDriver(ev, unit, skill, style, seed) {
     }
     d.cap = slow; return bo;
   };
+  // With "some" help a rival takes its pace from the person nearest to it: how fast both really were over the last 300 m, measured against the same plan.
+  // It changes by 2.5 % a second at most, stays between 62 and 100 % of the rival's own pace, and is the same whether the person is in sight or not.
+  const place = ev.easy && !unit.player ? [.05, .025, 0, -.03, -.05][Math.min(4, Math.max(0, ev.rivals.indexOf(unit)))] : 0; let calm = 1, own = null, pace = new Map();
+  const tempo = h => {
+    if (ev.state !== 'running' || ev.total < 4) return; let P = null, near = 1e18;
+    for (const u of ev.units) { const person = u.player || u.remote && !u.ai; if (u.gone || u.finished || !person && u !== unit) continue; const o = pace.get(u) || { d: 0, t: 0, n: 0 }, s = Math.max(0, u.along || 0) * h, k = Math.exp(-(s + 1.5 * h) / 300); o.d = o.d * k + s / Math.max(plan[u.i], 2); o.t = o.t * k + h; o.n += h; pace.set(u, o); if (u === unit) own = o; else { const g = Math.abs(u.s - unit.s); if (g < near) { near = g; P = o; } } }
+    if (P && own && P.n > 5) calm += clamp(clamp(P.d / P.t / Math.max(own.d / own.t, .1) * calm * (1 + place), .62, 1) - calm, -.025 * h, .025 * h); };
   const upright = () => { const q = v.q; return q ? 1 - 2 * (q[0] * q[0] + q[2] * q[2]) : 1; };
   d.drive = (dt, stop) => {
     acc += dt; if (acc < 1 / AI_HZ - 1e-9) return inp; const h = acc; acc = 0;
@@ -239,7 +246,7 @@ function makeDriver(ev, unit, skill, style, seed) {
     const t = c.ix(i + Math.round(Math.max(0, fwd) * (0.12 + 0.22 * (1 - skill)) / c.ds)); let vt = Math.min(plan[i], plan[t], d.cap ?? 1e9);
     const lost = Math.abs(unit.lat - c.off[i] - off) - 1.5; if (lost > 0) vt = Math.min(vt, Math.max(Math.min(8, d.tight), plan[i] * (1 - 0.09 * lost)));
     if (miss) vt = Math.min(vt, unit.behind ? 6 : 8);
-    vt = Math.min(vt, d.tight);
+    vt = Math.min(vt, d.tight); if (ev.easy && !unit.player) { tempo(h); vt *= calm; }
     const e = vt - fwd, grip = c.mu[i] * env.g * Math.sqrt(Math.max(0.12, 1 - share * share)), slope = (c.y[c.ix(i + 1)] - c.y[c.ix(i - 1)]) / (2 * c.ds) * env.g;
     if (v.airborne) { inp.gas = 0.1; inp.brake = 0; }
     else {
@@ -308,7 +315,8 @@ G.makeEvent = (def, opts = {}) => {
   const cast = (Array.isArray(def.rivals) ? def.rivals : []).map(r => { const id = Array.isArray(r) ? r[0] : r, D = G.DRIVERS[id]; return { ...D, id, skill: Array.isArray(r) ? r[1] : D.skill }; });
   const easier = def.levels?.[opts.assist ?? G.settings?.help]; if (easier) cast.forEach((o, i) => { o.skill = easier[i]; });       // rivals follow the driving help the player has chosen
   if (easier && def.vehicle === 'formula') { const r = G.rng(seed * 57 + 5), key = new Map(cast.map((o, i) => [o, i + (r() + r() - 1) * 5])); cast.sort((a, b) => key.get(a) - key.get(b)); }       // the favourites mostly start in front, not always
-  const slot = Math.min(def.grid ?? 2, cast.length);                // player's place on the starting grid, 0 = front
+  ev.easy = opts.players ? opts.easy === true : cast.length > 0 && (opts.assist ?? G.settings?.help) === 'some';      // rivals may drive as slowly as a beginner (online the host decides, for every computer): js/rivals.js for the single-seater, tempo() above for the others
+  const slot = Math.min(ev.easy && def.narrow ? 3 : def.grid ?? 2, cast.length);                // player's place on the starting grid, 0 = front
   const mkUnit = (o, q) => { const vehicle = G.makeVehicle(def.vehicle, { data, env: ev.env, seed: seed * 31 + q * 7 + 1 }); return { ...o, vehicle, grid: q }; };
   const order = cast.slice(); order.splice(slot, 0, null);
   const online = !!opts.players;

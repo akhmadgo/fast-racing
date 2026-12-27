@@ -4,6 +4,7 @@ process.env.RACE_LIVE = '1'; const path = require('path'), root = path.resolve(p
 const D = 1 / 120, HZ = 10, sum = a => a.reduce((x, y) => x + y, 0), med = a => a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : null;
 // The drivers in the player's seat. With full help, beginner and medium hold keys down (tests/formula.human.cjs). The rest are the plain computer driver at a set
 // skill, without any racing brain: the stand-in for a person cannot keep the car on the road at racing speed without the full help.
+const cpu = () => { const u = (process.threadCpuUsage || process.cpuUsage).call(process); return (u.user + u.system) / 1e3; };      // processor time in ms, so that other programs on the computer do not count
 const SEATS = {
   beginner: { full: { care: .62 }, some: { skill: .35 }, off: { skill: .5 } },
   medium: { full: { care: .9, delay: .2, boost: true }, some: { skill: .55 }, off: { skill: .7 } },
@@ -18,7 +19,7 @@ async function race({ who = 'beginner', assist = 'full', seed = 1, laps, max = 5
   const gp = G.EVENTS.find(e => e.id === 'circuit-gp'), def = laps ? { ...gp, laps } : gp, data = await L.worldData('circuit'), ev = G.makeEvent(def, { data, env: L.env('circuit'), seed, assist, weather }), c = ev.course, U = ev.units, me = U.find(u => u.player), drive = seat(ev, me, who, assist, seed);
   const out = { who, assist, seed, weather, stops: 0, myStop: 0, place: 0, time: null, near: [], ahead: [], passes: { rivals: 0, gained: 0, lost: 0 }, touches: { rivals: 0, me: 0, byRival: 0, byMe: 0, hard: 0, start: 0 }, damage: 0, hurt: 0, off: 0, offs: 0, crashes: 0, retired: 0, mistakes: 0, by: {}, says: [], lead: 0, sides: 0, ms: 0 };
   const stopFor = weather && who !== 'fast', T = U.map(() => []), order = new Map(), hist = U.map(() => []), last = U.map(() => 0), offOn = U.map(() => false), was = U.map(() => ''); let t = 0, slow = 0, next = 0, cost = 0, calls = 0, msg = '';
-  for (const u of U) if (u !== me) { out.by[u.name.split(' ')[0]] = { place: 0, time: null, lap: null, passes: 0, blamed: 0, mistakes: 0, off: 0 }; const f = u.ai.drive; u.ai.drive = (...a) => { const p = performance.now(), r = f(...a); cost += performance.now() - p; return r; }; }
+  for (const u of U) if (u !== me) { out.by[u.name.split(' ')[0]] = { place: 0, time: null, lap: null, passes: 0, blamed: 0, mistakes: 0, off: 0 }; const f = u.ai.drive; u.ai.drive = (...a) => { const p = cpu(), r = f(...a); cost += cpu() - p; return r; }; }
   const row = u => out.by[u.name.split(' ')[0]], live = u => !u.gone && !u.pit.in && !u.retired && !u.finished && !(u.free > 0) && u.vehicle.state !== 'crashed';
   const gapT = (a, b) => { const h = T[U.indexOf(a)], s = b.sx; let lo = 0, hi = h.length - 1; if (hi < 1 || h[0][1] > s) return null; while (hi - lo > 1) { const m = lo + hi >> 1; if (h[m][1] <= s) lo = m; else hi = m; } return ev.total - h[lo][0]; };      // seconds since car a, ahead, was where b is now
   const drift = (q, u) => { const h = hist[q]; return h.length ? u.lat - h[Math.max(0, h.length - 6)][0] - (c.off[u.i] - h[Math.max(0, h.length - 6)][1]) * .5 : 0; };      // sideways movement in the last half second, half of the swing of the racing line forgiven
