@@ -56,6 +56,7 @@ A host that slept and wakes up finds nobody, and joins the others again through 
 
 - The start lights need no message: the wait before they go out comes from the shared seed, and "Go" is one moment on the host's clock (`Race.lead` seconds after the count starts).
 - Every computer judges the cars it drives: track limits, false start, pit stops. It sends the result as `rules` (twice a second and after every new entry in `ev.rules.log`). The host passes the rows on. Everybody checks them with `ruleRow`, and `ev.rules.apply()` shows them. Who has finished and who has left comes only from the host's table.
+- `rules` from the host also carries `news`: for each guest the short line about what a computer rival near it is doing, such as "Kesi is looking to the inside." It is cleaned, cut to 80 characters and shown as text.
 - `finish` also carries the laps driven and the penalty seconds. When the winner is home, a slower car finishes at the end of its lap, with fewer laps. The order is laps first, then time plus penalty.
 - A car that has just recovered carries the flag `free`. No car can touch it on any computer.
 - After a change of host the new one has every row already. The rows include the wear of the tyres, so the computer rivals go on with the tyres they had.

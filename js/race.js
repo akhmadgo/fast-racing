@@ -301,6 +301,7 @@ G.makeEvent = (def, opts = {}) => {
   // vehicles
   const cast = (Array.isArray(def.rivals) ? def.rivals : []).map(r => { const id = Array.isArray(r) ? r[0] : r, D = G.DRIVERS[id]; return { ...D, id, skill: Array.isArray(r) ? r[1] : D.skill }; });
   const easier = def.levels?.[opts.assist ?? G.settings?.help]; if (easier) cast.forEach((o, i) => { o.skill = easier[i]; });       // rivals follow the driving help the player has chosen
+  if (easier && def.vehicle === 'formula') { const r = G.rng(seed * 57 + 5), key = new Map(cast.map((o, i) => [o, i + (r() + r() - 1) * 5])); cast.sort((a, b) => key.get(a) - key.get(b)); }       // the favourites mostly start in front, not always
   const slot = Math.min(def.grid ?? 2, cast.length);                // player's place on the starting grid, 0 = front
   const mkUnit = (o, q) => { const vehicle = G.makeVehicle(def.vehicle, { data, env, seed: seed * 31 + q * 7 + 1 }); return { ...o, vehicle, grid: q }; };
   const order = cast.slice(); order.splice(slot, 0, null);
