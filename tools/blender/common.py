@@ -81,3 +81,27 @@ def glb(path, meshes, gz=True):
     j += b' ' * (-len(j) % 4); o = struct.pack('<4sII', b'glTF', 2, 12 + 8 + len(j) + 8 + len(B)) + struct.pack('<I4s', len(j), b'JSON') + j + struct.pack('<I4s', len(B), b'BIN\0') + bytes(B)
     if gz: o = gzip.compress(o, 9, mtime=0)
     open(path, 'wb').write(o); print(path, len(o) // 1024, 'KB', sum(len(m['index']) // (1 if np.ndim(m['index']) > 1 else 3) for m in meshes.values()), 'triangles')
+
+def pack(path, meshes):
+    """Our own small format for the stretches, read by js/fine-load.js: a line of JSON, then one row of bytes for every component of every attribute.
+    Each row holds the difference from the value before it, low bytes first and high bytes after, which gzip then makes small."""
+    import gzip
+    B = bytearray(); H = {}
+    def put(a):
+        a = np.asarray(a); a = a[:, None] if a.ndim == 1 else a; bits = a.dtype.itemsize; u = a.astype(a.dtype).view('u%d' % bits); o = len(B)
+        for c in range(u.shape[1]):
+            d = np.diff(u[:, c].astype(np.int64), prepend=0) & ((1 << 8 * bits) - 1)
+            for b in range(bits): B.extend(((d >> 8 * b) & 255).astype(np.uint8).tobytes())
+        return [o, len(a), u.shape[1], bits]
+    for name, m in meshes.items():
+        p = np.asarray(m['POSITION'], np.float64)
+        if not len(p): continue
+        lo, hi = p.min(0), p.max(0); mid = (lo + hi) / 2; s = max((hi - lo).max() / 2, 1e-6); e = {'kind': m['extras']['kind'], 'mid': [float(v) for v in mid], 'size': float(s), 'a': {'position': put(np.round((p - mid) / s * 32767).astype(np.int16))}}
+        for k, a in m.items():
+            if k in ('POSITION', 'index', 'extras'): continue
+            if k == 'NORMAL': e['a']['normal'] = put(np.round(np.asarray(a) * 127).astype(np.int8))
+            elif k == 'TEXCOORD_0': e['a']['uv'] = put(np.round(np.asarray(a) * 256).astype(np.uint16) if a.dtype.kind == 'f' else a)
+            else: e['a'][k] = put(a)
+        if 'index' in m: e['a']['index'] = put(np.asarray(m['index']).ravel().astype(np.uint16 if len(p) < 65536 else np.uint32))
+        H[name] = e
+    j = json.dumps(H, separators=(',', ':'), allow_nan=False).encode(); j += b' ' * (-len(j) % 4); o = struct.pack('<I', len(j)) + j + bytes(B); z = gzip.compress(o, 9, mtime=0); open(path, 'wb').write(z); print('PACK', os.path.basename(path), len(z) // 1024, 'KB of', len(o) // 1024, {k: e['a']['index'][1] // 3 if 'index' in e['a'] else e['a']['position'][1] for k, e in H.items()}, flush=True)
