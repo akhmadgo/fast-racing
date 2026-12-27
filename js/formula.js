@@ -132,7 +132,7 @@ class Formula extends G.Ground {
     let mu = 0, touch = 0; for (const w of W) { mu += w.grip / 4 * (w.on ? 1 : 0.8); if (w.contact) touch++; }
     const hold = this.most = FORMULA.grip(v, e, mu, this.press ?? 1), tight = min(tan(V.steer) / V.base, hold * (help ? road?.hold < 1 ? 0.84 : 0.97 : u.raw ? 1.15 : 0.94 - 0.4 * min(1, this.brake * V.brake * 9.81 / max(FORMULA.grip(v, e, 1), 1))) / max(v * v, 1)), bend = st * tight; let want = atan(V.base * bend);
     // Keys on gas and brake: never more than the tyres have left next to the turn that is asked for. Without help this looks only at the pedals and the wheel, not at a slide.
-    this.esc = 0; if (!u.raw && !off && !this.hand && touch > 1) { const used = clamp(max(abs(bend) * v * v, help ? abs(yr) * v : 0) / max(hold, 1), 0, 1), left = sqrt(1 - used * used), rear = min(1, min(W[2].grip, W[3].grip) / max(mu, 0.05)), most = (help ? 0.12 + 0.50 * left : (0.08 + 0.42 * left) * rear * clamp(1.5 - 5 * abs(beta), 0.1, 1)) * hold * V.m * max(v, 4) / V.P;
+    this.esc = 0; if (!u.raw && !off && !this.hand && touch > 1) { const used = clamp(max(abs(bend) * v * v, help ? abs(yr) * v : 0) / max(hold, 1), 0, 1), left = sqrt(1 - used * used), rear = min(1, min(W[2].grip, W[3].grip) / max(mu, 0.05)), most = (help ? 0.12 + 0.50 * left : (0.08 + 0.42 * left) * rear * clamp(1.5 - 5 * abs(beta), 0.1, 1)) * hold * V.m * max(v, full && this.gear === 1 ? 0.33 * V.gears[0] : 4) / V.P;      // below a third of the revs the engine gives no more push, so more gas is safe
       if (this.gear > 0 && used > 0.15) this.gas = min(this.gas, most); else if (this.gear > 0 && !help) this.gas = min(this.gas, 0.62 * rear * hold * V.m * max(v, 4) / V.P); if (!help) this.brake = min(this.brake, (0.05 + 0.75 * left) * hold / (V.brake * 9.81)); }
     if (ff > 4 && touch > 1) {
       const pf = atan2(side + yr * V.zf, ff), ar = -atan2(side + yr * V.zr, ff), ask = -bend * v;
@@ -140,11 +140,12 @@ class Formula extends G.Ground {
         const a = 0.35 * AP[0] * clamp(bend * v * v / max(hold, 1), -1, 1);        // tyres need some slip of their own before they push
         want += a + clamp(0.30 * (yr - ask), -0.2, 0.2) * min(1, (ff - 4) / 6);
         const lim = AP[0] * clamp(0.98 - 1.4 * max(0, abs(ar) / AP[1] - 0.95), -1, 0.98), B = AP[0] * 0.98; want = clamp(want, pf - (ar < 0 ? lim : B), pf + (ar < 0 ? B : lim));
-        const slide = max(abs(beta) - 0.09, abs(yr - ask) > 0.25 && sign(yr - ask) === sign(yr) ? (abs(yr - ask) - 0.25) * 0.4 : 0); if (slide > 0) this.gas = min(this.gas, clamp(1 - slide * 7, 0, 1));
+        const drift = beta - (full ? atan2(-yr * V.zr, ff) * clamp((10 - ff) / 4, 0, 1) : 0);      // at walking pace a car with turned wheels always moves a little sideways: that is no slide
+        const slide = max(abs(drift) - 0.09, abs(yr - ask) > 0.25 && sign(yr - ask) === sign(yr) ? (abs(yr - ask) - 0.25) * 0.4 : 0); if (slide > 0) this.gas = min(this.gas, clamp(1 - slide * 7, 0, 1));
         // Stability aid: when the car turns more than asked for, the outer front brake pulls it straight.
         // Not while it rubs along a car or a wall and for 0.4 s after: braking one wheel there pulls it further into the other.
         const rubs = max(this.rub?.t ?? -9, this.grind?.t ?? -9) > (this.clock || 0) - 0.4;
-        if (!u.raw && !rubs) { const d = (x, z) => sign(x) * max(0, abs(x) - z); this.esc = clamp(5 * d(beta, 0.07) + 0.9 * d(yr - ask, 0.15), -1, 1); if (abs(this.esc) > 0.25) this.gas = min(this.gas, 0.1); }
+        if (!u.raw && !rubs) { const d = (x, z) => sign(x) * max(0, abs(x) - z); this.esc = clamp(5 * d(drift, 0.07) + 0.9 * d(yr - ask, 0.15), -1, 1); if (abs(this.esc) > 0.25) this.gas = min(this.gas, 0.1); }
       } else want = clamp(want, pf - AP[0] * 1.3, pf + AP[0] * 1.3);
     }
     want = clamp(want, -V.steer, V.steer); const rate = V.rate * (abs(want) < abs(this.steer) ? 1.7 : 1) / (1 + v / 70) * dt; this.steer += clamp(want - this.steer, -rate, rate);
