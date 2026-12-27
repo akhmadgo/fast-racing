@@ -19,6 +19,19 @@ If you own any of this material and something here is wrong, please open an issu
 - **Stars** in `js/travel.js`: [d3-celestial](https://github.com/ofrohn/d3-celestial), Copyright (c) 2015 Olaf Frohn, BSD 3-clause. The full licence text is in that file.
 - **Coastlines** in `js/travel.js`: [Natural Earth](https://www.naturalearthdata.com/), public domain.
 
+## Photographs behind the detailed circuit
+
+All CC0 (public domain dedication). Changed by `tools/blender/pictures.py` and stored in `data/circuit/fine/`.
+
+- `asphalt-c.webp`, `asphalt-h.webp`: [asphalt_track](https://polyhaven.com/a/asphalt_track), Poly Haven, CC0.
+- `wear-c.webp`: [asphalt_04](https://polyhaven.com/a/asphalt_04), Poly Haven, CC0.
+- `gravel-c.webp`, `gravel-h.webp`: [gravel_floor](https://polyhaven.com/a/gravel_floor), Poly Haven, CC0.
+- `concrete-c.webp`: [concrete_wall_008](https://polyhaven.com/a/concrete_wall_008), Poly Haven, CC0.
+- `grass-c.webp`, `grass-h.webp`: [Grass004](https://ambientcg.com/view?id=Grass004), ambientCG, CC0.
+- `sky.webp`: [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), Poly Haven, CC0.
+
+The trees, spectators, barriers, stands and baked light in the same folder are our own, made by the scripts in `tools/blender/`.
+
 ## Loaded from a CDN
 
 - [three.js](https://threejs.org) 0.180, MIT.
