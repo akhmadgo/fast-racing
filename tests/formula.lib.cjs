@@ -1,5 +1,5 @@
 // A flat asphalt test track for the single-seater: long straight, tight hairpin, fast curves, a chicane. Not a place in the game.
-const path = require('path'), root = path.join(__dirname, '..'); for (const f of ['util', 'sim', 'ground', 'formula', 'events', 'race']) require(path.join(root, 'js', f + '.js'));
+const path = require('path'), root = path.join(__dirname, '..'); for (const f of ['util', 'sim', 'ground', 'formula', 'rivals', 'events', 'race']) require(path.join(root, 'js', f + '.js'));
 const ENV = { g: 9.81, rho: 1.2, a: 340, wind: 0 }, ASPHALT = { mu: 1, roll: .012, soft: 0, kind: 'asphalt' };
 // [length, radius]: straight when the radius is 0, positive turns right. The list closes to within a few metres; the rest is spread along it.
 function lay(parts, step = 12) { let x = 0, z = 0, a = 0; const p = [[0, 0]]; for (const [L, R] of parts) { const n = Math.max(1, Math.round(L / step)), d = L / n; for (let i = 0; i < n; i++) { const t = R ? d / R : 0; a += t / 2; x += Math.sin(a) * d; z -= Math.cos(a) * d; a += t / 2; p.push([x, z]); } }

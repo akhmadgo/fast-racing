@@ -388,9 +388,10 @@ R.make = (ev, H) => {
     if (me.offT > 4 && (v.speed || 0) < 8) return 'Use Recover (R) to go back to the track.';
     if (me.offT > 2.5) { const j = c.ix(me.i + Math.round(15 / c.ds)), r = wrap(Math.atan2(-(c.pts[j][0] - v.x), -(c.pts[j][1] - v.z)) - v.yaw); return `You are off the track. It is ${Math.abs(r) < 0.35 ? 'straight ahead' : Math.abs(r) > 2.3 ? 'behind you' : r > 0 ? 'on your left' : 'on your right'}.`; }
     if (race() && fixable() && left >= 1) { const w = worst(v) > 0.7, f = wing(v) < 0.5, to = mod(pits.entryS - me.sx, L);
-      if (me.pit.want || to < 60) return ''; const k = f ? 'wing' : w ? 'tyres' : ''; if (k && (seen[k] = (seen[k] || 0) + dt) < 7) return f ? 'Front wing broken. The car will not turn well. Press Pit stop (B) to have it fixed.' : 'Your tyres are worn out. Press Pit stop (B) for new ones.'; }
-    return '';
+      if (me.pit.want || to < 60) return news(); const k = f ? 'wing' : w ? 'tyres' : ''; if (k && (seen[k] = (seen[k] || 0) + dt) < 7) return f ? 'Front wing broken. The car will not turn well. Press Pit stop (B) to have it fixed.' : 'Your tyres are worn out. Press Pit stop (B) for new ones.'; }
+    return news();
   }
+  const news = () => { const n = ev.rivalNews; return n && race() && ev.total >= n.t && ev.total - n.t < 3 ? n.text : ''; };      // what a rival near you is up to, from js/rivals.js
   function pitSide() { const e = pits.at(Math.min(30, pits.L * 0.2)), k = c.near(e[0], e[1], c.ix(Math.round(pits.entryS / c.ds)), 20), lat = (e[0] - c.pts[k][0]) * c.nx[k] + (e[1] - c.pts[k][1]) * c.nz[k]; return `Pit lane on the ${lat < 0 ? 'left' : 'right'}`; }
 
   // ---------- what others may read, send and call ----------
