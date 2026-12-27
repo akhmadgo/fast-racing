@@ -194,7 +194,7 @@ return { points, track, T, P, C, V, WALLS, PIT, KERB, KERB_H, EDGE, GRID, place,
 G.layCircuit = lay; const lap = lay({ V, VIA, START_X, GRID, PIT, hills });
 const rho = 101325 * .0289652 / (8.314462618 * 288.15);
 G.WORLDS ??= {};
-G.WORLDS.circuit = { id: 'circuit', name: 'Fallowmere', place: 'An invented circuit on Earth', measured: false, drone: false,
+G.WORLDS.circuit = { id: 'circuit', name: 'Fallowmere', place: 'An invented circuit on Earth', measured: false,
   blurb: 'A 5 km asphalt circuit in green hills. We designed it for this game. It does not exist, and it copies no real track.',
   g: 9.80665, rho, a: sqrt(1.4 * 8.314462618 * 288.15 / .0289652), tempC: 15, wind: 1.5, sun: { az: 205, el: 44 }, palette: { ink: '#17211a', accent: '#d8e06a' },
   ground: { mu: .5, roll: .06, soft: .25 }, hard: [.5, .06], deep: [.5, .06], rock: null,

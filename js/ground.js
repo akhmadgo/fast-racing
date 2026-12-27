@@ -1,9 +1,9 @@
-// Quad bike and buggy physics, plus the common Vehicle interface for the drone. No graphics: runs in Node.
+// Quad bike and buggy physics. No graphics: runs in Node.
 // SI units. World axes: x east, y up, z south. Body axes: x right, y up, z back (forward is -z).
 //
 // Vehicle.x,y,z is a point fixed to the body, on the centre line at tyre-bottom height when standing on Earth: set
 // model.position = (x,y,z) and model.quaternion = q. The centre of mass (cx,cy,cz) sits V.cg metres above it.
-// pitch > 0 is nose up, roll > 0 is right side down, yaw > 0 is turned left. All vehicles, drone included.
+// pitch > 0 is nose up, roll > 0 is right side down, yaw > 0 is turned left.
 //
 // Tyres: brush-type model with a relaxation length. Each contact patch keeps a deflection (ux, uy); the force is
 // surface.mu * load * f(slip), always inside the friction circle. Nothing in this file ever raises mu.
@@ -15,12 +15,10 @@ const { sqrt, abs, min, max, hypot, sin, cos, atan, atan2, asin, exp, PI, sign }
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, KMH = 3.6, IN = 0.0254, LB = 0.45359;
 
 const S = (label, url) => ({ label, url });
-const LRV = S('NASA: Apollo Lunar Roving Vehicle', 'https://nssdc.gsfc.nasa.gov/planetary/lunar/apollo_lrv.html');
-const LRV2 = S('NASA: Lunar Rover performance, pilot reports', 'https://www.nasa.gov/wp-content/uploads/static/history/alsj/WOTM/WOTM-LRVPerformance.html');
 
 // ---------- vehicle data ----------
-// The driver: a 75 kg person plus the suit for that world, the same figure as on foot (G.WALKER.facts). Without walker.js the same rule is used here.
-const riderMass = e => e && G.WALKER?.facts ? G.WALKER.facts({ g: e.g, rho: e.rho }).mass : 75 + (!e ? 25 : (e.rho || 0) < 0.6 ? 96 : e.g < 6 ? 35 : 25);
+// The driver: a 75 kg person with 25 kg of helmet, clothes and armour (estimate).
+const DRIVER = 100;
 // m0, cg0 and I0 are the vehicle without its driver. ride: height of the driver's centre of mass. reach: how far the driver's own weight moves.
 // m, cg, I and shift are worked out from them for each world by specFor.
 const SPEC = {
@@ -47,32 +45,28 @@ const SPEC = {
     solid: [[-.3, .55, -1.2, .24], [.3, .55, -1.2, .24], [0, .65, 1.15, .3], [-.5, .6, 0, .26], [.5, .6, 0, .26]]
   }
 };
-const loaded = (B, e) => { const r = riderMass(e), m = B.m0 + r, cg = (B.m0 * B.cg0 + r * B.ride) / m, far = B.m0 * r / m * (B.ride - B.cg0) ** 2;   // far: parallel-axis part of pitch and roll
+const loaded = B => { const r = DRIVER, m = B.m0 + r, cg = (B.m0 * B.cg0 + r * B.ride) / m, far = B.m0 * r / m * (B.ride - B.cg0) ** 2;   // far: parallel-axis part of pitch and roll
   // driver as a seated box 0.9 m tall, 0.5 m wide, 0.6 m deep: I = m (a^2 + b^2) / 12
   return { m, cg, rider: r, I: [B.I0[0] + far + r * 1.17 / 12, B.I0[1] + r * 0.61 / 12, B.I0[2] + far + r * 1.06 / 12], shift: B.reach.map(v => v * r / m) }; };
-for (const V of Object.values(SPEC)) {                    // springs, dampers and sag are set for the driver in the light suit on Earth
+for (const V of Object.values(SPEC)) {                    // springs, dampers and sag are set for the loaded car on Earth
   Object.assign(V, loaded(V)); V.mRef = V.m;
   V.zr = V.zf + V.base; const Nf = V.m * 9.81 * V.zr / V.base / 2, Nr = V.m * 9.81 / 2 - Nf; V.N0 = [Nf, Nr];
   V.k = [Nf / V.sag[0], Nr / V.sag[1]];
   V.c = [2 * sqrt(V.k[0] * Nf / 9.81), 2 * sqrt(V.k[1] * Nr / 9.81)];   // critical damping of one corner
 }
-const specFor = (kind, env) => ({ ...SPEC[kind], ...loaded(SPEC[kind], env) });
+const specFor = kind => ({ ...SPEC[kind], ...loaded(SPEC[kind]) });
 
 G.VEHICLES = {
-  drone: { name: 'Drone', blurb: 'A 1.8 kg helicopter with two rotors, sized like the Mars helicopter Ingenuity.', mass: 1.8,
-    specs: [['Mass', '1.8 kg'], ['Rotors', '2, each 1.21 m across'], ['Hover power on Mars', '350 W'], ['Top speed', '36 km/h'], ['Battery', '35.75 Wh']],
-    sources: [S('NASA: Ingenuity landing press kit', 'https://www.jpl.nasa.gov/news/press_kits/ingenuity/')],
-    estimates: ['Body and rotor drag', 'Largest tilt angle, 25 degrees, and up to 55 in the thick air of Titan', 'Induced power factor and motor efficiency', 'Rotor speed outside Mars'] },
   quad: { name: 'Quad bike', blurb: 'A light sport quad with a rider who leans. Electric motors, one per wheel.', mass: SPEC.quad.m,
-    specs: [['Mass without rider', '184 kg'], ['Rider and suit', '171 kg on Mars and the Moon, 110 kg on Titan, 100 kg on Earth and Proxima b'], ['Wheelbase', '1.27 m'], ['Width', '1.24 m'], ['Tyres', '21 x 7 front, 20 x 10 rear, inches'], ['Suspension travel', '25 cm front, 28 cm rear'], ['Power', '36 kW']],
+    specs: [['Mass without rider', '184 kg'], ['Rider with gear', '100 kg'], ['Wheelbase', '1.27 m'], ['Width', '1.24 m'], ['Tyres', '21 x 7 front, 20 x 10 rear, inches'], ['Suspension travel', '25 cm front, 28 cm rear'], ['Power', '36 kW']],
     sources: [S('Yamaha YFZ450R specifications: 405 lb, 50.0 in wheelbase, 48.8 in width, 9.8 and 11.0 in travel, tyre sizes', 'https://yamahamotorsports.com/models/26-yfz450r/specs'),
-      S('Dirt Rider dyno test of a Yamaha 450 engine: 48.9 hp', 'https://dirtrider.com/story/tests/2021-yamaha-wr450f-dyno-test'), LRV, LRV2],
-    estimates: ['Rider, 75 kg, and the masses of the lighter suits', 'Centre of mass height: 0.40 m without the rider, whose own is at 0.92 m, so 0.58 m on Earth and 0.65 m on Mars and the Moon', 'Moments of inertia, from box shapes', 'Electric drive to all four wheels: the real quad has a petrol engine and rear drive', 'Air drag area, 0.65 m2', 'Rolling drag above 3% of the weight is counted as soil pushed aside, which uses up grip', 'Spring and damper rates, from a 1.8 Hz ride', 'Top speed limit of the motors, 119 km/h', 'Driving aid: a gyro unit levels the quad in flight and turns the nose toward the direction of travel, 130 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin, wheelie and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] },
+      S('Dirt Rider dyno test of a Yamaha 450 engine: 48.9 hp', 'https://dirtrider.com/story/tests/2021-yamaha-wr450f-dyno-test')],
+    estimates: ['Rider, 75 kg, and 25 kg of gear', 'Centre of mass height: 0.40 m without the rider, whose own is at 0.92 m, so 0.58 m together', 'Moments of inertia, from box shapes', 'Electric drive to all four wheels: the real quad has a petrol engine and rear drive', 'Air drag area, 0.65 m2', 'Rolling drag above 3% of the weight is counted as soil pushed aside, which uses up grip', 'Spring and damper rates, from a 1.8 Hz ride', 'Top speed limit of the motors, 119 km/h', 'Driving aid: a gyro unit levels the quad in flight and turns the nose toward the direction of travel, 130 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin, wheelie and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] },
   buggy: { name: 'Desert buggy', blurb: 'A heavier buggy with a roll cage and long suspension travel. More stable, slower to turn.', mass: SPEC.buggy.m,
-    specs: [['Mass without driver', '749 kg'], ['Driver and suit', '171 kg on Mars and the Moon, 110 kg on Titan, 100 kg on Earth and Proxima b'], ['Wheelbase', '2.29 m'], ['Width', '1.63 m'], ['Tyres', '29 x 9 front, 29 x 11 rear, inches'], ['Suspension travel', '41 cm front, 46 cm rear'], ['Power', '85 kW']],
+    specs: [['Mass without driver', '749 kg'], ['Driver with gear', '100 kg'], ['Wheelbase', '2.29 m'], ['Width', '1.63 m'], ['Tyres', '29 x 9 front, 29 x 11 rear, inches'], ['Suspension travel', '41 cm front, 46 cm rear'], ['Power', '85 kW']],
     sources: [S('Polaris RZR XP 1000 specifications: 114 hp, 1,586 lb dry, tyre sizes', 'https://www.polaris.com/en-us/off-road/rzr/2026/models/rzr-xp/rzr-xp-1000-sport-sand-dune-specs/'),
-      S('Polaris RZR XP 1000 owner manual: 90 in wheelbase, 64 in width', 'https://publications.polaris.com/owner/owners-manuals/0000846960.xml'), LRV, LRV2],
-    estimates: ['Battery, 30 kg above the dry weight', 'Driver, 75 kg, and the masses of the lighter suits', 'Centre of mass height: 0.60 m without the driver, 0.62 to 0.63 m with one', 'Moments of inertia, from box shapes', 'Air drag area, 1.25 m2', 'Rolling drag above 3% of the weight is counted as soil pushed aside, which uses up grip', 'Spring and damper rates, from a 1.4 Hz ride', 'Top speed limit of the motors, 130 km/h', 'Driving aid: a gyro unit levels the buggy in flight and turns the nose toward the direction of travel, 900 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin, wheelie and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] }
+      S('Polaris RZR XP 1000 owner manual: 90 in wheelbase, 64 in width', 'https://publications.polaris.com/owner/owners-manuals/0000846960.xml')],
+    estimates: ['Battery, 30 kg above the dry weight', 'Driver, 75 kg, and 25 kg of gear', 'Centre of mass height: 0.60 m without the driver, 0.62 m with one', 'Moments of inertia, from box shapes', 'Air drag area, 1.25 m2', 'Rolling drag above 3% of the weight is counted as soil pushed aside, which uses up grip', 'Spring and damper rates, from a 1.4 Hz ride', 'Top speed limit of the motors, 130 km/h', 'Driving aid: a gyro unit levels the buggy in flight and turns the nose toward the direction of travel, 900 N m at most', 'Driving aids: steering that narrows with speed, counter-steer against spins, wheelspin, wheelie and brake-lock control, hill hold. They move only the controls and never add grip', 'Crash limits'] }
 };
 
 // f(slip): rises to 1 at slip sp; a little is lost when sliding on hard ground, almost nothing in loose sand
@@ -367,37 +361,9 @@ function quat(X, Y, Z) { const t = X[0] + Y[1] + Z[2]; let q;
   else { const s = sqrt(1 + Z[2] - X[0] - Y[1]) * 2; q = [(Z[0] + X[2]) / s, (Z[1] + Y[2]) / s, s / 4, (X[1] - Y[0]) / s]; }
   const l = hypot(...q); return q.map(v => v / l); }
 
-// ---------- drone ----------
-const NOAIR = 'There is no air here. The rotors spin, but they have nothing to push down, so the drone cannot lift off.';
-class Drone {
-  constructor({ data, env, seed = 1 }) {
-    this.kind = 'drone'; this.data = data; this.env = env; this.mass = Sim.V.m; this.radius = 0.62; this.wheels = []; this.q = [0, 0, 0, 1]; this.near = []; this.nx = 1e9; this.nz = 0;
-    this.craft = new Sim.Craft((x, z) => { let h = data.ground(x, z); for (const o of this.near) if (hypot(x - o.x, z - o.z) < o.r && this.craft?.y > o.y - 0.2) h = max(h, o.y); return h; }, Sim.envFor(env), G.rng ? G.rng(seed) : Math.random);
-    this.reset(0, 0, 0);
-  }
-  look(x, z) { if (hypot(x - this.nx, z - this.nz) > 2) { this.nx = x; this.nz = z; this.near = (this.data.rocks ? this.data.rocks(x, z, 5) : []).map(o => ({ x: o.x, z: o.z, r: o.r, y: this.data.ground(o.x, o.z) + (o.h ?? o.r) })); } }
-  reset(x, z, yaw = 0) { this.nx = 1e9; this.look(x, z); this.craft.y = 1e9; this.craft.reset(x, z, yaw); Object.assign(this, { airTime: 0, lastAir: 0, landings: 0, impact: 0, impacts: 0, damage: 0, touch: 0, slip: 0 }); this.pull(); return this; }
-  recover() { const c = this.craft, E = c.E; let { x, z } = c; for (const o of this.near) { const d = hypot(x - o.x, z - o.z) || 0.01; if (d < o.r + 0.9) { x = o.x + (x - o.x) / d * (o.r + 0.9); z = o.z + (z - o.z) / d * (o.r + 0.9); } } this.reset(x, z, c.yaw); c.E = E; this.pull(); return this; }
-  step(dt, u = {}) {
-    const c = this.craft, n = v => clamp(+v || 0, -1, 1), was = c.state; this.impact = 0; this.look(c.x, c.z); this.shove();
-    c.step(dt, { fwd: n(u.fwd), right: n(u.right), up: n(u.up), turn: n(u.turn), manual: !!u.manual });
-    if (c.state === 'flying') { for (const o of this.near) { const d = hypot(c.x - o.x, c.z - o.z); if (d < o.r + 0.45 && c.y < o.y - 0.02) { c.touch = hypot(c.vx, c.vz); c.crash('Flew into a rock.'); break; } }
-      const H = (this.data.HALF || 1e9) - 6; if (c.state === 'flying' && (abs(c.x) > H || abs(c.z) > H)) c.crash('Left the mapped area.'); }
-    if (was === 'flying' && c.state !== 'flying') { this.landings++; this.lastAir = this.airTime; this.touch = c.touch; this.impact = c.state === 'crashed' ? c.hit.v : c.touch; this.impacts++; }
-    this.airTime = c.state === 'flying' ? this.airTime + dt : 0; this.pull();
-  }
-  shove() { const c = this.craft; c.vx = this.vx; c.vy = this.vy; c.vz = this.vz; if (this.moved) { c.x = this.x; c.y = max(this.y, c.ground(this.x, this.z)); c.z = this.z; this.moved = false; } }
-  pull() { const c = this.craft; Object.assign(this, { x: c.x, y: c.y, z: c.z, vx: c.vx, vy: c.vy, vz: c.vz, yaw: c.yaw, pitch: -c.pitch, roll: c.roll, speed: hypot(c.vx, c.vy, c.vz), airborne: c.state === 'flying', state: { landed: 'ready', flying: 'moving', crashed: 'crashed' }[c.state],
-      energy: c.E / Sim.V.battWh, rpm: c.env.rpm > 0 ? clamp(c.rpm / c.env.rpm, 0, 1) : 0, hit: c.hit, why: c.why || (c.env.rho > 0 ? '' : NOAIR), canFly: c.canFly() });
-    const a = c.yaw / 2, b = -c.pitch / 2, d = -c.roll / 2, A = cos(a), B = cos(b), D = cos(d), X = sin(b), Y = sin(a), Z = sin(d); this.q[0] = X * A * D + B * Y * Z; this.q[1] = B * Y * D - X * A * Z; this.q[2] = B * A * Z - X * Y * D; this.q[3] = B * A * D + X * Y * Z; }   // yaw, then pitch, then roll
-  give() { return 1 / this.mass; }
-  push(x, y, z) { this.vx += x / this.mass; this.vy += y / this.mass; this.vz += z / this.mass; }
-  bang(v, limit, why) { this.impact = max(this.impact, v); if (this.state !== 'crashed' && v > 1.5) { const c = this.craft; c.vx = this.vx; c.vy = this.vy; c.vz = this.vz; c.touch = v; c.crash(why); this.pull(); } }
-}
-
-G.makeVehicle = (kind, o) => kind === 'drone' ? new Drone(o) : kind === 'formula' ? new G.Formula(o) : new Ground(kind, o);   // formula: js/formula.js
+G.makeVehicle = (kind, o) => kind === 'formula' ? new G.Formula(o) : new Ground(kind, o);   // formula: js/formula.js
 
 // Vehicle against vehicle and vehicle against walls: js/crash.js
 G.Ground = Ground; G.SPEC = SPEC;                        // SPEC: loaded for Earth
-G.vehicleSpec = specFor;                                // (kind, env): with the driver's mass for that world
+G.vehicleSpec = specFor;
 }

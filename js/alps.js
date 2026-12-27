@@ -9,7 +9,7 @@ const S0 = .02, S1 = .11, mix = (a, b, t) => a + (b - a) * t;
 const surfaceOf = s => s < S1 ? { mu: mix(ICE[0], PACKED[0], Math.max(0, (s - S0) / (S1 - S0))), roll: mix(ICE[1], PACKED[1], s / S1), soft: s } : { mu: mix(PACKED[0], DEEP[0], (s - S1) / (1 - S1)), roll: mix(PACKED[1], DEEP[1], ((s - S1) / (1 - S1)) ** 1.3), soft: s };
 
 G.WORLDS.alps = {
-  id: 'alps', name: 'Snow mountain', place: 'Riffelberg above Zermatt, Switzerland', measured: true, drone: true, races: true,
+  id: 'alps', name: 'Snow mountain', place: 'Riffelberg above Zermatt, Switzerland', measured: true,
   blurb: 'Snow slopes between 1700 and 3070 m, with the Matterhorn 8 km away. Packed tracks, deep snow beside them, and frozen lakes.',
   g: 9.799, rho: P * M / (Ru * T0), a: Math.sqrt(1.4 * Ru * T0 / M), tempC: -8, wind: 2, sun: { az: 122, el: 23 }, palette: { ink: '#13202e', accent: '#7fc4ee' },
   ground: { mu: PACKED[0], roll: PACKED[1], soft: .13 }, hard: PACKED, deep: DEEP, rock: null,
@@ -40,7 +40,7 @@ if (G.EVENTS) G.EVENTS.push(
     points: [[826,1382],[796,1381],[766,1373],[741,1357],[724,1334],[716,1308],[718,1282],[730,1262],[752,1249],[778,1247],[806,1257],[830,1277],[850,1302],[861,1331],[852,1363]].map(p => c(...p)) },
   { id: 'alps-forest', world: 'alps', kind: 'trial', vehicle: 'buggy', name: 'Forest jumps', brief: 'Drive the buggy down through the forest and over the jumps before the time runs out.', needs: 0, laps: 1, rivals: [], rescue, unit: 's', medals: { gold: 120, silver: 140, bronze: 190 }, closed: false, limit: 300, startS: 12, width: 20, reach: 4, gates: 14,
     points: [[738,392],[712,378],[670,380],[620,389],[570,396],[528,392],[503,366],[500,330],[514,302],[548,280],[586,256],[610,226],[608,194],[580,177],[540,178],[495,185],[450,189],[408,206],[372,234],[330,256],[282,270],[236,282],[190,298],[148,322],[112,348],[82,378]].map(p => c(...p)) },
-  { id: 'alps-free', world: 'alps', kind: 'free', vehicle: 'buggy', vehicles: ['buggy', 'quad', 'drone'], name: 'Free roam', brief: 'Drive wherever you like, with no clock and no rivals.', needs: 0, laps: 0, rivals: [], unit: null, medals: null, start: c(556, 1190), yaw: 0 });
+  { id: 'alps-free', world: 'alps', kind: 'free', vehicle: 'buggy', vehicles: ['buggy', 'quad'], name: 'Free roam', brief: 'Drive wherever you like, with no clock and no rivals.', needs: 0, laps: 0, rivals: [], unit: null, medals: null, start: c(556, 1190), yaw: 0 });
 
 // ---------- the tracks as lines, for the snow surface, the poles and the nets ----------
 let TR = null; const { hypot, min, max, abs, floor, round, sin, cos, atan2, PI, sqrt } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v;

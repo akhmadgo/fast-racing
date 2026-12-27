@@ -1,10 +1,9 @@
-// Race logic: courses, gates, timing, medals, NPC drivers and pilots, career save.
+// Race logic: courses, gates, timing, medals, computer drivers, saved results.
 // Pure: no THREE, no DOM. Every NPC only produces inputs for the same Vehicle physics the player uses.
 //
-// def.unit is 'place' for races (medals 1, 2, 3), 's' for trials and deliveries, 'm' for jumps (more is better) and
-// landings (distance from the middle, less is better). G.formatValue(def, value) and G.medalText(def, medal) give ready text.
-// Event: laps, standings(), jump { now, best }, recover() (or input.recover for one step), auto(skill) = the driver behind autopilot().
-// Gate kinds: start, gate, finish, ramp, pad, pickup, drop. Drone race gates are rings: y is the centre, width the diameter.
+// def.unit is 'place' for races (medals 1, 2, 3) and 's' for time trials. G.formatValue(def, value) and G.medalText(def, medal) give ready text.
+// Event: laps, standings(), recover() (or input.recover for one step), auto(skill) = the driver behind autopilot().
+// Gate kinds: start, gate, finish.
 // result.table rows: { place, name, color, player, time, projected, bestLap }. projected = still driving, time estimated from its own pace.
 // Keep calling step() after state 'done': rivals finish and the player's vehicle rolls to a stop.
 //
@@ -15,7 +14,6 @@
 globalThis.G ??= {};
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), hyp = Math.hypot;
 const DS = 3, MEDAL_POINTS = { gold: 3, silver: 2, bronze: 1 };
-const tiltOf = env => (globalThis.Sim?.envFor?.(env).tilt) || 25 * Math.PI / 180;
 const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 const AI_HZ = 30;
 
@@ -65,7 +63,7 @@ function spline(points, closed) {               // centripetal Catmull-Rom, resa
 function makeCourse(def, data) {
   const closed = !!def.closed, { pts, L, ds } = spline(def.points, closed), n = pts.length;
   const ix = i => closed ? (i % n + n) % n : clamp(i, 0, n - 1);
-  const drone = def.vehicle === 'drone', hw = (def.width || (drone ? 8 : 16)) / 2, lim = LIMITS[def.vehicle] || LIMITS.quad;
+  const hw = (def.width || 16) / 2, lim = LIMITS[def.vehicle] || LIMITS.quad;
   const nx = new Float64Array(n), nz = new Float64Array(n), yawC = new Float64Array(n);   // n points right of travel
   for (let i = 0; i < n; i++) { const a = pts[ix(i - 1)], b = pts[ix(i + 1)], d = hyp(b[0] - a[0], b[1] - a[1]) || 1, tx = (b[0] - a[0]) / d, tz = (b[1] - a[1]) / d; nx[i] = -tz; nz[i] = tx; yawC[i] = Math.atan2(-tx, -tz); }
   const c = { closed, pts, L, ds, n, ix, hw, nx, nz, yawC, rocks: null, off: new Float64Array(n) };
@@ -74,7 +72,7 @@ function makeCourse(def, data) {
     for (let k = a; k <= b; k++) { const i = ix(base + k), d = (pts[i][0] - x) ** 2 + (pts[i][1] - z) ** 2; if (d < best) { best = d; bi = i; } }
     return bi;
   };
-  if (!drone) { c.rocks = courseRocks(c, data, lim); racingLine(c, lim); }
+  c.rocks = courseRocks(c, data, lim); racingLine(c, lim);
   // points of the racing line, its curvature, and the height profile along it
   c.lx = new Float64Array(n); c.lz = new Float64Array(n); c.y = new Float64Array(n); c.k = new Float64Array(n); c.mu = new Float64Array(n); c.roll = new Float64Array(n);
   for (let i = 0; i < n; i++) { c.lx[i] = pts[i][0] + nx[i] * c.off[i]; c.lz[i] = pts[i][1] + nz[i] * c.off[i]; c.y[i] = data.ground(c.lx[i], c.lz[i]); const f = data.surface(c.lx[i], c.lz[i]); c.mu[i] = f.mu; c.roll[i] = f.roll || 0; }
@@ -84,7 +82,6 @@ function makeCourse(def, data) {
     kr[i] = l1 && l2 ? wrap(Math.atan2(z2, x2) - Math.atan2(z1, x1)) * 2 / (l1 + l2) : 0;        // positive: bends right
   }
   for (let i = 0; i < n; i++) c.k[i] = (kr[ix(i - 1)] + 2 * kr[i] + kr[ix(i + 1)]) / 4;
-  if (drone) dronePath(c, def, data);
   c.bank = new Float64Array(n);                  // sideways slope of the ground, positive: falls to the right
   for (let i = 0; i < n; i++) c.bank[i] = (data.ground(c.lx[i] - nx[i] * 2, c.lz[i] - nz[i] * 2) - data.ground(c.lx[i] + nx[i] * 2, c.lz[i] + nz[i] * 2)) / 4;
   c.at = (i, lat) => [pts[i][0] + nx[i] * lat, pts[i][1] + nz[i] * lat];
@@ -144,27 +141,10 @@ function racingLine(c, lim) {
   }
 }
 
-function dronePath(c, def, data) {              // height of the flight line: a set height above ground, smooth, always clear of rising ground
-  const { n, ix, y } = c, agl = def.agl || 6, h = new Float64Array(n);
-  for (let i = 0; i < n; i++) { let m = -1e9; for (let k = -3; k <= 3; k++) { const j = ix(i + k); m = Math.max(m, data.ground(c.lx[j], c.lz[j])); } h[i] = m + agl + (def.wave || 0) * Math.sin(i * c.ds / 55); }
-  const f = h.slice();
-  for (let it = 0; it < 60; it++) for (let i = 0; i < n; i++) { const v = (f[ix(i - 1)] + f[ix(i + 1)]) / 2; f[i] = Math.max(v * 0.5 + f[i] * 0.5, h[i] - agl * 0.3); }
-  for (let i = 0; i < n; i++) y[i] = f[i];
-}
-
 // ---------- speed plan ----------
 function speedPlan(c, kind, env, b) {           // b: { pace, brave, brk } 0..1 style numbers
   if (kind === 'formula' && G.formulaPlan) return G.formulaPlan(c, env, b);
   const { n, ix, ds, k, y, mu } = c, g = env.g, v = new Float64Array(n), lim = LIMITS[kind];
-  if (kind === 'drone') {
-    const a = g * Math.tan(tiltOf(env)), top = Math.min(10, droneTop(env)) * (0.62 + 0.38 * b.pace);
-    for (let i = 0; i < n; i++) {
-      const lat = Math.sqrt(0.45 * b.brk * a / Math.max(Math.abs(k[i]), 1e-4)), gr = Math.abs(y[ix(i + 1)] - y[ix(i - 1)]) / (2 * ds);
-      v[i] = Math.min(top, lat, 2.2 / Math.max(gr, 1e-3));
-    }
-    for (let t = c.closed ? 2 * n : n - 1; t-- > 0;) { const i = ix(t), j = ix(t + 1); v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * 0.35 * a * b.brk * ds)); }
-    return v;
-  }
   for (let i = 0; i < n; i++) {
     const usable = Math.max(0.12 * mu[i], Math.min(mu[i] * lim.lat, lim.tip * 0.8) * b.brk + 0.9 * c.bank[i] * Math.sign(k[i]));
     let s = Math.min(lim.top * b.pace, Math.sqrt(usable * g / Math.max(Math.abs(k[i]), 1e-4)));
@@ -193,10 +173,6 @@ function landing(c, i, v, g) {                  // fly off the line at station i
   }
   return 99;
 }
-function droneTop(env) {                        // level speed where air drag equals the push from full tilt
-  const m = 1.8, CdA = 0.05, a = env.g * Math.tan(tiltOf(env)) * m * 0.9;
-  return Math.max(1.5, Math.sqrt(a / (0.5 * env.rho * CdA + 1e-6)));
-}
 
 // ---------- NPC driver ----------
 // skill 0..1 sets how close to the limit the plan is, how steady the hands are and how fast it reacts. style: line, brave, push.
@@ -205,7 +181,6 @@ function makeDriver(ev, unit, skill, style, seed) {
   const v = unit.vehicle, c = ev.course, kind = v.kind, lim = LIMITS[kind], env = ev.env, rng = G.rng(seed);
   const form = 1 + (rng() - 0.5) * 0.05;          // good and bad days, from the race seed
   const p = { pace: (0.62 + 0.38 * skill) * form, brave: clamp(0.55 + 0.45 * skill + (style.brave || 0) * 0.15, 0.4, 1.15), brk: clamp((0.5 + 0.5 * skill) * form + (style.push || 0) * 0.04, 0.4, 1.02) };
-  if (ev.def.kind === 'jump') p.land = 6;         // a jump event is about flying: accept a harder landing
   const plan = speedPlan(c, kind, env, p), wob = (1 - skill) * 1.3;
   const d = { skill, plan, recoveries: 0, stuckTime: 0, worstStuck: 0, crashes: 0, input: null };
   let off = 0, drift = 0, aim = 0, crawl = 0, ax = 0, az = 0, still = 0, back = 0, backs = 0, down = 0, side = 1, lastS = 0, acc = 0, lastDelta = 0, was = v.state;
@@ -306,73 +281,20 @@ function makeDriver(ev, unit, skill, style, seed) {
   return d;
 }
 
-// ---------- NPC pilot ----------
-function makePilot(ev, unit, skill, style, seed) {
-  const v = unit.vehicle, c = ev.course, env = ev.env, rng = G.rng(seed), aMax = env.g * Math.tan(tiltOf(env)), vTop = 10;
-  const plan = c && speedPlan(c, 'drone', env, { pace: skill * (1 + (rng() - 0.5) * 0.06), brave: 1, brk: 0.55 + 0.45 * skill });
-  const ang = rng() * 6.283, miss = (1 - skill) * 2.6;             // a weak pilot aims a little off the middle
-  const d = { skill, plan, recoveries: 0, crashes: 0, stuckTime: 0, worstStuck: 0, input: { fwd: 0, right: 0, up: 0, turn: 0, manual: false } }, inp = d.input;
-  let acc = 0, down = 0, wx = 0, wy = 0, was = v.state, park = false;
-  const push = (vx, vz, vy) => {                // world velocity wish -> sticks
-    const f = [-Math.sin(v.yaw), -Math.cos(v.yaw)], r = [Math.cos(v.yaw), -Math.sin(v.yaw)];
-    inp.fwd = clamp((vx * f[0] + vz * f[1]) / vTop, -1, 1); inp.right = clamp((vx * r[0] + vz * r[1]) / vTop, -1, 1); inp.up = clamp(vy / 3, -1, 1);
-  };
-  const face = (x, z) => { inp.turn = clamp(-wrap(Math.atan2(-x, -z) - v.yaw) * 1.6, -1, 1); };
-  d.drive = (dt, stop) => {
-    acc += dt; if (acc < 1 / AI_HZ - 1e-9) return inp; const h = acc; acc = 0;
-    if (v.state === 'crashed' && was !== 'crashed') d.crashes++; was = v.state;
-    if (v.state === 'crashed') { down += h; d.stuckTime += h; d.worstStuck = Math.max(d.worstStuck, d.stuckTime); if (down > 2) { v.recover(); d.recoveries++; down = 0; } Object.assign(inp, { fwd: 0, right: 0, up: 0, turn: 0 }); return inp; }
-    down = 0; d.stuckTime = 0; const agl = v.y - ev.data.ground(v.x, v.z), sp = hyp(v.vx, v.vz);
-    wx += -wx * 0.5 * h + (1 - skill) * 1.6 * Math.sqrt(h) * (rng() - 0.5) * 2; wy += -wy * 0.5 * h + (1 - skill) * 1.0 * Math.sqrt(h) * (rng() - 0.5) * 2;
-    if (ev.def.kind === 'land' || ev.def.kind === 'deliver') {
-      const g = ev.gates[Math.min(unit.next, ev.gates.length - 1)];
-      if (unit.landHold > 0 && !v.airborne) { Object.assign(inp, { fwd: 0, right: 0, up: 0, turn: 0 }); park = false; return inp; }
-      const tx = g.x + Math.cos(ang) * miss - v.x, tz = g.z + Math.sin(ang) * miss - v.z, dist = hyp(tx, tz);
-      if (dist < (ev.def.kind === 'deliver' ? 1.2 : 0.35) + miss * 0.5 && sp < 0.7) park = true; else if (dist > 2.5 + miss) park = false;
-      let top = -1e9; for (let q = 0; q <= 8; q++) { const f = Math.min(1, q * 6 / Math.max(dist, 1)); top = Math.max(top, ev.data.ground(v.x + tx * f, v.z + tz * f)); }
-      const cruise = top + (dist < 12 ? 5 : 9), sq = Math.min(Math.sqrt(2 * 0.22 * aMax * (0.4 + 0.6 * skill) * dist), dist * 0.5, Math.min(vTop, droneTop(env)) * (0.6 + 0.4 * skill));
-      const k = agl < 3 && !park ? Math.min(1, agl / 3) : 1; push(tx / Math.max(dist, .01) * sq * k, tz / Math.max(dist, .01) * sq * k, park ? -(0.6 + 1.6 * skill) : clamp((cruise - v.y) * 0.9, -2.4, 3));
-      if (dist > 8) face(tx, tz); else inp.turn = 0;
-      return inp;
-    }
-    if (stop) { push(0, 0, agl > 1.5 ? 0 : 0.6); inp.turn = 0; return inp; }
-    let i = unit.i, L = clamp(3 + sp * 0.75, 4, 12), j = c.ix(i + Math.max(1, Math.round(L / c.ds)));
-    if (unit.missed) { const gi = ev.gates[unit.next].i, b = c.ix(gi - 5); if (unit.behind) j = gi; else { j = b; if (hyp(c.lx[b] - v.x, c.lz[b] - v.z) < 4) unit.behind = true; } }
-    let ox = wx, oy = wy;
-    for (const u of ev.units) if (u !== unit) { const dx = v.x - u.vehicle.x, dz = v.z - u.vehicle.z, dy = v.y - u.vehicle.y, q = hyp(dx, dz, dy); if (q < 5 && q > 0.01) { const w = (5 - q) * 0.45, lat = dx * c.nx[i] + dz * c.nz[i]; ox += Math.sign(lat || 1) * w; oy += Math.sign(dy || 1) * w * 0.4; } }
-    ox = clamp(ox, -c.hw * 0.62, c.hw * 0.62); oy = clamp(oy, -1.2, 1.4);
-    const tx = c.lx[j] + c.nx[j] * ox - v.x, tz = c.lz[j] + c.nz[j] * ox - v.z, dist = Math.max(hyp(tx, tz), 0.5), want = unit.missed ? Math.min(4, plan[i]) : Math.min(plan[i], plan[c.ix(i + 1)]);
-    const yT = c.y[i] + (c.y[j] - c.y[i]) * 0.5 + oy, gr = (c.y[j] - c.y[i]) / Math.max(L, 1), low = agl < 2 ? 0.35 : 1;
-    let vx = tx / dist * want, vz = tz / dist * want;
-    // steer out sideways drift faster than the autopilot would by itself
-    const ax = c.nx[i], az = c.nz[i], side = v.vx * ax + v.vz * az, wish = vx * ax + vz * az; vx += ax * (wish - side) * 0.7; vz += az * (wish - side) * 0.7;
-    push(vx * low, vz * low, sp * gr * 0.9 + (yT - v.y) * 1.3); face(tx, tz);
-    return inp;
-  };
-  return d;
-}
-
 // ---------- event ----------
 G.makeEvent = (def, opts = {}) => {
   const data = opts.data, seed = opts.seed ?? 1, W = (G.WORLDS || {})[def.world] || {}, env = opts.env || { g: W.g, rho: W.rho, a: W.a, wind: W.wind };
-  const free = def.kind === 'free', pads = def.kind === 'land' || def.kind === 'deliver', isRace = def.kind === 'race' || def.kind === 'dronerace', drone = def.vehicle === 'drone';
-  const ev = { def, data, env, state: 'countdown', clock: 0, total: 0, countdown: 3, next: 0, lap: 1, laps: def.laps || 1, place: 1, wrongWay: false, message: '', result: null, gates: [], line: [], jump: { best: 0, now: 0, count: 0 }, course: null, units: [] };
-  const c = ev.course = free || pads ? null : makeCourse(def, data), laps = ev.laps;
+  const free = def.kind === 'free', isRace = def.kind === 'race';
+  const ev = { def, data, env, state: 'countdown', clock: 0, total: 0, countdown: 3, next: 0, lap: 1, laps: def.laps || 1, place: 1, wrongWay: false, message: '', result: null, gates: [], line: [], course: null, units: [] };
+  const c = ev.course = free ? null : makeCourse(def, data), laps = ev.laps;
 
   // gates
   if (c) {
-    const mk = (s, kind) => { const i = c.ix(Math.round(s / c.ds)); return { i, s: i * c.ds, x: c.pts[i][0], z: c.pts[i][1], y: drone ? c.y[i] : data.ground(c.pts[i][0], c.pts[i][1]), yaw: c.yawC[i], width: (data.track ? (data.track.reach || (() => c.hw + 12))(c.pts[i][0], c.pts[i][1]) : c.hw + (def.reach || 0)) * 2, kind }; };
+    const mk = (s, kind) => { const i = c.ix(Math.round(s / c.ds)); return { i, s: i * c.ds, x: c.pts[i][0], z: c.pts[i][1], y: data.ground(c.pts[i][0], c.pts[i][1]), yaw: c.yawC[i], width: (data.track ? (data.track.reach || (() => c.hw + 12))(c.pts[i][0], c.pts[i][1]) : c.hw + (def.reach || 0)) * 2, kind }; };
     const s0 = c.closed ? 0 : def.startS || 24, end = c.closed ? c.L : c.L - (def.runout || 40);
-    if (def.kind === 'jump') ev.gates = [mk(s0, 'start'), mk(def.rampS, 'ramp'), mk(end, 'finish')];
-    else {
-      const m = def.gates || Math.max(3, Math.round((end - s0) / (drone ? 60 : 95)));
-      ev.gates.push(mk(s0, 'start')); for (let q = 1; q < m; q++) ev.gates.push(mk(s0 + (end - s0) * q / m, 'gate')); if (!c.closed) ev.gates.push(mk(end, 'finish'));
-    }
+    const m = def.gates || Math.max(3, Math.round((end - s0) / 95));
+    ev.gates.push(mk(s0, 'start')); for (let q = 1; q < m; q++) ev.gates.push(mk(s0 + (end - s0) * q / m, 'gate')); if (!c.closed) ev.gates.push(mk(end, 'finish'));
     for (let i = 0; i < c.n; i += 2) ev.line.push([c.lx[i], c.lz[i]]); if (c.closed) ev.line.push([c.lx[0], c.lz[0]]);
-  } else if (pads) {
-    const p = def.points; ev.gates = p.map((q, i) => { const o = p[Math.max(0, i - 1)], e = i ? q : p[1]; return { x: q[0], z: q[1], y: data.ground(q[0], q[1]), yaw: Math.atan2(-(e[0] - o[0] || 0), -(e[1] - o[1] || -1)), width: (def.padR || 6) * 2, kind: i === 0 ? 'start' : def.kind === 'land' ? 'pad' : i === 1 || (i % 2 && def.loads !== 1) ? 'pickup' : 'drop' }; });
-    if (def.kind === 'land') ev.gates[ev.gates.length - 1].kind = 'pad';
-    for (let i = 1; i < p.length; i++) for (let q = 0; q <= 10; q++) ev.line.push([p[i - 1][0] + (p[i][0] - p[i - 1][0]) * q / 10, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * q / 10]);
   }
   const G0 = ev.gates.length, need = !c ? Math.max(0, G0 - 1) : c.closed ? G0 * laps : G0 - 1;       // gate passages in a full run
 
@@ -402,25 +324,25 @@ G.makeEvent = (def, opts = {}) => {
     if (rc) return rc.spot(q);
     if (!c) { const p = def.points ? def.points[0] : def.start || [0, 0], e = def.points && def.points[1]; return [p[0], p[1], e ? Math.atan2(-(e[0] - p[0]), -(e[1] - p[1])) : def.yaw || 0]; }
     const tg = data.track?.grid?.[q]; if (tg && ev.units.length > 1) return [tg.x, tg.z, tg.yaw];
-    const row = drone ? 5 : def.vehicle === 'buggy' ? 7.5 : def.vehicle === 'formula' ? 13 : 5.5, solo = ev.units.length === 1, back = solo ? def.flying || 6 : 4 + q * row * 0.62;
+    const row = def.vehicle === 'buggy' ? 7.5 : def.vehicle === 'formula' ? 13 : 5.5, solo = ev.units.length === 1, back = solo ? def.flying || 6 : 4 + q * row * 0.62;
     const over = online && !c.closed ? Math.max(0, back - ev.gates[0].i * c.ds) : 0;     // a long grid starts before the first point of an open course
-    const i = c.ix(ev.gates[0].i - Math.round(back / c.ds)), base = solo ? 0 : (q % 2 ? 1 : -1) * (drone ? 2.8 : 2.4);
-    let best = [1e9, 0]; for (let e = 0; e < 20; e++) { const o = base + (e % 2 ? 1 : -1) * Math.ceil(e / 2) * 0.4, [x, z] = c.at(i, o); let k = Math.abs(o - base); const w = drone ? 1.2 : LIMITS[def.vehicle].r + 0.5, f = [c.nz[i], -c.nx[i]];
+    const i = c.ix(ev.gates[0].i - Math.round(back / c.ds)), base = solo ? 0 : (q % 2 ? 1 : -1) * 2.4;
+    let best = [1e9, 0]; for (let e = 0; e < 20; e++) { const o = base + (e % 2 ? 1 : -1) * Math.ceil(e / 2) * 0.4, [x, z] = c.at(i, o); let k = Math.abs(o - base); const w = LIMITS[def.vehicle].r + 0.5, f = [c.nz[i], -c.nx[i]];
       for (const r of data.rocks(x + f[0] * 7, z + f[1] * 7, 12) || []) { const dx = r.x - x, dz = r.z - z, a = dx * f[0] + dz * f[1], b = Math.abs(dx * c.nx[i] + dz * c.nz[i]); if ((r.h ?? 1) > 0.1 && a > -3 && a < 18 && b < r.r + w) k += 20 - Math.max(0, a); }   // free lane ahead
       if (k < best[0]) best = [k, o]; }
     const [x, z] = c.at(i, best[1]); return [x - c.nz[i] * over, z + c.nx[i] * over, c.yawC[i]];
   }
-  let note = '', noteT = 0, wrongT = 0, offT = 0, finishers = 0, jumpFrom = null, jumpOk = null, landed = null, wasAir = false, told = 0;
+  let note = '', noteT = 0, wrongT = 0, offT = 0, finishers = 0;
   const say = (t, s = 2.5) => { note = t; noteT = s; };
 
   function restart() {
-    Object.assign(ev, { state: free ? 'running' : 'countdown', clock: 0, total: 0, countdown: free ? 0 : 3, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: 1, wrongWay: false, message: '', result: null, jump: { best: 0, now: 0, count: 0 } });
-    note = ''; noteT = wrongT = offT = finishers = told = 0; jumpFrom = landed = jumpOk = null; wasAir = false; auto = {};
+    Object.assign(ev, { state: free ? 'running' : 'countdown', clock: 0, total: 0, countdown: free ? 0 : 3, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: 1, wrongWay: false, message: '', result: null });
+    note = ''; noteT = wrongT = offT = finishers = 0; auto = {};
     ev.units.forEach((u, q) => {
       const [x, z, yaw] = gridSpot(u.grid); u.vehicle.reset(x, z, yaw);
-      Object.assign(u, { passed: 0, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: u.grid + 1, finished: false, time: 0, progress: 0, missed: false, behind: false, landHold: 0, flew: 0, i: 0, s: 0, lat: 0, along: 0, px: x, py: u.vehicle.y, pz: z, lapTimes: [], lapStart: 0 });
+      Object.assign(u, { passed: 0, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: u.grid + 1, finished: false, time: 0, progress: 0, missed: false, behind: false, i: 0, s: 0, lat: 0, along: 0, px: x, py: u.vehicle.y, pz: z, lapTimes: [], lapStart: 0 });
       if (c) { u.i = c.near(x, z, 0, 0); u.s = u.i * c.ds; if (c.closed && u.s > c.L / 2) u.s -= c.L; locate(u); u.s0 = u.s; }
-      if (!u.player && !u.remote) u.ai = (drone ? makePilot : makeDriver)(ev, u, u.skill, u, seed * 101 + q * 13);
+      if (!u.player && !u.remote) u.ai = makeDriver(ev, u, u.skill, u, seed * 101 + q * 13);
     });
     ev.wrongWay = false; rc?.restart(); rank();
   }
@@ -437,8 +359,8 @@ G.makeEvent = (def, opts = {}) => {
     const v = u.vehicle, g = ev.gates[u.next], fx = -Math.sin(g.yaw), fz = -Math.cos(g.yaw);
     const a = (u.px - g.x) * fx + (u.pz - g.z) * fz, b = (v.x - g.x) * fx + (v.z - g.z) * fz;
     if (a <= 0 && b > 0 && b - a < 20) {
-      const f = a / (a - b), x = u.px + (v.x - u.px) * f - g.x, z = u.pz + (v.z - u.pz) * f - g.z, y = u.py + (v.y - u.py) * f - g.y, side = Math.abs(x * -fz + z * fx), R = g.width / 2;
-      if (drone ? hyp(side, y + 0.3) < R * 1.1 : side < (rc ? Math.max(R, 40) : R + (def.vehicle === 'formula' ? 14 : 0.5))) { pass(u); return; }
+      const f = a / (a - b), x = u.px + (v.x - u.px) * f - g.x, z = u.pz + (v.z - u.pz) * f - g.z, side = Math.abs(x * -fz + z * fx), R = g.width / 2;
+      if (side < (rc ? Math.max(R, 40) : R + (def.vehicle === 'formula' ? 14 : 0.5))) { pass(u); return; }
       if (side < 60) { u.missed = true; u.behind = false; }
     }
     if (!u.missed && u.s > gateS(u.passed + 1) + 18) { u.missed = true; u.behind = false; }
@@ -473,7 +395,6 @@ G.makeEvent = (def, opts = {}) => {
     const r = { medal: null, value: null, place: 1, time: ev.clock, table: [], why: fail || '' };
     if (rc) rc.result(r, fail); else {
     const rows = ev.units.map(u => ({ name: u.name, color: u.color, player: !!u.player, time: u.player && fail ? null : u.finished || !u.player ? project(u) : ev.clock, projected: !u.finished && !u.player, bestLap: u.lapTimes.length ? Math.min(...u.lapTimes) : null }));
-    if (def.kind === 'jump' || def.kind === 'land') { for (const w of rows) if (w.player) w.value = landed; r.value = landed; }
     rows.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9)); rows.forEach((w, q) => { w.place = q + 1; });
     r.place = rows.find(w => w.player).place; r.table = rows; }
     if (isRace) r.value = fail ? null : r.place; else if (def.unit === 's') r.value = fail ? null : ev.clock;
@@ -482,45 +403,19 @@ G.makeEvent = (def, opts = {}) => {
     say(fail || (online ? 'You finished.' : r.medal ? `${r.medal[0].toUpperCase() + r.medal.slice(1)} medal.` : 'Finished. No medal this time.'), 6);
   }
 
-  function padStep(dt) {
-    const u = me, v = u.vehicle, g = ev.gates[u.next];
-    if (v.state === 'crashed') { u.flew = 0; u.landHold = 0; return; }
-    if (v.airborne) { u.flew += dt; u.landHold = 0; return; }
-    if (u.flew < 1.5) return;
-    const d = hyp(v.x - g.x, v.z - g.z);
-    if (d <= g.width / 2) {
-      u.landHold += dt; if (u.landHold > 1) {
-        landed = d; u.flew = 0; u.landHold = 0; const kind = g.kind; u.passed++;
-        if (u.passed >= need) { u.finished = true; u.time = ev.clock; finishers = 1; u.place = 1; done(); return; }
-        u.next = u.passed + 1; say(kind === 'pickup' ? 'Parcel loaded. Fly it to the next ring.' : 'Delivered. Fly to the next ring.', 4);
-      }
-    } else if (told <= 0) { say(`You are ${Math.round(d)} m from the middle of the ring. Take off and land inside it.`, 4); told = 5; }
-  }
-  function jumpStep(dt) {
-    const v = me.vehicle, up = v.q ? 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2) : 1;
-    if (v.airborne && !wasAir) { jumpFrom = [v.x, v.z]; jumpOk = null; }
-    if (v.airborne && jumpFrom) ev.jump.now = hyp(v.x - jumpFrom[0], v.z - jumpFrom[1]);
-    if (!v.airborne && wasAir && jumpFrom) { const d = hyp(v.x - jumpFrom[0], v.z - jumpFrom[1]); if (d > 3) jumpOk = { d, t: 0, s: me.s }; }
-    wasAir = v.airborne;
-    if (jumpOk) {
-      const bad = v.state === 'crashed' || up < 0.5, big = jumpOk.s > gateS(1) && jumpOk.d >= def.medals.bronze * 0.6;
-      if (bad) { const b = jumpOk; jumpOk = null; if (big) return done(`You did not land upright, so the ${b.d.toFixed(1)} m jump does not count. Try again.`); }
-      else if ((jumpOk.t += dt) > 1) { ev.jump.count++; if (jumpOk.d > ev.jump.best) { ev.jump.best = landed = jumpOk.d; } say(`${jumpOk.d.toFixed(1)} m jump.`); jumpOk = null; if (big) { me.finished = true; me.time = ev.clock; finishers = 1; return done(); } }
-    }
-  }
   let auto = {};
 
   ev.step = (dt, input) => {
     const hold = ev.state === 'countdown', over = ev.state === 'done';
     rc?.pre(dt);
-    if (hold) { ev.countdown -= dt; if (ev.countdown <= 0) { ev.countdown = 0; ev.state = 'running'; say(def.kind === 'jump' ? 'Go. Build up speed and stay straight.' : pads ? 'Go. Climb first, then fly to the ring.' : rc ? '' : 'Go.', pads || def.kind === 'jump' ? 4 : 1.5); } }
+    if (hold) { ev.countdown -= dt; if (ev.countdown <= 0) { ev.countdown = 0; ev.state = 'running'; say(rc ? '' : 'Go.', 1.5); } }
     else if (rc || !def.flying || me.passed || me.s >= 0 || over) { ev.total += dt; if (!over) ev.clock = rc ? rc.clock() : ev.total; }                // total keeps running for rivals still driving
     if (input && input.recover && !hold && !over) ev.recover();
     for (const u of ev.units) {
       if (u.gone) continue; if (u.remote) { opts.remote?.(u, dt); continue; }
       u.px = u.vehicle.x; u.py = u.vehicle.y; u.pz = u.vehicle.z; let w;
-      if (hold) w = drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 };
-      else if (u.player) w = over ? drone ? { fwd: 0, right: 0, up: 0, turn: 0, manual: false } : c ? getAuto(0.6).drive(dt, !rc) : {} : input || {};
+      if (hold) w = { gas: 0, brake: 0, steer: 0, handbrake: true, lean: 0 };
+      else if (u.player) w = over ? c ? getAuto(0.6).drive(dt, !rc) : {} : input || {};
       else w = rc ? rc.pilot(u, dt) || u.ai.drive(dt, false) : u.ai.drive(dt, u.finished);
       if (rc) w = rc.drive(u, w, dt, input);
       if (u.player && c && u.vehicle.M) { G.roadHelp?.(c, u, env, all); if (def.vehicle === 'formula' && G.settings?.help) u.vehicle.assist = opts.assist ?? G.settings.help; }
@@ -531,20 +426,19 @@ G.makeEvent = (def, opts = {}) => {
     if (online) collideOnline(dt); else if (all.length > 1 && G.collide) G.collide(rc ? rc.solid(all) : all, dt);
     if (c) for (const u of ev.units) { if (u.gone) continue; locate(u); if (!u.remote && !hold && !u.finished && !(over && u.player)) gate(u); }
     if (ev.state === 'running' && !free) {
-      if (pads) padStep(dt); else if (def.kind === 'jump') jumpStep(dt);
       if (ev.state === 'running' && ev.clock > (def.limit || 600)) done('Time is up. Try again.');
       if (ev.state === 'running' && c) guide(dt);
     }
-    told -= dt; rank(); rc?.post(dt); if ((noteT -= dt) <= 0) note = '';
+    rank(); rc?.post(dt); if ((noteT -= dt) <= 0) note = '';
     ev.message = note || rc?.advice(dt) || '';
     if (ev.state === 'running') {
       const v = me.vehicle, up = v.q ? 1 - 2 * (v.q[0] ** 2 + v.q[2] ** 2) : 1;
       if (v.state === 'crashed') ev.message = `${v.why || 'You crashed.'} Use Recover (R) to continue.`;
-      else if (!drone && up < 0.35) ev.message = 'You are on your side. Use Recover (R) to get back on your wheels.';
-      else if (!drone && v.health && v.health.susp.some(s => s <= 0)) ev.message = 'A wheel came off. Use Recover (R) to repair it.';
-      else if (me.missed) ev.message = rc ? 'You cut off part of the track. Turn back and rejoin where you left it.' : `You missed ${ev.gates[me.next].kind === 'gate' ? 'gate ' + me.next : 'the ' + (ev.gates[me.next].kind === 'start' ? 'finish line' : ev.gates[me.next].kind === 'ramp' ? 'ramp' : 'finish line')}. Turn back and go through it.`;
+      else if (up < 0.35) ev.message = 'You are on your side. Use Recover (R) to get back on your wheels.';
+      else if (v.health && v.health.susp.some(s => s <= 0)) ev.message = 'A wheel came off. Use Recover (R) to repair it.';
+      else if (me.missed) ev.message = rc ? 'You cut off part of the track. Turn back and rejoin where you left it.' : `You missed ${ev.gates[me.next].kind === 'gate' ? 'gate ' + me.next : 'the ' + (ev.gates[me.next].kind === 'start' ? 'finish line' : 'finish line')}. Turn back and go through it.`;
       else if (ev.wrongWay) ev.message = 'Wrong way. Turn around.';
-      else if (!drone && G.rubbing?.(v)) ev.message = 'You are scraping along the wall. Steer away from it.';
+      else if (G.rubbing?.(v)) ev.message = 'You are scraping along the wall. Steer away from it.';
     }
   };
   function guide(dt) {
@@ -554,7 +448,7 @@ G.makeEvent = (def, opts = {}) => {
     if (!rc && Math.abs(me.lat) > c.hw + 12 && !me.missed) { offT += dt; if (offT > 3 && noteT <= 0) say(data.track ? 'You left the road. Follow the arrow back.' : 'You are off the course. Follow the arrow to the next gate.', 3); } else offT = 0;
   }
   function edge(v) { const E = 1480; for (const [p, q] of [['x', 'vx'], ['z', 'vz']]) if (Math.abs(v[p]) > E) { v[p] = Math.sign(v[p]) * E; if (v[q] * v[p] > 0) v[q] = 0; say('This is the edge of the map. Turn back.', 2); } }
-  function getAuto(skill = 0.97) { return auto[skill] ||= (drone ? makePilot : makeDriver)(ev, me, skill, { brave: 0, push: 0 }, seed * 977 + 5); }
+  function getAuto(skill = 0.97) { return auto[skill] ||= makeDriver(ev, me, skill, { brave: 0, push: 0 }, seed * 977 + 5); }
   ev.autopilot = skill => rc?.pilot(me, 1 / 120, true) || getAuto(skill).drive(1 / 120, false);
   ev.auto = getAuto;                              // the driver object behind autopilot(), for tests
   // def.rescue(ev, unit) gives [x, z, yaw, speed]: an event can put a car that is off its course back on it
@@ -564,7 +458,7 @@ G.makeEvent = (def, opts = {}) => {
   ev.need = need; ev.project = project;
   ev.adopt = id => {                              // the computer that drove this unit has gone: this one carries on from what it last saw
     const u = ev.units.find(q => q.id === id), v = u?.vehicle; if (!u || !u.remote || u.gone) return; u.remote = u.away = v.remote = false; u.adopted = true; u.missed = u.behind = false; u.px = v.x; u.py = v.y; u.pz = v.z;
-    for (const w of v.wheels) w.ux = w.uy = 0; v.hand = v.hold = false; rc?.adopt(u); u.ai = (drone ? makePilot : makeDriver)(ev, u, u.skill, u, seed * 101 + u.grid * 13); if (u.finished) return;
+    for (const w of v.wheels) w.ux = w.uy = 0; v.hand = v.hold = false; rc?.adopt(u); u.ai = makeDriver(ev, u, u.skill, u, seed * 101 + u.grid * 13); if (u.finished) return;
     locate(u); while (u.passed < need && u.s > gateS(u.passed + 1)) ev.setPassed(u, u.passed + 1); if (u.passed >= need) finish(u);     // it may have rolled through a gate since the last news
   };
   ev.giveBack = id => { const u = ev.units.find(q => q.id === id); if (!u || u.player || u.gone) return; u.remote = u.vehicle.remote = true; u.ai = null; u.adopted = false; };      // its own computer is heard again
@@ -577,15 +471,14 @@ G.makeEvent = (def, opts = {}) => {
 };
 
 // ---------- medals and career ----------
-const better = def => def.kind === 'jump' ? 1 : -1;   // jump: more is better, everything else: less is better
-G.medalFor = (def, value) => { if (value == null || !def.medals) return null; for (const m of ['gold', 'silver', 'bronze']) if (better(def) * (value - def.medals[m]) >= 0) return m; return null; };
+G.medalFor = (def, value) => { if (value == null || !def.medals) return null; for (const m of ['gold', 'silver', 'bronze']) if (value <= def.medals[m]) return m; return null; };
 G.formatValue = (def, value) => {
-  if (value == null) return 'No result'; if (def.unit === 'place') return ord(value); if (def.unit === 'm') return value.toFixed(1) + ' m';
+  if (value == null) return 'No result'; if (def.unit === 'place') return ord(value);
   const t = Math.round(value * 10); return `${Math.floor(t / 600)}:${(t % 600 / 10).toFixed(1).padStart(4, '0')}`;     // round first, so 59.96 reads 1:00.0
 };
-G.medalText = (def, m) => { const t = def.medals && G.formatValue(def, def.medals[m]); return !t ? '' : def.unit === 'place' ? `Finish ${t}` + (def.medals[m] > 1 ? ' or better' : '') : def.kind === 'jump' ? `Jump ${t} or more` : def.kind === 'land' ? `Land within ${t} of the middle` : `Finish in ${t} or less`; };
+G.medalText = (def, m) => { const t = def.medals && G.formatValue(def, def.medals[m]); return !t ? '' : def.unit === 'place' ? `Finish ${t}` + (def.medals[m] > 1 ? ' or better' : '') : `Finish in ${t} or less`; };
 {
-  const KEY = 'planetgame.v1'; let D = { v: 1, best: {} };
+  const KEY = 'fastracing.v1'; let D = { v: 1, best: {} };
   const def = id => G.EVENTS.find(e => e.id === id), rankOf = m => MEDAL_POINTS[m] || 0;
   const C = G.Career = {
     load() { try { const t = globalThis.localStorage?.getItem(KEY), o = t && JSON.parse(t); if (o && o.best && typeof o.best === 'object') D = { ...o, v: 1 }; } catch (e) { /* storage blocked: play without saving */ } return C; },
@@ -598,7 +491,7 @@ G.medalText = (def, m) => { const t = def.medals && G.formatValue(def, def.medal
     record(id, r) {
       const e = def(id); if (!e || !e.medals || !r || r.value == null) return { newBest: false, unlocked: [] };
       const open = G.EVENTS.filter(q => C.unlocked(q.id)).map(q => q.id), b = D.best[id];
-      const newBest = !b || better(e) * (r.value - b.value) > 0 || (r.value === b.value && e.unit === 'place' && r.time < b.time);
+      const newBest = !b || r.value < b.value || (r.value === b.value && e.unit === 'place' && r.time < b.time);
       const medal = rankOf(r.medal) > rankOf(b?.medal) ? r.medal : b?.medal || null;
       D.best[id] = newBest ? { value: r.value, time: r.time, place: r.place, medal } : { ...b, medal }; C.save();
       return { newBest, unlocked: G.EVENTS.filter(q => !open.includes(q.id) && C.unlocked(q.id)).map(q => q.id) };
@@ -606,5 +499,5 @@ G.medalText = (def, m) => { const t = def.medals && G.formatValue(def, def.medal
     reset() { D = { v: 1, best: {} }; C.save(); }
   };
 }
-G.raceTools = { spline, makeCourse, speedPlan, landing, LIMITS, HANDS, droneTop };   // for the offline course search and tests
+G.raceTools = { spline, makeCourse, speedPlan, landing, LIMITS, HANDS };   // for the offline course search and tests
 }

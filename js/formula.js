@@ -249,7 +249,7 @@ G.Formula = Formula;
 // est: 2022 cars keep 85% of the downforce 10 m behind another car and 95% at 20 m, later ones 65% and 80%; the drag saving fades over about 60 m.
 G.wake = vs => {
   for (const v of vs) { if (v.kind !== 'formula') continue; let draft = 0, dirty = 0; const m = v.M, fx = -m[6], fz = -m[8];
-    if (v.speed > 15) for (const o of vs) { if (o === v || o.kind === 'drone' || o.speed < 15) continue; const dx = o.x - v.x, dz = o.z - v.z, a = dx * fx + dz * fz - 5.3; if (a < -3 || a > 90) continue;
+    if (v.speed > 15) for (const o of vs) { if (o === v || o.speed < 15) continue; const dx = o.x - v.x, dz = o.z - v.z, a = dx * fx + dz * fz - 5.3; if (a < -3 || a > 90) continue;
       const l = abs(dx * -fz + dz * fx), w = 1.2 + 0.03 * a, c = exp(-((l / w) ** 2)), sp = clamp((o.speed - 15) / 20, 0, 1), gap = max(a, 0); draft = max(draft, sp * c * exp(-gap / 35)); dirty = max(dirty, sp * c * exp(-gap / 14)); }
     v.draft = draft; v.dirty = dirty; }
 };

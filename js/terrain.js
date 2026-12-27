@@ -2,27 +2,14 @@
 { globalThis.G ??= {};
 // How each world is lit and coloured. Colours are linear light. sky: [horizon, overhead, tight glow, glow power, wide glow, glow power].
 const LOOK = {
-  mars: { exp: 1.12, sun: [0xffe3c2, 3.4], hemi: [0xe2b78f, 0x8a5233, 2.3], env: 1, shade: 0, pen: 1.2, shadow: 1, ao: .35, disc: .99998, discC: [9, 8.6, 8],
-    sky: [[.584, .323, .156], [.254, .130, .067], [.231, .253, .286], 24, [.105, .084, .063], 5], lo: .02, hi: .75, floor: 0x8a4c2a,
-    soil: 'vec3 k=mix(vec3(.085,.040,.022),vec3(.62,.345,.185),pow(clamp(a,0.,1.),1.15));', gray: true, contrast: 1.05, aAmp: .55, bAmp: .5, aB: .05, bB: .12, grit: 1,
-    rock: [.36, .20, .125], gravel: 4, small: { size: 1, sand: .55, cap: 1500 } },
-  moon: { exp: 1.3, sun: [0xfff6ea, 5.2], hemi: [0x05060a, 0x3a3936, .55], env: .5, shade: 0, pen: .35, shadow: 1, ao: .2, disc: .999989, discC: [60, 58, 54],
-    sky: null, floor: 0x3a3835, soil: 'vec3 k=vec3(.300,.290,.272)*(.08+a*1.08);', gray: true, contrast: 1, aAmp: .75, bAmp: .5, aB: .10, bB: .06, grit: .2,
-    rock: [.21, .204, .193], gravel: 3, small: { size: .9, sand: 0, cap: 1300 } },
   earth: { exp: .92, sun: [0xffe9cc, 4.3], hemi: [0xb4c6de, 0xb99868, 1.5], env: .9, shade: 0, pen: .7, shadow: .95, ao: .45, disc: .99998, discC: [30, 28, 24],
     sky: [[.55, .73, .94], [.060, .19, .56], [.55, .48, .36], 60, [.30, .23, .13], 5], lo: -.02, hi: .62, floor: 0xb99763,
     soil: '', contrast: 1, aAmp: .40, bAmp: .25, aB: .05, bB: .06, grit: .6, rock: [.30, .25, .19], gravel: 2, small: { size: .55, sand: 1.6, cap: 900 } },
-  titan: { exp: 1.25, sun: [0xffcf96, 1.3], hemi: [0xe0ac68, 0x5a4028, 2.5], env: 1, shade: .15, pen: 9, shadow: .5, ao: .95, disc: 2, discC: [0, 0, 0],
-    sky: [[.46, .235, .068], [.36, .172, .044], [0, 0, 0], 10, [.22, .125, .036], 3], lo: .0, hi: .8, haze: 1.5, floor: 0x5a3a18,
-    soil: '', contrast: 1, aAmp: .45, bAmp: 1, aB: .05, bB: .34, grit: .6, rock: [.34, .27, .185], gravel: 4, small: { size: .8, sand: 1.1, cap: 1400 }, round: 1 },
-  proxima: { exp: 1.45, sun: [0xffbe88, 5.6], hemi: [0xa79c9a, 0x6a5040, 2.6], env: .9, shade: 0, pen: 1.6, shadow: .95, ao: .45, disc: .9999085, discC: [11, 6.2, 2.9],
-    sky: [[.36, .205, .125], [.045, .056, .085], [.65, .31, .12], 90, [.33, .15, .06], 4], lo: -.03, hi: .55, floor: 0x54402f,
-    soil: '', contrast: 1, aAmp: .35, bAmp: .55, aB: .05, bB: .14, grit: 1.1, rock: [.105, .088, .080], gravel: 4, small: { size: 1.1, sand: .8, cap: 1500 } },
   circuit: { exp: .92, sun: [0xfff0dc, 4.1], hemi: [0xc3d3ea, 0x8c8d7c, 2.0], env: .9, shade: 0, pen: .9, shadow: .95, ao: .35, disc: .99998, discC: [30, 28, 24], turf: true, clouds: true,
     sky: [[.60, .74, .92], [.060, .20, .58], [.50, .46, .38], 60, [.24, .21, .15], 5], lo: -.02, hi: .55, haze: 1.1, floor: 0x6d7a45,
     soil: '', contrast: 1, aAmp: 0, bAmp: .12, aB: 0, bB: 0, grit: .35, rock: [.3, .3, .3], gravel: 0, small: { size: 0, sand: 0, cap: 3 } }
 };
-const DUST = { mars: [.40, .195, .085], earth: [.50, .37, .22], titan: [.27, .125, .030], proxima: [.25, .125, .066], circuit: [.42, .40, .36] };
+const DUST = { earth: [.50, .37, .22], circuit: [.42, .40, .36] };
 // The same film curve the renderer uses, so three's own fog on vehicles and buildings lands on the colour of the hazy horizon.
 const film = (c, exp) => { const [r, g, b] = c.map(v => v * exp / .6), f = v => (v * (v + .0245786) - .000090537) / (v * (.983729 * v + .432951) + .238081), a = f(.59719 * r + .35458 * g + .04823 * b), d = f(.076 * r + .90834 * g + .01566 * b), e = f(.0284 * r + .13383 * g + .83777 * b); return [1.60475 * a - .53108 * d - .07367 * e, -.10208 * a + 1.10813 * d - .00605 * e, -.00327 * a - .07276 * d + 1.07602 * e].map(v => Math.min(1, Math.max(0, v))); };
 // thin fair-weather clouds, drawn on the sky only
@@ -116,21 +103,11 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
   function setWeather(w = {}) { for (const k in want) if (w[k] !== undefined) want[k] = k === 'flare' ? (id === 'proxima' ? Math.min(1, Math.max(0, +w[k] || 0)) : 0) : s ? Math.min(1, Math.max(0, +w[k] || 0)) : 0; }
   function stepWeather(dt) { let moved = false; for (const k in want) { const e = want[k] - now[k]; if (!e) continue; moved = true; now[k] = Math.abs(e) < .002 ? want[k] : now[k] + e * (1 - Math.exp(-dt / (k === 'flare' ? calm ? 9 : 3.5 : calm ? 5 : 2.5))); } if (moved) applyWeather(); }   // eased, so nothing can flash
   applyWeather();
-  if (!s) {                                                      // airless sky: stars, and Earth where it hangs over this site
-    const r = G.rng(1972), n = 2600, p = [], c = []; for (let i = 0; i < n; i++) { let y, a, b; do { y = r() * 2 - 1; a = r() * 6.283; b = Math.abs(y * .48 + Math.sqrt(1 - y * y) * Math.cos(a) * .88); } while (r() > .35 + .65 * Math.exp(-b * 5)); const q = Math.sqrt(1 - y * y), m = .05 + .75 * Math.pow(r(), 7), t = r(); p.push(q * Math.cos(a) * 990, y * 990, q * Math.sin(a) * 990); c.push(m * (.85 + .3 * t), m * .95, m * (1.2 - .35 * t)); }
-    const g = own(new T.BufferGeometry()); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); const st = new T.Points(g, own(new T.PointsMaterial({ size: 1.7 * Math.min(2, R.getPixelRatio()), sizeAttenuation: false, vertexColors: true, depthTest: false, depthWrite: false }))); st.renderOrder = -9; st.frustumCulled = false; dome.add(st);
-    const ea = 239.9 * Math.PI / 180, ee = 53.8 * Math.PI / 180, E = new T.Vector3(Math.sin(ea) * Math.cos(ee), Math.sin(ee), -Math.cos(ea) * Math.cos(ee)), e = new T.Mesh(own(new T.PlaneGeometry(2, 2)), own(new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { sv: { value: new T.Vector3() } }, vertexShader: 'varying vec2 p;void main(){p=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader: `varying vec2 p;uniform vec3 sv;float h(vec3 q){return fract(sin(dot(q,vec3(127.1,311.7,74.7)))*43758.5453);}float ns(vec3 q){vec3 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z);}float fb(vec3 q){return .5*ns(q)+.25*ns(q*2.1)+.125*ns(q*4.3)+.0625*ns(q*8.7);}
-       void main(){float r=length(p);if(r>1.)discard;vec3 n=vec3(p,sqrt(1.-r*r));vec3 k=mix(vec3(.012,.045,.16),vec3(.16,.13,.06),smoothstep(.50,.56,fb(n*1.7+4.)));k=mix(k,vec3(.8),smoothstep(.40,.62,fb(n*vec3(2.2,4.4,2.2)+9.+ns(n*3.)*.8)));k=mix(k,vec3(.85),smoothstep(.86,.93,abs(n.y)));float l=max(dot(n,sv),0.);k=k*l*1.7+vec3(.10,.22,.5)*pow(1.-n.z,3.)*l;gl_FragColor=vec4(k,1.);
-       #include <tonemapping_fragment>
-       #include <colorspace_fragment>
-      }` }))); e.position.copy(E).multiplyScalar(980); e.scale.setScalar(980 * Math.tan(.95 * Math.PI / 180)); e.lookAt(0, 0, 0); e.updateMatrixWorld(); e.material.uniforms.sv.value.copy(SUN).applyQuaternion(e.quaternion.clone().invert()); e.renderOrder = -8; dome.add(e); }
-
   // ---------- textures ----------
   const aniso = Math.min(8, R.capabilities.getMaxAnisotropy()), tex = (t, rep, srgb) => { t.wrapS = t.wrapT = rep ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.flipY = false; if (srgb) t.colorSpace = T.SRGBColorSpace; t.needsUpdate = true; return own(t); };
   const sv = SUN.toArray(), lightMap = bake(H, N, S, sv, el, L.pen, data.soft); if (made) K.stampShade(lightMap, data, sv); W.shade?.(lightMap, data, sv); const pic = i => made ? new T.DataTexture(i.data, i.w, i.h) : new T.Texture(i), tN = tex(new T.DataTexture(lightMap, N, N)); await tick(); onProgress(.89);
   const tNF = tex(new T.DataTexture(bake(HF, NF, SF, sv, el, 12, null), NF, NF)), tO = tex(new T.DataTexture(hollow(H, N, 9, .22), N, N, T.RedFormat)), tG = tex(pic(iG), false, !L.gray), tF = tex(pic(iF), false, !L.gray); await tick();
-  const P = G._pat ||= patterns(), dt = d => tex(new T.DataTexture(d, 512, 512), true), tD = dt(P.soil), tA = dt(id === 'moon' ? P.crater : P.ripple), tB = dt(P.pebble); onProgress(.94); await tick();
+  const P = G._pat ||= patterns(), dt = d => tex(new T.DataTexture(d, 512, 512), true), tD = dt(P.soil), tA = dt(P.ripple), tB = dt(P.pebble); onProgress(.94); await tick();
 
   // ---------- ground material ----------
   // kind: 'near' map pieces, 'far' ring, 'dent' overlays, 'own' = for meshes other files draw over the ground (they bring vertex normals)

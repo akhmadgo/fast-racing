@@ -26,7 +26,7 @@ const RULES = { lights: 5, gap: 1, falseStart: 5, warnings: 3, limit: 5, tyres: 
 const HZ = 20;                                    // ghost samples a second
 
 const R = G.Racing = { RULES };
-R.on = def => !!def && (def.world === 'circuit' || !!G.WORLDS?.[def.world]?.circuit) && (def.kind === 'race' || def.kind === 'trial') && def.vehicle !== 'drone';
+R.on = def => !!def && (def.world === 'circuit' || !!G.WORLDS?.[def.world]?.circuit) && (def.kind === 'race' || def.kind === 'trial');
 
 // ---------- slipstream ----------
 // How much of the wake of car w reaches car v: [drag help, disturbed air], both 0..1. The wake starts at the tail, spreads and fades.
@@ -48,7 +48,7 @@ R.lightPlan = (seed, run = 0) => ({ total: RULES.lights * RULES.gap + 0.5 + 2.3 
 
 // ---------- ghost: position 20 times a second, packed as 8 bytes a sample ----------
 R.ghost = {
-  key: def => `planetgame.ghost.${def.id}.${def.vehicle}`,
+  key: def => `fastracing.ghost.${def.id}.${def.vehicle}`,
   // rec: { time, sectors:[s], tyre, p:[[x,y,z,yaw]...] }
   encode(rec) {
     const n = rec.p.length, a = new Int16Array(n * 4), o = [0, 0, 0], s = rec.p[0].slice(0, 3).map(r3);

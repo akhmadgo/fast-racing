@@ -46,18 +46,16 @@ function hullOf(kind, V) {
 const BOX = 0, WHEEL = 1, BALL = 2, pool = new WeakMap();
 // The working copy of a vehicle: solved on its own numbers, written back afterwards (never for a remote one).
 function body(v) {
-  let P = pool.get(v); if (P && (v.kind === 'drone' || P.V === v.V)) return fill(P, v);
+  let P = pool.get(v); if (P && P.V === v.V) return fill(P, v);
   P = { v, V: v.V, W: new Float64Array(9), om: [0, 0, 0, 0], ax: [[1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 0, 0]], s: [], ghost: null, R: 0 };
-  if (v.kind === 'drone') P.s = [{ t: BALL, c: [0, .3, 0], r: .5, w: 0, i: -1, x: 0, y: 0, z: 0, b: .5, on: true }];
-  else { const V = v.V; P.s = [...hullOf(v.kind, V).map(q => ({ t: BOX, c: [q.c[0], q.c[1] - V.cg, q.c[2]], h: q.h, part: q.part || '', i: -1, x: 0, y: 0, z: 0, b: hypot(...q.h), on: true })),
+  { const V = v.V; P.s = [...hullOf(v.kind, V).map(q => ({ t: BOX, c: [q.c[0], q.c[1] - V.cg, q.c[2]], h: q.h, part: q.part || '', i: -1, x: 0, y: 0, z: 0, b: hypot(...q.h), on: true })),
     ...v.wheels.map((w, i) => ({ t: WHEEL, c: [w.x, w.y - V.cg, w.z], r: w.r, w: w.w ?? V.wid[i >> 1], i, x: 0, y: 0, z: 0, b: hypot(w.r, (w.w ?? .2) / 2), on: true, ax: P.ax[i] }))]; }
   for (const s of P.s) P.R = max(P.R, hypot(...s.c) + s.b + (s.t === WHEEL ? .1 : 0)); pool.set(v, P); return fill(P, v);
 }
-const FLAT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 function fill(P, v) {
-  const D = v.kind === 'drone', M = P.M = D ? FLAT : v.M, W = P.W; P.im = 1 / v.mass; P.m = v.mass; P.last = -1; P.rem = 0;
-  P.x = D ? v.x : v.cx; P.y = D ? v.y : v.cy; P.z = D ? v.z : v.cz; P.vx = v.vx; P.vy = v.vy; P.vz = v.vz; P.ox = v.ox || 0; P.oy = v.oy || 0; P.oz = v.oz || 0;
-  if (D) W.fill(0); else { const I = v.V.I; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) W[i * 3 + j] = M[i] * M[j] / I[0] + M[3 + i] * M[3 + j] / I[1] + M[6 + i] * M[6 + j] / I[2]; }
+  const M = P.M = v.M, W = P.W; P.im = 1 / v.mass; P.m = v.mass; P.last = -1; P.rem = 0;
+  P.x = v.cx; P.y = v.cy; P.z = v.cz; P.vx = v.vx; P.vy = v.vy; P.vz = v.vz; P.ox = v.ox || 0; P.oy = v.oy || 0; P.oz = v.oz || 0;
+  { const I = v.V.I; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) W[i * 3 + j] = M[i] * M[j] / I[0] + M[3 + i] * M[3 + j] / I[1] + M[6 + i] * M[6 + j] / I[2]; }
   for (const s of P.s) { const a = s.c[0], c = s.c[2]; let b = s.c[1]; if (s.t === WHEEL) { const w = v.wheels[s.i], st = w.steer || 0, q = Math.cos(st), n = -Math.sin(st), A = s.ax; b = s.c[1] = w.y - v.V.cg; P.om[s.i] = w.omega; s.Iw = v.V.Iw[s.i >> 1]; A[0] = M[0] * q + M[6] * n; A[1] = M[1] * q + M[7] * n; A[2] = M[2] * q + M[8] * n; s.on = !(v.health && v.health.susp[s.i] <= 0); }
     else s.on = !(s.part && v.health && v.health[s.part] <= 0);
     s.x = M[0] * a + M[3] * b + M[6] * c; s.y = M[1] * a + M[4] * b + M[7] * c; s.z = M[2] * a + M[5] * b + M[8] * c; }
@@ -161,7 +159,7 @@ function solve(dt, rounds) {
   for (let r = 0; r < rounds; r++) for (let i = 0; i < nc; i++) { const c = C[i], { nx, ny, nz } = c; slide(c); let j = (c.go - (UX * nx + UY * ny + UZ * nz) - c.g * c.jn) / (c.K + c.g); const o = clamp(c.jn + j, 0, c.top); j = o - c.jn; c.jn = o; if (j) both(c, j * nx, j * ny, j * nz);
     if (!c.mu) continue; slide(c); let a = c.j1 - (UX * c.sx + UY * c.sy + UZ * c.sz) / c.K1, b = c.j2 - (UX * c.tx + UY * c.ty + UZ * c.tz) / c.K2; const l = hypot(a, b), m = c.mu * c.jn; if (l > m) { a *= m / l; b *= m / l; } const p = a - c.j1, q = b - c.j2; c.j1 = a; c.j2 = b; if (p || q) both(c, p * c.sx + q * c.tx, p * c.sy + q * c.ty, p * c.sz + q * c.tz); }
 }
-const motion = P => { let E = P.m * (P.vx ** 2 + P.vy ** 2 + P.vz ** 2); if (P.v.kind !== 'drone') { const M = P.M, I = P.V.I; for (let i = 0; i < 3; i++) E += I[i] * (P.ox * M[i * 3] + P.oy * M[i * 3 + 1] + P.oz * M[i * 3 + 2]) ** 2; for (const s of P.s) if (s.t === WHEEL) E += s.Iw * P.om[s.i] ** 2; } return E / 2; };
+const motion = P => { let E = P.m * (P.vx ** 2 + P.vy ** 2 + P.vz ** 2); { const M = P.M, I = P.V.I; for (let i = 0; i < 3; i++) E += I[i] * (P.ox * M[i * 3] + P.oy * M[i * 3 + 1] + P.oz * M[i * 3 + 2]) ** 2; for (const s of P.s) if (s.t === WHEEL) E += s.Iw * P.om[s.i] ** 2; } return E / 2; };
 const again = (P, v) => { const { cx, cy, cz, vx, vy, vz } = v; v.vx = v.vy = v.vz = 0; v.ox = P.ox - v.ox; v.oy = P.oy - v.oy; v.oz = P.oz - v.oz; v.turn(P.rem); v.cx = cx; v.cy = cy; v.cz = cz; v.vx = vx; v.vy = vy; v.vz = vz; };
 // P.rem: how long the car already moved with the speed it had before the push. That stretch is redone with the new speed, turning included.
 // For things at rest it is half a step (the speed that gravity and springs gave them is only taken away here): without it they sink a
@@ -169,7 +167,7 @@ const again = (P, v) => { const { cx, cy, cz, vx, vy, vz } = v; v.vx = v.vy = v.
 function write(P, mx, my, mz) {                             // back to the vehicle; m: how far it has to be moved
   const v = P.v; if (v.remote) { const g = P.ghost ||= { x: 0, y: 0, z: 0, a: 0, b: 0, c: 0, vx: v.vx, vy: v.vy, vz: v.vz }; g.x = P.vx - v.vx; g.y = P.vy - v.vy; g.z = P.vz - v.vz; g.a = P.ox - v.ox; g.b = P.oy - v.oy; g.c = P.oz - v.oz; return; }
   mx += (P.vx - v.vx) * P.rem; my += (P.vy - v.vy) * P.rem; mz += (P.vz - v.vz) * P.rem; v.vx = P.vx; v.vy = P.vy; v.vz = P.vz;
-  if (v.kind === 'drone') { v.x += mx; v.y += my; v.z += mz; v.moved = true; return; } if (P.rem) again(P, v); v.ox = P.ox; v.oy = P.oy; v.oz = P.oz; for (const s of P.s) if (s.t === WHEEL) v.wheels[s.i].omega = P.om[s.i]; v.cx += mx; v.cy += my; v.cz += mz; v.pose(); }
+  if (P.rem) again(P, v); v.ox = P.ox; v.oy = P.oy; v.oz = P.oz; for (const s of P.s) if (s.t === WHEEL) v.wheels[s.i].omega = P.om[s.i]; v.cx += mx; v.cy += my; v.cz += mz; v.pose(); }
 
 // ---------- vehicle against vehicle ----------
 const list = [];
@@ -241,11 +239,10 @@ const lost = (r, b) => clamp((b - r[0]) / (r[1] - r[0]), 0, 1), lose = (r, a, b)
 //   wheel: 0..3 or -1, other: 'vehicle' | 'concrete' | 'rail' | 'tyres' | 'rock' | 'ground', who: the other vehicle or null (left out of JSON), x, y, z, broke: parts lost in it ['fwing', 'susp2', ...] }
 function note(v, other, who, place, wheel, x, y, z) { const H = v.hits ||= [], h = { n: v.hitCount = (v.hitCount || 0) + 1, t: v.clock || 0, last: v.clock || 0, v: 0, dv: 0, place, wheel, other, who, x, y, z, broke: [], zones: {} }; Object.defineProperty(h, 'who', { enumerable: false }); H.push(h); if (H.length > 12) H.shift(); return h; }
 function mark(c, P, s) {                                    // scraping, for sparks and sound; standing on something is not flying
-  if (!P || P.v.remote || P.v.kind === 'drone') return; const v = P.v; if (c.ny * s > .5) v.held = 3; const w = (c.a.t === WHEEL) + (c.b && c.b.t === WHEEL ? 1 : 0); if (c.slip > 2) { const r = v.rub ||= {}; if (r.t !== v.clock || r.v < c.slip) Object.assign(r, { t: v.clock, x: c.A.x + c.x, y: c.A.y + c.y, z: c.A.z + c.z, v: c.slip, nx: c.nx * s, ny: c.ny * s, nz: c.nz * s, metal: c.wall ? c.wall.kind !== 'tyres' : !w, force: c.jn, on: c.wall ? c.wall.kind : 'vehicle' }); }
+  if (!P || P.v.remote) return; const v = P.v; if (c.ny * s > .5) v.held = 3; const w = (c.a.t === WHEEL) + (c.b && c.b.t === WHEEL ? 1 : 0); if (c.slip > 2) { const r = v.rub ||= {}; if (r.t !== v.clock || r.v < c.slip) Object.assign(r, { t: v.clock, x: c.A.x + c.x, y: c.A.y + c.y, z: c.A.z + c.z, v: c.slip, nx: c.nx * s, ny: c.ny * s, nz: c.nz * s, metal: c.wall ? c.wall.kind !== 'tyres' : !w, force: c.jn, on: c.wall ? c.wall.kind : 'vehicle' }); }
 }
 function wound(c, P, O, s) {
   if (!P || P.v.remote || c.v0 < .5) return; const v = P.v, who = O ? O.v : null;
-  if (v.kind === 'drone') { const M = O ? O.m : 1e9; v.bang(c.v0 * 2 * M / (P.m + M), 1, `Hit another vehicle at ${(c.v0 * KMH).toFixed(0)} km/h.`); return; }
   const K = c.wall ? CR.wall[c.wall.kind] || CR.wall.concrete : null, q = s > 0 ? c.a : c.b, M = P.M, x = s > 0 ? c.x : c.u, y = s > 0 ? c.y : c.v, z = s > 0 ? c.z : c.w, lx = x * M[0] + y * M[1] + z * M[2], lz = x * M[6] + y * M[7] + z * M[8], nx = s * (c.nx * M[0] + c.ny * M[1] + c.nz * M[2]), ny = s * (c.nx * M[3] + c.ny * M[4] + c.nz * M[5]), nz = s * (c.nx * M[6] + c.ny * M[7] + c.nz * M[8]);
   const place = q.part === 'fwing' ? 'front' : q.part === 'rwing' ? 'rear' : abs(ny) > .75 ? ny < 0 ? 'top' : 'under' : abs(nz) > abs(nx) * .9 ? nz > 0 ? 'front' : 'rear' : lx < 0 ? 'left' : 'right';
   hurt(v, c.jn / P.m * (K ? K.hurt : 1), c.v0, place, q.t === WHEEL ? q.i : -1, lx, lz, c.wall ? c.wall.kind || 'concrete' : 'vehicle', who, c.A.x + c.x, c.A.y + c.y, c.A.z + c.z);
@@ -254,7 +251,7 @@ function wound(c, P, O, s) {
 // touches, never enough to break it off. rubbed: seconds of rubbing, runs back when free.
 const wear = (F, k, d, least) => { if (F[k] > least) F[k] = max(least, F[k] - d); };
 function rubbing(v, dt) {
-  const t = v.clock || 0, h = hypot(v.vx, v.vz); let g = v.along; if (v.kind === 'drone' || v.remote) return;
+  const t = v.clock || 0, h = hypot(v.vx, v.vz); let g = v.along; if (v.remote) return;
   for (let i = 0; i < nc; i++) { const c = C[i]; if (!c.wall || c.jn <= 0 || h < 3) continue; const dx = c.wall.x2 - c.wall.x1, dz = c.wall.z2 - c.wall.z1, l = hypot(dx, dz) || 1; if (abs(v.vx * dx + v.vz * dz) / l < h * .8) continue; g ||= v.along = { t: -9, s: 0 }; g.t = t; g.x = dx / l; g.z = dz / l; g.kind = c.wall.kind; g.wheel = c.a.t === WHEEL ? c.a.i : -1; g.part = c.a.part || ''; }
   if (!g) return; if (t - g.t > .1 || h < 1) { g.s = max(0, g.s - dt * .5); return; } g.s = min(9, g.s + dt); const k = clamp(h / 45, .25, 1) * clamp((g.s - .3) / .6, 0, 1), F = v.health;       // a short brush costs little, staying there a lot
   const a = v.vx * g.x + v.vz * g.z, d = min(abs(a), (CR.wall[g.kind] || CR.wall.concrete).rub * k * dt) * sign(a); v.vx -= g.x * d; v.vz -= g.z * d;

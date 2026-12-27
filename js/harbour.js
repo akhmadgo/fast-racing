@@ -40,7 +40,7 @@ const D = { V, VIA, START_X: 128, GRID: 12, PIT, hills,
 const C = G.layCircuit(D); Object.assign(C, { sea, SHORE, BAY, EAST, MOLE, wood: () => -1, hills });
 
 const E = G.WORLDS.circuit;
-G.WORLDS.harbour = { id: 'harbour', name: 'Port Velane', place: 'An invented harbour city at night', measured: false, drone: false, circuit: C,
+G.WORLDS.harbour = { id: 'harbour', name: 'Port Velane', place: 'An invented harbour city at night', measured: false, circuit: C,
   blurb: 'A 3 km street circuit under floodlights, with a tunnel and a bridge over the bay. The walls stand two metres from the road. We designed it for this game. It does not exist, and it copies no real city or track.',
   g: E.g, rho: E.rho, a: E.a, tempC: 18, wind: 1, sun: { az: 215, el: 68 }, palette: { ink: '#0d1420', accent: '#7fe3ff' }, dust: 0x5b5f66,
   ground: { mu: .92, roll: .02, soft: .05 }, hard: [.92, .02], deep: [.92, .02], rock: null, data: { ...E.data }, build: C.build, finish: C.finish, sources: E.sources,

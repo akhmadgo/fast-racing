@@ -3,7 +3,7 @@
 // Without air there are only grains: they are not slowed, do not spread into clouds, and leave clean arcs.
 {
 globalThis.G ??= {};
-const TINT = { mars: 0xdba676, moon: 0xa3a19b, earth: 0xe3d3b0, titan: 0xb0622c, circuit: 0xb9aa88 }, { min, max, hypot, abs, exp, random, PI, sin, cos, sqrt } = Math;
+const TINT = { earth: 0xe3d3b0, circuit: 0xb9aa88 }, { min, max, hypot, abs, exp, random, PI, sin, cos, sqrt } = Math;
 G.makeFx = (scene, world) => {
   const T = G.THREE, env = world.cfg || world.env || world, g = env.g || 3.71, rho = env.rho || 0, wind = (env.wind || 0) * .5, air = rho > 1e-4, thick = min(1, rho / 1), id = world.id || env.id, rn = () => random() * 2 - 1;
   const N = air ? 2600 : 5000, pos = new Float32Array(N * 3), dat = new Float32Array(N * 4), vel = new Float32Array(N * 3), age = new Float32Array(N), life = new Float32Array(N).fill(-1), size = new Float32Array(N), grow = new Float32Array(N), alpha = new Float32Array(N), grain = new Uint8Array(N); let at = 0, live = 0;
@@ -64,7 +64,7 @@ G.makeFx = (scene, world) => {
       else put(x, y, z, v.vx * base * .55 + fx * back + F[0] * sd, lift + fy * back * .2, v.vz * base * .55 + fz * back + F[2] * sd, 1, air ? .012 + .03 * random() ** 3 : .007 + .022 * random() ** 4, air ? .85 : .8, 14); }
   }
   function burst(x, y, z, v, power) {                        // landing or crash
-    const k = power ?? (v && v.hit ? v.hit.v : v && v.touch) ?? 4, big = v && v.kind === 'drone' ? .3 : v && v.kind === 'buggy' ? 1.3 : 1, n = min(air ? 420 : 1100, (24 + k * 34 * big) * (air ? 1 : 2.6)) | 0, r0 = (v ? v.radius : 1) * .7, vx = v ? (v.hit && v.state === 'crashed' ? v.hit.vx : v.vx) : 0, vz = v ? (v.hit && v.state === 'crashed' ? v.hit.vz : v.vz) : 0;
+    const k = power ?? (v && v.hit ? v.hit.v : v && v.touch) ?? 4, big = v && v.kind === 'buggy' ? 1.3 : 1, n = min(air ? 420 : 1100, (24 + k * 34 * big) * (air ? 1 : 2.6)) | 0, r0 = (v ? v.radius : 1) * .7, vx = v ? (v.hit && v.state === 'crashed' ? v.hit.vx : v.vx) : 0, vz = v ? (v.hit && v.state === 'crashed' ? v.hit.vz : v.vz) : 0;
     for (let i = 0; i < n; i++) { const a = random() * 2 * PI, r = r0 * (.4 + .7 * random()), X = x + cos(a) * r, Z = z + sin(a) * r, Y = world.ground(X, Z) + .05, sp = (.4 + k * .3) * (.3 + random()); if (y - Y > 3) continue; if ((world.surface?.(X, Z)?.soft ?? .5) < .03) { if (air && i % 7 === 0) put(X, Y, Z, cos(a) * sp * .5 + vx * .2, sp * .2, sin(a) * sp * .5 + vz * .2, 2, .35, .16, 1.6 + random(), 1.4); continue; }
       if (air && random() < .4) put(X, Y, Z, cos(a) * sp + vx * .25, sp * .3 * random(), sin(a) * sp + vz * .25, 0, .3 * big + .2, .2, puffLife * (.8 + .9 * random()), 1.6 * big + .5); else put(X, Y, Z, cos(a) * sp + vx * .3, sp * (.35 + .8 * random()), sin(a) * sp + vz * .3, 1, (air ? .014 : .009) + .045 * random() ** 4, .9, 16); }
   }
@@ -72,7 +72,6 @@ G.makeFx = (scene, world) => {
     dt = min(dt, .05); dirty.length = 0;
     for (const v of vehicles) { let m = mem.get(v); if (!m) mem.set(v, m = { w: [{}, {}, {}, {}], land: v.landings || 0, d: 0 }); const dc = camera ? hypot(v.x - camera.position.x, v.z - camera.position.z) : 0, q = dc > 220 ? 0 : dc > 90 ? .3 : 1;
       if ((v.landings || 0) > m.land && v.lastAir > .25 && v.state !== 'crashed' && v.touch > .8 && q) burst(v.x, v.y, v.z, v, v.touch * .75); m.land = v.landings || 0;
-      if (v.kind === 'drone') { const c = v.craft, h = v.y - world.ground(v.x, v.z); if (air && c && c.T > .15 * c.env.g && h < 3 && q) { const wash = sqrt(c.T / (2 * rho * Sim.V.A)); for (let k = (1 - h / 3) * 90 * dt * min(1, wash / 6) + random(); k > 1; k--) { const a = random() * 2 * PI, r = .35 + random() * .5, sp = min(wash, 14) * (.12 + .22 * random()), x = v.x + cos(a) * r, z = v.z + sin(a) * r; put(x, world.ground(x, z) + .05, z, cos(a) * sp, .15 + .4 * random(), sin(a) * sp, 0, .2, .16, 1.5, 1.4); } } continue; }
       wreckage(v, m, dt, q); m.d += v.speed * dt; for (let i = 0; i < 4; i++) { const w = v.wheels[i], t = m.w[i]; if (v.state === 'crashed' && (w.soft ?? .5) >= .03 || !q || v.health && v.health.susp[i] <= 0) { t.p = null; continue; } wheelDust(v, w, t, dt, q);
         if (!w.contact) { t.p = null; continue; } if ((w.soft ?? .5) < .03 && w.vs < 2.5) { t.p = null; continue; } const F = v.M, L = hypot(F[0], F[2]) || 1, p = { x: w.gx, z: w.gz, sx: F[0] / L, sz: F[2] / L, d: m.d, k: min(1, (.25 + .75 * (w.soft ?? .5)) * (.75 + .5 * w.slip)) }; if (!t.p) { t.p = p; continue; } const e = hypot(p.x - t.p.x, p.z - t.p.z); if (e > 4) t.p = p; else if (e > .3) { print(t.p, p, w.w, 1, m.d); t.p = p; } } }
     let hi = -1; const kA = exp(-dt * (1.1 + 2.2 * thick)), kG = exp(-dt * rho * .25);
