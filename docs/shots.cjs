@@ -4,10 +4,10 @@
 // [distance, angle (0 behind, 3.14 in front), height, height it looks at, opening angle, metres to look ahead of the car, how far to the right it stands in the picture].
 const { chromium } = require('playwright-core'), http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), names = process.argv[2] && process.argv[2] !== 'all' ? process.argv[2].split(',') : null, dir = process.argv[3];
 const S = process.env.MORE ? JSON.parse(process.env.MORE) : [
-  { n: 'hero', to: 'data/site/hero.webp', ev: 'circuit-gp', t: 20, who: 'me', pace: 1, cam: [6.6, -2.7, .85, .75, 42, -.6, .1], size: [1920, 1080], q: .74 },
-  { n: 'hero-tall', to: 'data/site/hero-tall.webp', ev: 'circuit-gp', t: 20, who: 'me', pace: 1, cam: [8.8, 2.74, 1.2, -.5, 54, -.3, -.1], size: [860, 1500], q: .7 },
-  { n: 'preview', to: 'data/site/preview.jpg', ev: 'circuit-gp', t: 20, who: 'me', pace: 1, cam: [6.6, -2.7, .85, .75, 42, -.6, .1], size: [1200, 630], q: .82 },
-  { n: 'title', to: 'data/title.jpg', ev: 'circuit-gp', t: 20, who: 'me', pace: 1, cam: [6.6, -2.7, .85, .75, 42, -.6, .1], size: [1600, 900], q: .8 },
+  { n: 'hero', to: 'data/site/hero.webp', ev: 'circuit-gp', t: 20, who: 'me', pace: 1, cam: [7.4, -2.7, .9, .75, 42, -.6, .23], size: [1920, 1080], q: .74 },
+  { n: 'hero-tall', to: 'data/site/hero-tall.webp', ev: 'circuit-gp', t: 20, who: 'me', pace: 1, cam: [9.6, 2.74, 1.2, -1.1, 54, -.3, -.08], size: [860, 1500], q: .7 },
+  { n: 'preview', to: 'data/site/preview.jpg', ev: 'circuit-gp', t: 20, who: 'me', pace: 1, cam: [7.4, -2.7, .9, .75, 42, -.6, .23], size: [1200, 630], q: .82 },
+  { n: 'title', to: 'data/title.jpg', ev: 'circuit-gp', t: 20, who: 'me', pace: 1, cam: [7.4, -2.7, .9, .75, 42, -.6, .23], size: [1600, 900], q: .8 },
   { n: 'circuit', to: 'data/site/circuit.webp', ev: 'circuit-gp', t: 25, who: 'me', pace: 1, cam: [7.5, .5, 1.6, .6, 56, 6], size: [1200, 800], q: .72, menu: 'data/circuit/menu.jpg' },
   { n: 'friends', to: 'data/site/friends.webp', ev: 'circuit-gp', t: 16, who: 'me', pace: 1, cam: [9, .3, 2, .6, 50, 6], size: [1200, 750], q: .7 },
   ...['mira', 'kesi', 'nadia', 'rafa', 'ilya'].map(k => ({ n: k, to: `data/site/${k}.webp`, ev: 'circuit-gp', t: 26, who: k, pace: 1, cam: [7.2, 2.62, 1.1, .5, 42, -.3, -.07], size: [480, 600], q: .74 })),

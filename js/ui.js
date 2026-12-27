@@ -1,7 +1,7 @@
 // Front end: menus, race display for the desert and the mountain, input. Vanilla DOM. See the end of the file for G.makeUI / G.readInput.
 { globalThis.G ??= {};
 const IDS = ['circuit', 'harbour', 'alps', 'earth'], paved = w => !!G.WORLDS?.[w]?.circuit;      // the tracks, in the order of the menu. paved: asphalt, with the single-seater display of js/racehud.js
-const PHOTO = Object.fromEntries(IDS.map(i => [i, `data/${i}/menu.jpg`])); PHOTO.title = 'data/title.jpg';
+const PHOTO = Object.fromEntries(IDS.map(i => [i, `data/${i}/menu.jpg`])); PHOTO.title = globalThis.matchMedia?.('(max-width:560px)')?.matches ? 'data/site/hero-tall.webp' : 'data/title.jpg';
 const picOk = new Map(), picture = src => { let p = picOk.get(src); if (!p) picOk.set(src, p = new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = src; })); return p; };
 
 // ---------- small helpers ----------
