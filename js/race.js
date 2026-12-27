@@ -314,7 +314,7 @@ G.makeEvent = (def, opts = {}) => {
   const KEPT = ['cx', 'cy', 'cz', 'vx', 'vy', 'vz', 'ox', 'oy', 'oz', 'state', 'why', 'hit', 'damage', 'impact', 'impacts', 'health'], kept = new Map();
   // Remote vehicles push the local ones and are never moved or damaged here: their own computer does that.
   function collideOnline(dt) {
-    const live = ev.units.filter(u => !u.gone && !u.away).map(u => u.vehicle), near = rc ? rc.solid(live).filter(v => live.includes(v)) : live; if (near.length < 2 || !G.collide) return;
+    const live = ev.units.filter(u => !u.gone && !u.away && (rc || !(u.free > 0))).map(u => u.vehicle), near = rc ? rc.solid(live).filter(v => live.includes(v)) : live; if (near.length < 2 || !G.collide) return;
     for (const v of near) if (v.remote) { const k = kept.get(v) || {}; for (const n of KEPT) k[n] = v[n]; if (v.health) k.health = { ...v.health, susp: [...(v.health.susp || [])] }; kept.set(v, k); }
     G.collide(near, dt); for (const v of near) if (v.remote) { const k = kept.get(v); for (const n of KEPT) if (k[n] !== undefined) v[n] = k[n]; v.pose?.(); }
   }
@@ -341,7 +341,7 @@ G.makeEvent = (def, opts = {}) => {
     note = ''; noteT = wrongT = offT = finishers = 0; auto = {};
     ev.units.forEach((u, q) => {
       const [x, z, yaw] = gridSpot(u.grid); u.vehicle.reset(x, z, yaw);
-      Object.assign(u, { passed: 0, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: u.grid + 1, finished: false, time: 0, progress: 0, missed: false, behind: false, i: 0, s: 0, lat: 0, along: 0, px: x, py: u.vehicle.y, pz: z, lapTimes: [], lapStart: 0 });
+      Object.assign(u, { free: 0, jamT: 0, late: 0, passed: 0, next: Math.min(1, Math.max(0, G0 - 1)), lap: 1, place: u.grid + 1, finished: false, time: 0, progress: 0, missed: false, behind: false, i: 0, s: 0, lat: 0, along: 0, px: x, py: u.vehicle.y, pz: z, lapTimes: [], lapStart: 0 });
       if (c) { u.i = c.near(x, z, 0, 0); u.s = u.i * c.ds; if (c.closed && u.s > c.L / 2) u.s -= c.L; locate(u); u.s0 = u.s; }
       if (!u.player && !u.remote) u.ai = makeDriver(ev, u, u.skill, u, seed * 101 + q * 13);
     });
@@ -424,7 +424,8 @@ G.makeEvent = (def, opts = {}) => {
       u.vehicle.step(dt, w);
       if (u.player) edge(u.vehicle);
     }
-    if (online) collideOnline(dt); else if (all.length > 1 && G.collide) G.collide(rc ? rc.solid(all) : all, dt);
+    if (online) collideOnline(dt); else if (all.length > 1 && G.collide) G.collide(rc ? rc.solid(all) : ev.units.some(u => u.free > 0) ? all.filter((v, i) => !(ev.units[i].free > 0)) : all, dt);
+    if (c && !rc && !hold) apart(dt);
     if (c) for (const u of ev.units) { if (u.gone) continue; locate(u); if (!u.remote && !hold && !u.finished && !(over && u.player)) gate(u); }
     if (ev.state === 'running' && !free) {
       if (ev.state === 'running' && ev.clock > (def.limit || 600)) done('Time is up. Try again.');
@@ -452,8 +453,32 @@ G.makeEvent = (def, opts = {}) => {
   function getAuto(skill = 0.97) { return auto[skill] ||= makeDriver(ev, me, skill, { brave: 0, push: 0 }, seed * 977 + 5); }
   ev.autopilot = skill => rc?.pilot(me, 1 / 120, true) || getAuto(skill).drive(1 / 120, false);
   ev.auto = getAuto;                              // the driver object behind autopilot(), for tests
+  // Where R puts a vehicle down: on the course, as near as possible to where it is, or a little before a gate it missed. The place is clear of rocks and
+  // of every other vehicle, now and in a second, and from there it can get up the slope ahead. Standing starts in deep sand on a dune fail for ever.
+  const ROLL = 5;                                 // m/s, the vehicle is already rolling
+  function clearSpot(u) {
+    const v = u.vehicle, r = LIMITS[def.vehicle].r, env = ev.env, cap = LIMITS[def.vehicle].push, wide = Math.max(0, c.hw - r - 0.6), m0 = u.missed ? c.ix(ev.gates[u.next].i - Math.round(26 / c.ds)) : u.i, at0 = u.missed ? 0 : clamp(u.lat, -wide, wide), lanes = [at0]; let best = null;
+    for (let o = 1.2; o <= 2 * wide; o += 1.2) for (const l of [at0 - o, at0 + o]) if (Math.abs(l) <= wide) lanes.push(l);
+    const others = ev.units.filter(o => o !== u && !o.gone).map(o => o.vehicle);
+    const blocked = (x, z, fx, fz) => (data.rocks(x, z, 14) || []).some(k => { const dx = k.x - x, dz = k.z - z, a = dx * fx + dz * fz, b = Math.abs(dx * fz - dz * fx); return (k.h ?? 1) > 0.1 && a > -r - k.r - 0.6 && a < 9 && b < k.r + r + 0.3; })
+      || others.some(w => { const R = r + (w.radius || r) + 0.9; for (const t of [0, 0.5, 1]) if (hyp(w.x + (w.vx || 0) * t - x - fx * ROLL * t, w.z + (w.vz || 0) * t - z - fz * ROLL * t) < R + (t ? 0 : 0.6)) return true; return false; });
+    for (let back = 0; back <= 75; back += 3) { const i = c.ix(m0 - Math.round(back / c.ds)); if (!c.closed && back && i === c.ix(m0 - Math.round((back - 3) / c.ds))) break;
+      const fx = c.nz[i], fz = -c.nx[i]; for (const l of lanes) { const [x, z] = c.at(i, l); if (blocked(x, z, fx, fz)) continue;
+        let q = ROLL * ROLL, d = 0, h = data.ground(x, z); for (; d < 45 && q > 4; d += c.ds) { const [a, b] = c.at(c.ix(i + Math.round(d / c.ds) + 1), l), y = data.ground(a, b), f = data.surface(a, b); q += 2 * (Math.min(cap, 0.75 * f.mu * env.g) - env.g * (f.roll || 0)) * c.ds - 2 * env.g * (y - h); h = y; }
+        if (d >= 45) return { i, x, z }; if (!best || d > best.d + 6) best = { i, x, z, d }; } }
+    return best; }
+  function setDown(u) {
+    const v = u.vehicle, p = clearSpot(u); v.recover(); if (!p || !v.place) return; const yaw = c.yawC[p.i], fx = -Math.sin(yaw), fz = -Math.cos(yaw), vy = (data.ground(p.x + fx, p.z + fz) - data.ground(p.x - fx, p.z - fz)) / 2;
+    v.place(p.x, p.z, yaw); v.vx = fx * ROLL; v.vz = fz * ROLL; v.vy = vy * ROLL; for (const w of v.wheels || []) w.omega = ROLL / (w.r || 0.3);
+    if (u.missed) { u.s = p.i * c.ds + Math.round((u.s - p.i * c.ds) / c.L) * c.L * (c.closed ? 1 : 0); u.i = p.i; u.missed = u.behind = false; } u.px = v.x; u.py = v.y; u.pz = v.z; u.free = 1.5; u.jamT = 0; }
+  // Vehicles that hold each other fast for two seconds, although somebody wants to drive on, pass through each other until they are clear.
+  function apart(dt) {
+    const touch = (u, d) => ev.units.some(o => o !== u && !o.gone && hyp(o.vehicle.x - u.vehicle.x, o.vehicle.z - u.vehicle.z) < d);
+    for (const u of ev.units) { if (u.remote || u.gone) continue; const v = u.vehicle, r = LIMITS[def.vehicle].r;
+      if (u.free > 0) { u.free -= dt; if (u.free <= 0) { u.late = touch(u, 2 * r + 2.2) ? (u.late || 0) + 0.1 : 0; u.free = u.late > 0 && u.late < 6 ? 0.1 : 0; } continue; }
+      const held = !u.finished && v.state !== 'crashed' && (v.gas > 0.3 || v.brake > 0.3) && v.speed < 1 && touch(u, 2 * r + 2.2); u.jamT = held ? (u.jamT || 0) + dt : Math.max(0, (u.jamT || 0) - 2 * dt); if (u.jamT > 2) { u.jamT = 0; u.free = 1.5; } } }
   // def.rescue(ev, unit) gives [x, z, yaw, speed]: an event can put a car that is off its course back on it
-  const putBack = u => { const b = c && def.rescue?.(ev, u); const v = u.vehicle, q = b && b[3] || 0; if (b) { v.reset(b[0], b[1], b[2]); v.vx = -Math.sin(b[2]) * q; v.vz = -Math.cos(b[2]) * q; for (const w of v.wheels || []) w.omega = q / (v.V?.R?.[0] || .3); } else v.recover(); if (c) locate(u); if (b) u.missed = u.behind = false; };
+  const putBack = u => { const b = c && def.rescue?.(ev, u); const v = u.vehicle, q = b && b[3] || 0; if (b) { v.reset(b[0], b[1], b[2]); v.vx = -Math.sin(b[2]) * q; v.vz = -Math.cos(b[2]) * q; for (const w of v.wheels || []) w.omega = q / (v.V?.R?.[0] || .3); } else if (c && !rc) setDown(u); else v.recover(); if (c) locate(u); if (b) u.missed = u.behind = false; };
   ev.recover = () => putBack(me);
   ev.restart = restart;
   ev.need = need; ev.project = project;
