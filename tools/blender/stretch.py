@@ -96,7 +96,7 @@ def panel(s, p, t, f, hw, h, key, lean=0, thick=.03, frame=True, back=None):    
     if back: panel(s, p - f * (thick * 2 + .012), -t, -f, hw * .97, h, back, 0, .01, False)
 def ad(g, side): return 'ad%d' % ((0, 5, 4, 1, 6, 2, 7, 3)[(g + side * 3) % 8])
 kind_at = [sorted((w['s'], w['kind']) for w in l) for l in S['walls']]
-def kind(s, side): return next((k for q, k in reversed(kind_at[side]) if q <= s), None) if kind_at[side] and s < kind_at[side][-1][0] + 4 else None
+def kind(s, side): return next((k for q, k in reversed(kind_at[side]) if q <= s < q + 5), None)
 for side in (0, 1):
     s = A0 + 2
     while s < A1 - 8:
