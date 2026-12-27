@@ -10,10 +10,14 @@ def bleed(c, a, n=24):                                    # carries colour into 
     for _ in range(n):
         s = sum(np.roll(c, d, ax) for d, ax in ((1, 0), (-1, 0), (1, 1), (-1, 1))); m = sum(np.roll(k, d, ax) for d, ax in ((1, 0), (-1, 0), (1, 1), (-1, 1))); f = (k == 0) & (m > 0); c[f] = s[f] / m[f][:, None]; k[f] = 1
     return c
-def cards(name, gain, q=80):                              # premultiplied linear pictures with alpha -> sRGB colour and alpha
-    a = np.load(os.path.join(work, name + '.npy')); A = np.clip(a[..., 3], 0, 1); c = a[..., :3] / np.maximum(A, 1e-3)[..., None]; c = bleed(c, A); Image.fromarray(np.dstack([u8(srgb(c * gain)), u8(A)])).save(os.path.join(out, name + '.webp'), quality=q, method=6, alpha_quality=70); print(name, a.shape, os.path.getsize(os.path.join(out, name + '.webp')) // 1024, 'KB')
+def birch(c, n=6):                                         # the white bark of the last kind shines through its leaves: grey-brown, darker towards the top
+    h = c.shape[0] // n; r = c[-h:]; m = r.max(-1); t = np.clip((r[..., 2] / np.maximum(r[..., 1], 1e-4) - .45) / .25, 0, 1)[..., None]; y = np.linspace(0, 1, h)[:, None, None]; c[-h:] = r * (1 - t) + t * m[..., None] * np.array([1, .9, .76]) * (.16 + .26 * np.clip((y - .62) / .15, 0, 1))
+def cards(name, gain, q=80, fix=None):                              # premultiplied linear pictures with alpha -> sRGB colour and alpha
+    a = np.load(os.path.join(work, name + '.npy')); A = np.clip(a[..., 3], 0, 1); c = a[..., :3] / np.maximum(A, 1e-3)[..., None]
+    if fix: fix(c)
+    c = bleed(c, A); Image.fromarray(np.dstack([u8(srgb(c * gain)), u8(A)])).save(os.path.join(out, name + '.webp'), quality=q, method=6, alpha_quality=70); print(name, a.shape, os.path.getsize(os.path.join(out, name + '.webp')) // 1024, 'KB')
 for w in sys.argv[3:]:
-    if w == 'trees': cards('trees', 1.6, 78); open(os.path.join(out, 'trees.json'), 'w').write(open(os.path.join(work, 'trees.json')).read())
+    if w == 'trees': cards('trees', 1.6, 78, birch); open(os.path.join(out, 'trees.json'), 'w').write(open(os.path.join(work, 'trees.json')).read())
     if w == 'crowd': cards('crowd', 1.0, 80)
     if w == 'lap':                                        # the light of the whole lap at half a metre, and the sharper sun of each stretch
         import glob
