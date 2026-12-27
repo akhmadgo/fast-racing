@@ -30,7 +30,7 @@ const LIST = {
     { id: 'damp', name: 'Damp night', icon: 'moon', line: 'The rain has stopped. The streets still shine.', chance: 2, standard: true, shine: .62 },
     { id: 'rain', name: 'Heavy rain', icon: 'rain', line: 'Heavy rain tonight. The road is slippery: brake earlier.', chance: 2, haze: .45, cloud: 1, rain: [[0, .9], [.5, 1], [1, .85]], soaked: 1, thunder: .6 },
     { id: 'dry', name: 'Clear night', icon: 'moon', line: 'A clear, dry night.', chance: 1.6, shine: 0 },
-    { id: 'mist', name: 'Mist', icon: 'mist', line: 'Mist from the harbour. The road is dry, but you see less.', chance: 1.6, haze: 1, cloud: .8, shine: .3 }
+    { id: 'mist', name: 'Mist', icon: 'mist', line: 'Mist from the harbour. The road is dry, but you see less.', chance: 1.6, haze: 1, cloud: .8, shine: .1 }
   ],
   alps: [
     { id: 'clear', name: 'Clear and cold', icon: 'sun', line: 'Clear and cold.', chance: 3, standard: true, snow: .1 },

@@ -53,7 +53,7 @@ const cars = chunk => HEAD + chunk.replace('return PI * envMapColor.rgb * envMap
 const SNAKES = 'if(wB.w>.01&&wx.x>.02){vec2 w=vec2(dot(wp.xz,vec2(.933,.359)),dot(wp.xz,vec2(-.359,.933)));float a=texture2D(tD,vec2(w.x*.0052-wA.w*.060,w.y*.034)).b,b=texture2D(tD,vec2(w.x*.0021-wA.w*.026,w.y*.011+.4)).b,s=smoothstep(.47,.66,a*.62+b*.44)*wB.w;gl_FragColor.rgb=mix(gl_FragColor.rgb,skyCol(vec3(0.,.02,1.))*vec3(1.12,1.05,.98),s*.62*smoothstep(1.5,7.,length(wp-cameraPosition)));}';
 const LOW = () => G.settings?.quality === 'low', MID = () => G.settings?.quality === 'medium';
 // light of the grey sky, by track
-const GREY = { fine: [.50, .52, .555], circuit: [.60, .625, .66], alps: [.70, .74, .80], earth: [.62, .58, .52], harbour: [.075, .072, .080] };
+const GREY = { fine: [.50, .52, .555], circuit: [.60, .625, .66], alps: [.56, .625, .72], earth: [.62, .58, .52], harbour: [.075, .072, .080] };
 
 // ---------- light and air: called by terrain.js after it worked out its own light ----------
 // c: { sun, hemi, scene, WX, L, fine, id, film }, o: the state (rain, cloud, haze, shine, flash). Only strengths and colours change, never which lights there are.
@@ -62,7 +62,7 @@ function grade(c, o) {
   const m = tint ||= new G.THREE.Color(), k = o.cloud, g = GREY[c.fine ? 'fine' : c.id] || c.L.grey || GREY.circuit, d = (1 - .30 * o.rain) * (1 + o.flash * .6), night = c.id === 'harbour' || c.L.night;
   set(U.wB, night ? 0 : k, o.haze, (1 - k) ** 2, c.id === 'earth' ? o.sand : o.shine); set(U.wL, g[0] * d, g[1] * d, g[2] * d, o.flash * .25); if (night) { const M = c.L.mist, f = c.scene.fog; if (M && f) { const q = c.film(M, c.L.exp); f.color.lerp(m.setRGB(q[0], q[1], q[2]), .85 * o.haze); f.density *= 1 + 12 * o.haze; } return; }
   c.sun.intensity *= 1 - .97 * k; c.sun.shadow.intensity *= 1 - .6 * k; c.WX.value.w *= max(0, 1 - 1.6 * k) ** 2; if (o.sand > 0) { c.WX.value.x = max(c.WX.value.x, .75 * o.sand); c.WX.value.w *= 1 - .6 * o.sand; }
-  const h = c.fine ? 3.4 : c.L.hemi[2] * 1.55, e = 1 / max(g[0], g[1], g[2]); c.hemi.color.lerp(m.setRGB(g[0] * e, g[1] * e, g[2] * e), k); c.hemi.intensity = mix(c.hemi.intensity, h * g[2] * d, k); c.scene.environmentIntensity *= 1 - .3 * k;
+  const h = c.fine ? 3.4 : c.L.hemi[2] * (c.id === 'alps' ? 1.85 : 1.55), e = 1 / max(g[0], g[1], g[2]); c.hemi.color.lerp(m.setRGB(g[0] * e, g[1] * e, g[2] * e), k); c.hemi.intensity = mix(c.hemi.intensity, h * g[2] * d, k); c.scene.environmentIntensity *= 1 - .3 * k;
   if (c.scene.fog) { const f = c.film([g[0] * d * .78, g[1] * d * .78, g[2] * d * .78], c.L.exp); c.scene.fog.color.lerp(m.setRGB(f[0], f[1], f[2]), k); if (c.fine) c.scene.fog.density *= 1 + 7 * o.haze; else { c.scene.fog.density += FOG * 1.5 * o.haze; if (o.sand > 0) { const s = c.film([.50, .37, .22], c.L.exp); c.scene.fog.color.lerp(m.setRGB(s[0], s[1], s[2]), .7 * o.sand); } } }
 }
 

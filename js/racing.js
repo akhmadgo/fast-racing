@@ -102,7 +102,7 @@ R.make = (ev, H) => {
   const SKY = { t: 0, said: {} };
   function skies(dt) {                            // one line, for a few seconds, each only once
     const P = ev.weather; if (!race() || ev.state !== 'running') return ''; const t = ev.total, wet = me.vehicle.tyres?.compound === 'wet', left = laps - me.lap, can = fixable() && left >= 1 && !me.pit.want && !me.pit.in, once = (k, text, s = 7) => (SKY.said[k] = (SKY.said[k] || 0) + dt) < s ? text : '';
-    if (wet && can && t > 5 && (!sky || ev.wx.line < .03 && !(P.starts != null && P.starts > t - 40))) return once('driest', 'The road is dry. Press B for a pit stop with dry tyres.', 8);
+    if (wet && can && t > 5 && ev.wx?.shine < (sky ? 1 : .2) && (!sky || ev.wx.line < .03 && !(P.starts != null && P.starts > t - 40))) return once('driest', 'The road is dry. Press B for a pit stop with dry tyres.', 8);
     if (!sky) return '';
     if (P.starts != null) { const to = P.starts - t; if (to > 0 && to < 62 && t > 2.5) return once('soon', `Rain in about ${to > 45 ? 'one minute' : to > 25 ? 'half a minute' : 'a few seconds'}. ${can && !wet ? 'Press B for wet tyres.' : 'The road will be slippery.'}`);
       if (ev.wx.line > 0.12 && !wet) return can && wrongTyre(me) > -8 ? once('wet', 'The road is getting wet. Press B for wet tyres, and brake earlier.', 9) : once('slip', 'The road is getting wet. Brake earlier.', 6); }

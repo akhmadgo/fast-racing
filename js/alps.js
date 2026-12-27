@@ -86,6 +86,7 @@ W.look = {
    wn.xz+=tk.zw*cos(ph)*.24*in1*(1.-wear*.9)*cf;diffuseColor.rgb*=1.-.09*in1*(1.-wear)*cf*(.5+.5*sin(ph));
    float r1=abs(abs(x-wv)-.82),rt=exp(-r1*r1*22.)*in1*(.35+.65*wear),rf=exp(-dist*.02);diffuseColor.rgb*=mix(vec3(1.),vec3(.80,.875,.955),rt*.75*(.55+.45*rf));wn.xz+=tk.zw*sign(x-wv)*(abs(x-wv)-.82)*rt*1.1*rf;
    diffuseColor.rgb*=mix(vec3(1.),vec3(.885,.925,.965)*(1.+d3.b*.22*f3+d2.b*.12*f2),in1);
+   diffuseColor.rgb*=mix(vec3(1.),vec3(.64,.73,.85),in1*wB.x)*(1.-.30*wB.x*exp(-tk.y*tk.y*3.)*(1.-iceK));      // under clouds nothing throws a shadow: the groomed track is darker, with a darker edge
    wn.xz+=(d3.xy*.55*f3+(texture2D(tD,wp.xz*2.9).rg-.5)*.35*f3)*in1*g*wear;
    if(iceK>.001){float cr=texture2D(tD,wp.xz*.052+d1.xy*.05).b-.5,c2=texture2D(tD,wp.zx*.12+.7).b-.5,ln=smoothstep(.022,.0,abs(cr))*.8+smoothstep(.016,.0,abs(c2))*.45,fz=smoothstep(.02,.16,d1.b*.7+d2.b*.6);
     vec3 I=mix(vec3(.055,.17,.235),vec3(.20,.37,.44),clamp(.45+d1.b*1.6+d2.b*.6,0.,1.));I=mix(I,vec3(.62,.72,.78),clamp(ln*.55+fz*.5,0.,.85));diffuseColor.rgb=mix(diffuseColor.rgb,I,iceK);wn=normalize(mix(wn,vec3(0.,1.,0.),iceK*.93));iceK*=1.-fz*.6;}
