@@ -23,11 +23,11 @@ vec3 wOver(vec3 c,vec3 n){return mix(c,wSky(n),wB.x)+wL.w*vec3(.8,.85,1.)*wB.x;}
 // Leaves behind wetW (water, 0..1.5) and wetF (how closed the water surface is, 0..1).
 const ROAD = `
 ${G.Weather?.PUDDLE || ''}
-float wetW=0.,wetF=0.;
+float wetW=0.,wetF=0.,wetP=0.;
 vec2 wHash(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
 vec2 wRings(vec2 p,float t){vec2 s=vec2(0.);for(int k=0;k<2;k++){vec2 q=p*(k==0?2.6:3.7)+float(k)*7.3;vec2 i=floor(q);float a=t*(1.5+.3*float(k))+wHash(i).x*9.,c=floor(a);a-=c;vec2 h=wHash(i+c*17.3)*.5+.25,d=q-i-h;float r=length(d),R=a*.30;s+=d/max(r,1e-3)*sin((r-R)*60.)*exp(-(r-R)*(r-R)*900.)*(1.-a);}return s;}
 void wetRoad(vec3 p,float off,float dist,float low,inout vec3 k,inout float rough,inout vec3 n,vec3 flat0,float hard){
-  float q=off/1.9;wetW=mix(wA.x,wA.y,exp(-q*q));if(wetW<=.001)return;float pud=wPuddle(p.xz,wA.x);wetW+=.55*pud;
+  float q=off/1.9;wetW=mix(wA.x,wA.y,exp(-q*q));if(wetW<=.001)return;float pud=wPuddle(p.xz,wA.x);wetW+=.55*pud;wetP=pud;
   wetF=smoothstep(.04,.62,wetW*1.15+low*.30*(1.-min(wetW,1.)));float dark=smoothstep(0.,.22,wetW+low*.05);
   k*=mix(1.,.46,dark*hard)*mix(1.,.80,dark*(1.-hard));k*=1.-.35*pud*hard;
   float f=wetF*hard;rough=mix(rough,mix(.34,.10,max(pud,wetF*.6)),f);n=normalize(mix(n,flat0,f*(.72+.26*pud)));
@@ -38,11 +38,11 @@ void wetRoad(vec3 p,float off,float dist,float low,inout vec3 k,inout float roug
 // the picture and takes the colour it meets: cars, barriers, trees, lamps. What is not in the picture keeps the colour of the sky, which the road has drawn already.
 const POST = { decl: `${HEAD}
 vec2 wH2(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);}
-vec2 wLens(vec2 u,float asp){if(wA.z<.03)return vec2(0.);vec2 p=u*vec2(asp,1.)*6.5,i=floor(p),h=wH2(i+3.);float t=wA.w*.22+h.x*5.,c=floor(t);t-=c;h=wH2(i*1.7+c*5.3);if(h.x>.13*wA.z+.02)return vec2(0.);vec2 f=p-i-.22-.56*wH2(i+c*9.1);f.y*=.86;float R=.07+.09*h.y,r=length(f)/R;return r<1.?-f*.30*sqrt(1.-r*r)*smoothstep(0.,.04,t)*smoothstep(1.,.75,t):vec2(0.);}
+vec2 wLens(vec2 u,float asp){if(wA.z<.03)return vec2(0.);vec2 p=u*vec2(asp,1.)*6.5,i=floor(p),h=wH2(i+3.);float t=wA.w*.22+h.x*5.,c=floor(t);t-=c;h=wH2(i*1.7+c*5.3);if(h.x>.07*wA.z+.01)return vec2(0.);vec2 f=p-i-.22-.56*wH2(i+c*9.1);f.y*=.86;float R=.05+.07*h.y,r=length(f)/R;return r<1.?-f*.16*sqrt(1.-r*r)*smoothstep(0.,.04,t)*smoothstep(1.,.75,t):vec2(0.);}
 vec3 wMirror(vec3 c,vec2 q,float z,vec2 tn,mat4 back){float k=-texture2D(tC,q).a;if(k<.015||z>220.)return c;
  vec3 P=vec3((q*2.-1.)*tn*z,-z),W=(back*vec4(P,1.)).xyz;vec2 g=(wH2(floor(W.xz*24.)+floor(wA.w*8.)*wA.z)-.5)*vec2(.020,.020)*(1.+wA.z);vec3 N=normalize(vec3(g.x,1.,g.y)*mat3(back)),V=normalize(P),D=reflect(V,N);float t=.22+z*.012,a=0.,hit=0.;vec2 s=q;
- for(int i=0;i<15;i++){vec3 X=P+D*t;if(X.z>-.2)break;s=X.xy/(-X.z*tn)*.5+.5;if(s.x<0.||s.x>1.||s.y>1.||s.y<0.)break;float d=-X.z-zz(s);if(d>0.){if(d<t*.5+.5){float b=t;for(int j=0;j<4;j++){float m=(a+b)*.5;X=P+D*m;s=X.xy/(-X.z*tn)*.5+.5;if(-X.z-zz(s)>0.)b=m;else a=m;}hit=1.;t=b;}break;}a=t;t*=1.42;}
- if(hit<.5)return c;float e=smoothstep(0.,.06,s.x)*smoothstep(1.,.94,s.x)*smoothstep(1.,.93,s.y);vec2 v=vec2(0.,.0035+.010*min(t*.06,1.));vec3 m=min(texture2D(tC,s).rgb,vec3(6.))*.4+min(texture2D(tC,s+v).rgb,vec3(6.))*.3+min(texture2D(tC,max(s-v,vec2(0.))).rgb,vec3(6.))*.3;
+ for(int i=0;i<15;i++){vec3 X=P+D*t;if(X.z>-.2)break;s=X.xy/(-X.z*tn)*.5+.5;if(s.y>1.||s.y<0.)break;s.x=clamp(s.x,.003,.997);float d=-X.z-zz(s);if(d>0.){if(d<t*.5+.5){float b=t;for(int j=0;j<4;j++){float m=(a+b)*.5;X=P+D*m;s=X.xy/(-X.z*tn)*.5+.5;s.x=clamp(s.x,.003,.997);if(-X.z-zz(s)>0.)b=m;else a=m;}hit=1.;t=b;break;}}a=t;t*=1.42;}
+ if(hit<.5)return c;float e=smoothstep(1.,.93,s.y);vec2 v=vec2(0.,.0035+.010*min(t*.06,1.));vec3 m=min(texture2D(tC,s).rgb,vec3(6.))*.4+min(texture2D(tC,s+v).rgb,vec3(6.))*.3+min(texture2D(tC,max(s-v,vec2(0.))).rgb,vec3(6.))*.3;
  return max(c+k*e*(m-wOver(vec3(.40,.54,.80),vec3(0.,.12,0.))),c*.35);}` };
 
 // The cars mirror a picture of the clear sky; under clouds they mirror the grey one. chunk: three's own code for that picture.
@@ -90,11 +90,11 @@ G.makeWeatherView = (world, ev, renderer) => {
   // ----- where drops hit the ground near the car -----
   const NS = LOW() ? 0 : MID() ? 130 : 260; let Z = null;
   if (rainy && NS) { const g = inst(NS); seeds(g, NS, 32); Z = { light, t: clock, mid: { value: new T.Vector3() }, tilt: { value: new T.Vector2() }, k: { value: 0 } };
-    draw(g, mat(Z, `attribute vec4 at;uniform float t,k;uniform vec3 mid;uniform vec2 tilt;varying vec3 u;float h(float n){return fract(sin(n)*43758.5453);}void main(){float a=t*(4.5+2.*at.w)+at.x*9.,c=floor(a);a-=c;if(h(c+at.w*37.)>k){gl_Position=vec4(2.,2.,2.,1.);return;}vec2 p=vec2(h(c*1.7+at.y*91.),h(c*2.3+at.z*73.))*22.;p=mod(p-mid.xz,22.)-11.;vec3 q=vec3(mid.x+p.x,mid.y+dot(p,tilt)+.012,mid.z+p.y);vec4 m=viewMatrix*vec4(q,1.);m.xy+=vec2(position.x*1.3,position.y+.42)*(.05+.07*at.w)*(.4+a);gl_Position=projectionMatrix*m;u=vec3(position.xy*2.,(1.-a)*smoothstep(1.,2.5,-m.z)*smoothstep(15.,8.,-m.z));}`,
-      'uniform vec3 light;varying vec3 u;void main(){float r=length(u.xy*vec2(1.,.9)-vec2(0.,-.75)),b=smoothstep(.34,.0,abs(r-1.05))*smoothstep(-.85,-.1,u.y)+smoothstep(.30,.05,length(u.xy+vec2(0.,.7)));gl_FragColor=vec4(light*1.15,min(1.,b)*u.z*.42);'), 6); }
+    draw(g, mat(Z, `attribute vec4 at;uniform float t,k;uniform vec3 mid;uniform vec2 tilt;varying vec3 u;float h(float n){return fract(sin(n)*43758.5453);}void main(){float a=t*(4.5+2.*at.w)+at.x*9.,c=floor(a);a-=c;if(h(c+at.w*37.)>k){gl_Position=vec4(2.,2.,2.,1.);return;}vec2 p=vec2(h(c*1.7+at.y*91.),h(c*2.3+at.z*73.))*22.;p=mod(p-mid.xz,22.)-11.;vec3 q=vec3(mid.x+p.x,mid.y+dot(p,tilt)+.012,mid.z+p.y);vec4 m=viewMatrix*vec4(q,1.);m.xy+=vec2(position.x*1.5,position.y+.3)*(.045+.05*at.w)*(.45+a);gl_Position=projectionMatrix*m;u=vec3(position.xy*2.,(1.-a)*smoothstep(1.,2.5,-m.z)*smoothstep(15.,8.,-m.z));}`,
+      'uniform vec3 light;varying vec3 u;void main(){float r=length((u.xy+vec2(0.,.6))*vec2(1.,3.2)),b=smoothstep(.35,.0,abs(r-.75))*.6+smoothstep(.55,.0,length((u.xy+vec2(0.,.15))*vec2(2.6,1.1)));gl_FragColor=vec4(light*1.1,min(1.,b)*u.z*.26);'), 6); }
 
   // ----- spray thrown up by the tyres: a ring of puffs, each written once and moved by the graphics chip -----
-  const NP = LOW() ? 200 : MID() ? 460 : 760, range = [{ start: 0, count: 0 }, { start: 0, count: 0 }], due = new Float32Array(24); let data = null, buf = null, head = 0;
+  const NP = LOW() ? 200 : MID() ? 520 : 900, range = [{ start: 0, count: 0 }, { start: 0, count: 0 }], due = new Float32Array(24); let data = null, buf = null, head = 0;
   if (rainy) { data = new Float32Array(NP * 12); for (let i = 0; i < NP; i++) data[i * 12 + 8] = -1; buf = new T.InstancedInterleavedBuffer(data, 12, 1); buf.setUsage(T.DynamicDrawUsage); const g = inst(NP); g.setAttribute('p', new T.InterleavedBufferAttribute(buf, 4, 0)); g.setAttribute('v', new T.InterleavedBufferAttribute(buf, 4, 4)); g.setAttribute('w', new T.InterleavedBufferAttribute(buf, 4, 8));
     // p: place and time of birth, v: speed and size, w: life, strength, a random number, how much it grows
     draw(g, mat({ light, t: clock, map: { value: own(puffs(T)) } }, `attribute vec4 p,v,w;uniform float t;varying vec3 q;varying float hy;void main(){float a=t-p.w,l=a/max(w.x,.01);if(w.x<=0.||l<0.||l>1.){gl_Position=vec4(2.,2.,2.,1.);return;}vec3 c=p.xyz+v.xyz*(1.-exp(-1.9*a))/1.9-vec3(0.,.35*a*a,0.);float s=v.w*(1.+w.w*sqrt(l)),r=(w.z-.5)*(2.+l*1.4),cr=cos(r),sr=sin(r);vec4 m=viewMatrix*vec4(c,1.);vec2 e=mat2(cr,sr,-sr,cr)*position.xy*s;m.xy+=e;hy=c.y+dot(e,(viewMatrix*vec4(0.,1.,0.,0.)).xy)-p.y+.25;gl_Position=projectionMatrix*m;q=vec3((position.xy+.5+vec2(step(.5,fract(w.z*7.)),step(.5,fract(w.z*13.))))*.5,w.y*smoothstep(0.,.10,l)*(1.-l)*(1.-l*.35)*smoothstep(.8,4.5,-m.z));}`,
@@ -102,11 +102,11 @@ G.makeWeatherView = (world, ev, renderer) => {
   function puff(x, y, z, vx, vy, vz, size, life, alpha, grow) { const i = head % NP * 12; data[i] = x; data[i + 1] = y; data[i + 2] = z; data[i + 3] = time; data[i + 4] = vx; data[i + 5] = vy; data[i + 6] = vz; data[i + 7] = size; data[i + 8] = life; data[i + 9] = alpha; data[i + 10] = random(); data[i + 11] = grow; head++; }
   function spray(cars, dt, me) { const from = head, q = LOW() ? .4 : MID() ? .7 : 1;
     for (let c = 0; c < cars.length && c < 24; c++) { const v = cars[c], w = v.water; if (!w || v.speed < 9) { due[c] = 0; continue; } if (hypot(v.x - eye.x, v.z - eye.z) > 170) continue;
-      let wet = 0; for (let e = 0; e < 4; e++) wet += min(1.2, w[e]) * (v.wheels[e].contact ? .25 : 0); if (wet < .03) continue; const k = min(1, v.speed / 70), mine = v === me ? .42 : 1; due[c] += dt * q * (10 + 46 * k) * min(1, .35 + wet); let n = min(6, due[c] | 0); due[c] -= n;
+      let wet = 0; for (let e = 0; e < 4; e++) wet += min(1.2, w[e]) * (v.wheels[e].contact ? .25 : 0); if (wet < .03) continue; const k = min(1, v.speed / 70), mine = v === me ? .30 : 1; due[c] += dt * q * (12 + 54 * k) * min(1, .35 + wet); let n = min(6, due[c] | 0); due[c] -= n;
       while (n-- > 0) { const e = random() < .28 ? (random() < .5 ? 0 : 1) : (random() < .5 ? 2 : 3), u = v.wheels[e], a = random(), b = random() * 2 - 1, back = random() * dt, gx = u.gx || v.x, gz = u.gz || v.z, y = world.ground(gx, gz);
         // either the sharp fan right behind a tyre, or the cloud that hangs behind the car and hides the road
-        if (random() < .30) puff(gx + v.vx * back, y + .22, gz + v.vz * back, v.vx * (.62 + .2 * a) + b * 1.6, 1.4 + 3.2 * a * k, v.vz * (.62 + .2 * a) - b * 1.6, .42 + .3 * a, .34 + .2 * a, .34 * wet * mine, 2.4);
-        else puff(gx + v.vx * back + b * .4, y + .35 + .5 * a, gz + v.vz * back + b * .3, v.vx * (.40 + .22 * a) + b * 2.2, .9 + 2.4 * a * k, v.vz * (.40 + .22 * a) - b * 2.2, .9 + .9 * a, .9 + 1.0 * a, (.10 + .20 * k) * min(1, wet) * mine, 2.2 + 1.6 * k); } }
+        if (random() < .30) puff(gx + v.vx * back, y + .22, gz + v.vz * back, v.vx * (.62 + .2 * a) + b * 1.6, 1.4 + 3.2 * a * k, v.vz * (.62 + .2 * a) - b * 1.6, .42 + .3 * a, .34 + .2 * a, .46 * wet * mine, 2.6);
+        else puff(gx + v.vx * back + b * .4, y + .35 + .5 * a, gz + v.vz * back + b * .3, v.vx * (.40 + .22 * a) + b * 2.2, .9 + 2.4 * a * k, v.vz * (.40 + .22 * a) - b * 2.2, .9 + .9 * a, .9 + 1.0 * a, (.15 + .30 * k) * min(1, wet) * mine, 2.6 + 2.0 * k); } }
     if (head === from) return; const n = min(NP, head - from), i = (head - n) % NP, one = min(n, NP - i), L = buf.updateRanges; L.length = 0; range[0].start = i * 12; range[0].count = one * 12; L.push(range[0]); if (n > one) { range[1].start = 0; range[1].count = (n - one) * 12; L.push(range[1]); } buf.needsUpdate = true; }
 
   function lightHere() { const c = light.value, g = U.wL.value, l = W.dustLight?.(eye.x, eye.z); if (l) c.setRGB(.05 + .20 * l[0], .05 + .20 * l[1], .055 + .20 * l[2]); else if (W.lampLight) { const k = W.lampLight(); c.setRGB(.20 * k, .195 * k, .19 * k); } else if (sandy) c.setRGB(.66, .50, .32); else c.setRGB(g.x * .92, g.y * .93, g.z * .95); }
