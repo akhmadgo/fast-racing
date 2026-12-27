@@ -130,7 +130,7 @@ G.makeUI = root => {
     trials() { return listing({ title: 'Time trials', text: 'You alone against the clock. On the single-seater tracks your best lap comes back as a see-through car.', list: IDS.flatMap(eventsOf).filter(d => d.kind === 'trial'), where: true, back: 'Title' }); },
     events(p) { picked = p.world || picked; return listing({ title: wname(picked), text: world(picked).blurb || '', list: eventsOf(picked), next: nextUp(picked), back: 'Tracks' }); },
     brief(p) {
-      const d = p.def = byId(p.def || p.id), b = best(d), roam = isRoam(d), k = p.vehicle ||= d.vehicle || 'buggy', cars = (d.vehicles || ['buggy', 'quad']).filter(i => i !== 'drone');
+      const d = p.def = byId(p.def || p.id), b = best(d), roam = isRoam(d), k = p.vehicle ||= d.vehicle || 'buggy', cars = d.vehicles || ['buggy', 'quad'];
       return { cls: 'brief', h: `${topbar(wname(d.world))}<div class="body"><div>${roam ? '' : track(d)}<h1 tabindex="-1">${esc(d.name)}</h1><p class="goal">${esc(d.brief)}</p><p class="bits">${roam ? '' : esc(sub(d)) + '. '}${esc(WORDS[d.world]?.drive || '')}${b?.value != null ? ` Your best is ${value(d, b.value)}.` : ''}</p>${roam ? `<h2 style="margin-top:22px">Your car</h2><div class="tabs cars">${cars.map(i => `<button data-a="ride:${i}" id="ride-${i}" aria-pressed="${i === k}">${veh(i)}${esc(vname(i))}</button>`).join('')}</div>` : targets(d)}<div class="acts go"><button class="main" data-f data-a="go">Start${paved(d.world) && d.kind === 'race' ? ' the race' : ''}</button>${paved(d.world) && d.kind === 'race' ? '<button class="q2" data-a="go:quali"><b>Qualify first</b><span>Two laps. The best one decides your starting place</span></button>' : ''}</div></div>${keysFor(k, paved(d.world))}</div>` };
     },
     loading(p) {

@@ -1,6 +1,6 @@
 # Architecture
 
-Plain JavaScript with no bundler and no framework. `index.html` loads the scripts in order. Each file adds what it makes to one global object, `G`. `js/main.js` loads three.js from a CDN and sets `G.THREE`.
+Plain JavaScript with no bundler and no framework. `index.html` is the front page and does not load the game. `play.html` is the game and loads the scripts in order. `play.html#room=CODE` joins a friend's room and `play.html#friends` opens a new one. `index.html#room=CODE` leads to the first of them. Each file adds what it makes to one global object, `G`. `js/main.js` loads three.js from a CDN and sets `G.THREE`.
 
 Game logic does not touch the page or three.js, so it also runs in Node. That is how most tests work. Drawing code is kept in separate functions or files.
 
@@ -17,7 +17,6 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | File | What it does |
 |---|---|
 | `main.js` | Owns the loop: loads a world, steps physics, draws, passes results to the menus |
-| `explore.js` | Walking, getting on and off vehicles, crashes and repairs, and running a mission in a world |
 | `util.js` | Seeded random numbers and small helpers |
 | `worlds.js` | Settings and sources for each world. Reads heights and returns ground, slope, surface and rocks |
 | `alps.js` | The snow mountain: world numbers, events, houses and nets (runs in Node), then its drawing: snow and ice shader, trees, lift, snowfall. A place brings its own parts as properties of its world object: `look`, `plant`, `finish`, `shade`, `draw`, `words`, `badge`, `picture`, `races` |
@@ -27,18 +26,15 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 | `formula.js` | Single-seater physics, its driving help, slipstream and computer driver |
 | `rivals.js` | How the computer rivals of the single-seater think: character, attack, defence, mistakes, pace. Measure with `node tools/rivals.cjs` |
 | `crash.js` | Collisions between vehicles and with walls, damage per part, words for hits. Load after `ground.js` |
-| `sim.js` | Drone physics |
 | `models.js`, `fx.js` | Vehicle models. Dust, bursts and tyre tracks |
-| `walker.js` | Walking physics, crowds, astronaut and people |
 | `events.js`, `race.js` | The list of races. Timing, medals, rivals and saved career |
 | `net.js` | Racing friends online. See [ONLINE.md](ONLINE.md) |
-| `course.js` | Draws gates, rings and landing pads |
-| `missions.js`, `story.js` | Mission scripts and the engine that runs them, the tour and story progress |
-| `sites.js`, `robots.js` | Buildings, their facts and action spots. Helper robots |
-| `mining.js`, `factory.js`, `ships.js` | Mines, the robot factory, ships and launches |
-| `travel.js` | Trip numbers and the travel films |
-| `ui.js`, `audio.js` | Menus, on-screen information and input. Sound, all made in code |
-| `cameras.js`, `pad.js` | Cameras. The handheld drone controller |
+| `course.js` | Draws the gates |
+| `ui.js` | Menus, on-screen information and input |
+| `audio.js`, `soundbank.js`, `soundclips.js` | Sound made in code, and a few recordings |
+| `harbour.js` | The night street circuit: layout, walls and events (runs in Node), then its drawing |
+| `racing.js` | What a single-seater race adds: qualifying, start lights, pit stops, tyres, penalties |
+| `cameras.js` | Cameras |
 
 ## How a frame works
 
@@ -46,32 +42,27 @@ Game logic does not touch the page or three.js, so it also runs in Node. That is
 2. It takes as many 1/120 s physics steps as fit.
 3. It draws a blend of the last two steps, so motion is smooth on any screen.
 
-Races step every vehicle, then `race.js`. Exploring calls `ex.step(dt, input)` and `ex.frame(dt, camera)` on the object from `G.makeExplore`. That object adds buildings and mines to the world's ground and rocks, and puts everything back in `dispose()`.
+Races step every vehicle, then `race.js`.
 
 ## Saved progress
 
-Kept in the browser's `localStorage` under `planetgame.v1` (races), `planetgame.settings`, `planetgame.story.v1` and `planetgame.places.v1`. Keep old saves working if you change a format.
+Kept in the browser's `localStorage` under names that start with `fastracing.`: `fastracing.v1` holds the results, `fastracing.settings` the settings and `fastracing.ghost.` plus the event the best laps. Keep old saves working if you change a format.
 
 ## Adding things
 
-**A race.** Add an entry to `js/events.js`. The top of that file explains the fields. Keep the course 80 m from buildings. Then run `node tests/race.test.cjs`. By default it reads the last commit, so commit first or use `RACE_LIVE=1 node tests/race.test.cjs`. `tests/race.search.cjs` helps to find routes and `tests/race.medals.cjs` helps to set medal times.
+**A race.** Add an entry to `js/events.js`. The top of that file explains the fields. Then run `node tests/race.test.cjs`. By default it reads the last commit, so commit first or use `RACE_LIVE=1 node tests/race.test.cjs`. `tests/race.search.cjs` helps to find routes and `tests/race.medals.cjs` helps to set medal times.
 
-**A mission.** Add an entry to `js/missions.js`. It is a list of steps such as `goto`, `talk`, `use`, `carry`, `drive`, `fly`, `choice` and `travel`. Steps name action spots from `js/sites.js`, for example `mars-farm.beds`. Then run `node tests/story.test.cjs`, which plays it with the real physics.
-
-**A world.** Add settings to `G.WORLDS` in `js/worlds.js`, a look in `js/terrain.js`, and four files in `data/<world>/`: `height.png`, `height-far.png`, `ground.jpg` and `ground-far.jpg`. Heights are stored in the PNG's colour channels; see the reader in `js/worlds.js`. Then run `node tests/worlds.test.cjs`.
-
-**A fact.** Label it `measured`, `plausible` or `fiction`. Measured facts need a link.
+**A track.** The smallest example is `js/alps.js`: one file with the settings, the events and the drawing. Add its id to `IDS` in `js/ui.js`, a picture `data/<id>/menu.jpg`, and a script line in `play.html`. Measured ground needs `height.png` and `height-far.png` in `data/<id>/`. Heights are stored in the PNG's colour channels; see the reader in `js/worlds.js`. Then run `node tests/worlds.test.cjs`.
 
 ## Tests
 
 | Command | What it covers |
 |---|---|
-| `npm test` | Game logic in Node: worlds, vehicles, walking, races, places, mines, ships, travel, story, crashes |
+| `npm test` | Game logic in Node: tracks, cars, races, rivals, crashes, online play, sound |
 | `node tests/net.browser.cjs shots/net` | Three browsers race each other through the real connection service |
 | `npm run verify` | Independent physics checks. It reads files from the last commit |
 | `node tests/hands.cjs` | Real key presses and touch in Chrome |
-| `node tests/missions.cjs shots/m e1 m1` | Plays missions in Chrome, jumping between markers |
-| `node tests/play.cjs shots/p moon-buggy` | Plays races in Chrome with the autopilot |
-| `node tests/ui.test.cjs`, `node tests/ui.world.cjs` | Menus and on-screen information |
+| `node tests/play.cjs shots/p earth-buggy` | Plays races in Chrome with the autopilot |
+| `node tests/ui.test.cjs` | Menus and on-screen information |
 
 Browser tests start Chrome with Mac graphics settings (`--use-angle=metal`). On Windows or Linux, remove that flag.

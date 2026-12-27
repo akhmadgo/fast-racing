@@ -100,7 +100,7 @@ G.makeWorld = async (id, { renderer: R, onProgress = () => {} }) => {
     sun.intensity = L.sun[1] * (1 - .80 * d) * (1 + .9 * f); sun.color.copy(sun0).lerp(cA.setRGB(1, .52, .24), d * .7).lerp(cA.setRGB(1, .93, .90), f * .6); sun.shadow.intensity = L.shadow * (1 - .80 * d);
     hemi.intensity = L.hemi[2] * (1 - .05 * d) * (1 + .35 * f); if (DUST[id]) hemi.color.copy(hemi0).lerp(cA.setRGB(...DUST[id].map(v => v / DUST[id][0] * .8)), d * .6); scene.environmentIntensity = L.env * (1 - .4 * d) * (1 + .3 * f);
     if (s) { const h = [0, 1, 2].map(i => mix(s[0][i], DUST[id][i], d * .94) * (1 + .45 * f)); scene.fog.color.setRGB(...film(h, L.exp)); scene.fog.density = hz * WX.value.y; if (fine) { scene.fog.color.setRGB(.42, .50, .62); scene.fog.density = .00016; } } }
-  function setWeather(w = {}) { for (const k in want) if (w[k] !== undefined) want[k] = k === 'flare' ? (id === 'proxima' ? Math.min(1, Math.max(0, +w[k] || 0)) : 0) : s ? Math.min(1, Math.max(0, +w[k] || 0)) : 0; }
+  function setWeather(w = {}) { for (const k in want) if (w[k] !== undefined) want[k] = s ? Math.min(1, Math.max(0, +w[k] || 0)) : 0; }
   function stepWeather(dt) { let moved = false; for (const k in want) { const e = want[k] - now[k]; if (!e) continue; moved = true; now[k] = Math.abs(e) < .002 ? want[k] : now[k] + e * (1 - Math.exp(-dt / (k === 'flare' ? calm ? 9 : 3.5 : calm ? 5 : 2.5))); } if (moved) applyWeather(); }   // eased, so nothing can flash
   applyWeather();
   // ---------- textures ----------

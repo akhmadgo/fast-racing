@@ -1,13 +1,18 @@
 {
-  "name": "planet-racers",
+  "name": "fast-racing",
   "version": "1.0.0",
   "private": true,
-  "description": "A 3D browser game with real gravity, air and terrain on Mars, the Moon, Earth, Titan and Proxima b.",
+  "description": "A 3D car racing game that runs in the browser.",
+  "homepage": "https://akhmadgo.github.io/fast-racing/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/akhmadgo/fast-racing.git"
+  },
   "license": "MIT",
   "scripts": {
     "start": "node tools/serve.cjs",
     "test": "node tools/test.cjs",
-    "test:browser": "node tests/hands.cjs shots/hands && node tests/missions.cjs shots/missions",
+    "test:browser": "node tests/hands.cjs shots/hands && node tests/ui.test.cjs shots/ui && node tests/play.cjs shots/play earth-buggy alps-lake",
     "verify": "node verify/run.cjs --all",
     "shots": "node docs/shots.cjs"
   },

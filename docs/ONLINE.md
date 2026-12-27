@@ -71,4 +71,4 @@ People in a room can learn each other's internet address, because that is how di
 
 ## Tests
 
-`node tests/net.test.cjs` plays whole races at 150 ms delay each way, jitter and 5% loss, with cheats and drop-outs. With the word `hosts` it plays the cases above. `node tests/net.browser.cjs shots/net earth-buggy` needs the internet and Chrome: three separate browser contexts join through the real service, race with real key presses, and in the second race the host closes the tab.
+`node tests/net.test.cjs` plays whole races at 150 ms delay each way, jitter and 5% loss, with cheats and drop-outs. With the word `hosts` it plays the cases above. `node tests/net.browser.cjs shots/net circuit-gp` needs the internet and Chrome: three separate browser contexts join through the real service, race with real key presses, and in the second race the host closes the tab.

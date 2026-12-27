@@ -1,12 +1,12 @@
 // Offline course finder: searches a world's real height data for routes and prints control points for js/events.js.
-// node tests/race.search.cjs loop|sprint|jump|pads <world> <vehicle> <length m> <seed> [tries] [cx cz spread] [maxSlopeDeg]
+// node tests/race.search.cjs loop|sprint <world> <vehicle> <length m> <seed> [tries] [cx cz spread] [maxSlopeDeg]
 const L = require('./race.lib.cjs'), T = G.raceTools;
 const [, , mode, world, vehicle, len, seed = 1, tries = 200, cx, cz, spread, maxS = 20] = process.argv, LEN = +len;
 const deg = 180 / Math.PI, hyp = Math.hypot;
 (async () => {
   const data = await L.worldData(world), env = L.env(world), rng = G.rng(+seed), E = 1400, C = 8, N = Math.floor(2 * E / C);
   const slope = (x, z, e = 2) => Math.atan(hyp(data.ground(x + e, z) - data.ground(x - e, z), data.ground(x, z + e) - data.ground(x, z - e)) / (2 * e)) * deg;
-  const X = i => -E + (i + .5) * C, cost = new Float32Array(N * N), lim = vehicle === 'drone' ? 60 : +maxS;
+  const X = i => -E + (i + .5) * C, cost = new Float32Array(N * N), lim = +maxS;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = X(i), z = X(j); let m = 0, h0 = data.ground(x, z), rough = 0;
     for (const [a, b] of [[0, 0], [-3, -3], [3, -3], [-3, 3], [3, 3]]) m = Math.max(m, slope(x + a, z + b));
@@ -34,7 +34,7 @@ const deg = 180 / Math.PI, hyp = Math.hypot;
   const spot = () => cx !== undefined && cx !== '-' ? [+cx + (rng() - .5) * 2 * +spread, +cz + (rng() - .5) * 2 * +spread] : [(rng() - .5) * 2 * 1050, (rng() - .5) * 2 * 1050];
 
   function judge(points, closed) {
-    const def = { vehicle, points, closed, width: vehicle === 'drone' ? 9 : 16 }, c = T.makeCourse(def, data), n = c.n;
+    const def = { vehicle, points, closed, width: 16 }, c = T.makeCourse(def, data), n = c.n;
     let kmax = 0, climb = 0, smax = 0, side = 0, lo = 1e9, hi = -1e9, turn = 0, fly = 0, block = 0, bad = 0;
     for (let i = 0; i < n; i++) {
       const j = c.ix(i + 1), g = [data.ground(c.lx[i], c.lz[i]), data.ground(c.lx[j], c.lz[j])], d = g[1] - g[0]; if (d > 0) climb += d; const sl = Math.atan(Math.abs(d) / c.ds) * deg; smax = Math.max(smax, sl); if (sl > lim - 3) bad++;
@@ -44,7 +44,7 @@ const deg = 180 / Math.PI, hyp = Math.hypot;
     }
     let close = 0; for (let i = 0; i < n; i += 4) for (let j = i + 24; j < n; j += 4) { const w = closed ? Math.min(j - i, n - j + i) : j - i; if (w > 24 && hyp(c.pts[i][0] - c.pts[j][0], c.pts[i][1] - c.pts[j][1]) < 34) close++; }
     const b = { pace: 1, brave: 1, brk: 1 }, v = T.speedPlan(c, vehicle, env, b); let t = 0, vmin = 99; for (let i = 0; i < n; i++) { t += c.ds / v[i]; vmin = Math.min(vmin, v[i]); }
-    if (vehicle !== 'drone') for (let i = 0; i < n; i++) { const w = v[i]; let x = T.landing(c, i, w, env.g); if (x > .6) fly++; }
+    for (let i = 0; i < n; i++) { const w = v[i]; let x = T.landing(c, i, w, env.g); if (x > .6) fly++; }
     return { points, L: c.L, t, v: c.L / t, vmin, kmax, climb, range: hi - lo, smax, side, turn: turn * deg, fly, block, close, bad };
   }
   const out = [];
@@ -53,36 +53,13 @@ const deg = 180 / Math.PI, hyp = Math.hypot;
     if (closed) { const m = 4 + Math.floor(rng() * 4), R = LEN / 6.283 / 1.12; for (let i = 0; i < m; i++) { const a = a0 + way * (i + (rng() - .5) * .5) / m * 6.283, r = R * (.6 + .8 * rng()); anchors.push([o[0] + Math.cos(a) * r, o[1] + Math.sin(a) * r]); } }
     else { let a = a0, p = [o[0] - Math.cos(a) * LEN * .4, o[1] - Math.sin(a) * LEN * .4]; anchors.push(p); const m = 4 + Math.floor(rng() * 2); for (let i = 0; i < m; i++) { a = a0 + (rng() - .5) * 1.9; p = [p[0] + Math.cos(a) * LEN * .9 / m, p[1] + Math.sin(a) * LEN * .9 / m]; anchors.push(p); } }
     const s = anchors.map(p => snap(p[0], p[1], 40)); if (s.some(v => v[0] > 60)) continue;
-    let path = [], ok = true; for (let i = 0; i < (closed ? s.length : s.length - 1) && ok; i++) { const p = vehicle === 'drone' ? [[s[i][1], s[i][2]], [(s[i][1] + s[(i + 1) % s.length][1]) / 2, (s[i][2] + s[(i + 1) % s.length][2]) / 2], [s[(i + 1) % s.length][1], s[(i + 1) % s.length][2]]] : astar([s[i][1], s[i][2]], [s[(i + 1) % s.length][1], s[(i + 1) % s.length][2]]); if (!p) ok = false; else path.push(...p.slice(0, -1)); if (!closed && i === s.length - 2 && p) path.push(p.at(-1)); }
+    let path = [], ok = true; for (let i = 0; i < (closed ? s.length : s.length - 1) && ok; i++) { const p = astar([s[i][1], s[i][2]], [s[(i + 1) % s.length][1], s[(i + 1) % s.length][2]]); if (!p) ok = false; else path.push(...p.slice(0, -1)); if (!closed && i === s.length - 2 && p) path.push(p.at(-1)); }
     if (!ok || path.length < 8) continue;
-    const d = vehicle === 'drone' ? 45 : 32; path = thin(relax(thin(path, closed, 12), closed, vehicle === 'buggy' ? 14 : 8), closed, d);
+    const d = 32; path = thin(relax(thin(path, closed, 12), closed, vehicle === 'buggy' ? 14 : 8), closed, d);
     if (path.some(p => Math.abs(p[0]) > 1440 || Math.abs(p[1]) > 1440)) continue;
     const r = judge(path, closed); if (r.L < LEN * .75 || r.L > LEN * 1.3) continue;
-    const drone = vehicle === 'drone';
-    r.score = Math.min(r.climb / r.L * 60, 5) + Math.min(r.turn / r.L * 8, 5) + Math.min(r.fly / r.L * 400, 3) + r.v * .12 - r.block * 3 - r.close * 1.5 - r.bad * .4 - Math.max(0, r.side - (lim - 4)) * .4 - Math.max(0, r.kmax - (drone ? .08 : vehicle === 'buggy' ? .05 : .075)) * 120;
+    r.score = Math.min(r.climb / r.L * 60, 5) + Math.min(r.turn / r.L * 8, 5) + Math.min(r.fly / r.L * 400, 3) + r.v * .12 - r.block * 3 - r.close * 1.5 - r.bad * .4 - Math.max(0, r.side - (lim - 4)) * .4 - Math.max(0, r.kmax - (vehicle === 'buggy' ? .05 : .075)) * 120;
     out.push(r);
-  }
-  if (mode === 'jump') for (let q = 0; q < +tries; q++) {     // straight run-up, natural lip, level landing
-    const o = spot(), a = rng() * 6.283, dx = Math.cos(a), dz = Math.sin(a), M = Math.round(LEN / 2), h = []; let ok = true, side = 0;
-    if (Math.abs(o[0] + dx * LEN) > 1440 || Math.abs(o[1] + dz * LEN) > 1440 || Math.abs(o[0]) > 1440 || Math.abs(o[1]) > 1440) continue;
-    for (let i = 0; i <= M && ok; i++) { h.push(data.ground(o[0] + dx * i * 2, o[1] + dz * i * 2)); if (i > 1 && Math.abs(h[i] - h[i - 1]) > 2 * Math.tan((lim + 6) / deg)) ok = false; }
-    if (!ok) continue;
-    const mu = data.surface(o[0], o[1]).mu, acc = Math.min(vehicle === 'quad' ? 4 : 5, mu * env.g * .55), top = T.LIMITS[vehicle].top; let v = 0, best = null;
-    for (let i = 1; i < M - 40; i++) {
-      const gr = (h[i] - h[i - 1]) / 2; v = Math.min(top, Math.sqrt(Math.max(0, v * v + 2 * (acc * Math.min(1, 14 / Math.max(v, 1)) - env.g * gr) * 2)));
-      const c0 = 1 / hyp(1, gr), vx = v * c0, vy = v * gr * c0; let high = 0;
-      for (let j = 1; i + j < M; j++) { const t = j * 2 / vx, y = h[i] + vy * t - .5 * env.g * t * t; high = Math.max(high, y - h[i + j]); if (y <= h[i + j]) { const s = (h[i + j] - h[i + j - 1]) / 2, into = (vx * s - vy + env.g * t) / hyp(1, s); if (high > .25 && i * 2 > 60) { const w = j * 2 - Math.max(0, into - 3) * 14; if (!best || w > best.w) best = { w, d: j * 2, into, v, at: i * 2, high }; } break; } }
-      if (best && i * 2 > best.at + 30) break;
-    }
-    if (!best) continue; const end = Math.min(LEN, best.at + best.d + 110); let rocks = 0, bump = 0;
-    for (let s = 0; s < end; s += 4) { const x = o[0] + dx * s, z = o[1] + dz * s; for (const r of data.rocks(x, z, 6) || []) if (Math.abs((r.x - o[0]) * -dz + (r.z - o[1]) * dx) < 2.6 + r.r) rocks++; side = Math.max(side, Math.atan(Math.abs(data.ground(x - dz * 4, z + dx * 4) - data.ground(x + dz * 4, z - dx * 4)) / 8) * deg); }
-    const p = []; for (let s = 0; s <= end + 1; s += end / 6) p.push([Math.round(o[0] + dx * s), Math.round(o[1] + dz * s)]);
-    out.push({ points: p, ...best, side, rocks, end, score: best.w - rocks * 6 - Math.max(0, side - 5) * 2 });
-  }
-  if (mode === 'pads') for (let q = 0; q < +tries; q++) {     // level spots for drone pads, LEN apart
-    const o = spot(), a = rng() * 6.283, o2 = [o[0] + Math.cos(a) * LEN, o[1] + Math.sin(a) * LEN]; const flat = (x, z) => { let b = [99, x, z]; for (let i = -40; i <= 40; i += 8) for (let j = -40; j <= 40; j += 8) { let m = 0; for (let e = 0; e < 8; e++) for (const rr of [0, 3, 7]) m = Math.max(m, slope(x + i + Math.cos(e * .785) * rr, z + j + Math.sin(e * .785) * rr, 1)); m += (data.rocks(x + i, z + j, 7) || []).length * 1.5; if (m < b[0]) b = [m, Math.round(x + i), Math.round(z + j)]; } return b; };
-    if ([...o, ...o2].some(v => Math.abs(v) > 1400)) continue; const A = flat(...o), B = flat(...o2), hA = data.ground(A[1], A[2]), hB = data.ground(B[1], B[2]); let top = -1e9, low = 1e9; for (let f = 0; f <= 1; f += .02) { const y = data.ground(A[1] + (B[1] - A[1]) * f, A[2] + (B[2] - A[2]) * f); top = Math.max(top, y); low = Math.min(low, y); }
-    out.push({ points: [[A[1], A[2]], [B[1], B[2]]], flat: [A[0], B[0]], dh: hB - hA, over: top - Math.max(hA, hB), under: Math.min(hA, hB) - low, score: -A[0] - B[0] + Math.min(20, Math.abs(hB - hA)) * .15 + Math.min(20, top - low) * .15 });
   }
   out.sort((a, b) => b.score - a.score);
   for (const r of out.slice(0, +process.env.TOP || 4)) { const { points, ...m } = r; console.log(Object.entries(m).map(([k, v]) => k + '=' + (Array.isArray(v) ? v.map(x => x.toFixed(1)) : v.toFixed(k === 'kmax' ? 3 : 1))).join(' ')); console.log('  ' + JSON.stringify(points)); }

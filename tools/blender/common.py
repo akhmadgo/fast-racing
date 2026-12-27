@@ -77,7 +77,7 @@ def glb(path, meshes, gz=True):
         ix = np.asarray(m['index']).ravel(); ix = ix.astype(np.uint16 if len(p) < 65536 else np.uint32); i = put(ix, 34963)
         ms.append(dict(name=name, primitives=[dict(attributes=at, indices=i)])); nodes.append(dict(name=name, mesh=len(ms) - 1, translation=[float(v) for v in mid], scale=[float(s)] * 3, **({'extras': m['extras']} if 'extras' in m else {})))
     while len(B) % 4: B.append(0)
-    j = json.dumps(dict(asset=dict(version='2.0', generator='planet-racers tools/blender'), extensionsUsed=['KHR_mesh_quantization'], extensionsRequired=['KHR_mesh_quantization'], scene=0, scenes=[dict(nodes=list(range(len(nodes))))], nodes=nodes, meshes=ms, accessors=acc, bufferViews=views, buffers=[dict(byteLength=len(B))]), separators=(',', ':')).encode()
+    j = json.dumps(dict(asset=dict(version='2.0', generator='fast-racing tools/blender'), extensionsUsed=['KHR_mesh_quantization'], extensionsRequired=['KHR_mesh_quantization'], scene=0, scenes=[dict(nodes=list(range(len(nodes))))], nodes=nodes, meshes=ms, accessors=acc, bufferViews=views, buffers=[dict(byteLength=len(B))]), separators=(',', ':')).encode()
     j += b' ' * (-len(j) % 4); o = struct.pack('<4sII', b'glTF', 2, 12 + 8 + len(j) + 8 + len(B)) + struct.pack('<I4s', len(j), b'JSON') + j + struct.pack('<I4s', len(B), b'BIN\0') + bytes(B)
     if gz: o = gzip.compress(o, 9, mtime=0)
     open(path, 'wb').write(o); print(path, len(o) // 1024, 'KB', sum(len(m['index']) // (1 if np.ndim(m['index']) > 1 else 3) for m in meshes.values()), 'triangles')
