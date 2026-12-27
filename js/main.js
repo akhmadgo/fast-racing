@@ -23,7 +23,7 @@ async function start(def, vehicle, { race = null, quali = false } = {}) {       
     await lib; if (me !== token) return;
     if (!await enter(def.world, me, p => me === token && ui.show('loading', { def, vehicle, progress: p * .85 }))) return;
     ui.show('loading', { def, vehicle, progress: .88 }); await new Promise(r => setTimeout(r, 30));
-    const d = { ...def, vehicle: vehicle || def.vehicle }, W = world.cfg, ev = G.makeEvent(d, { data: world, env: { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, seed: race?.seed ?? 7, quali: race ? race.quali : quali, host: race?.host, playerColor: '#e6542c', players: race?.players(), remote: race?.place });
+    const d = { ...def, vehicle: vehicle || def.vehicle }, W = world.cfg, ev = G.makeEvent(d, { data: world, env: { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, seed: race?.seed ?? 7, weather: race ? race.weather : G.Weather.next(d), quali: race ? race.quali : quali, host: race?.host, playerColor: '#e6542c', players: race?.players(), remote: race?.place });
     const cast = ev.units.map(u => { const model = G.makeModel(d.vehicle, { color: u.color, rider: true, world: def.world }); world.scene.add(model.root); model.root.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); return { u, v: u.vehicle, model, down: false }; });
     const r = { def, ev, cast, me: cast.find(c => c.u.player), fx: G.makeFx(world.scene, world), view: G.makeCourseView(world.scene, world, ev), shown: false, after: 0, over: null, ground: 0, net: race || null, sim: race ? -race.lead : -3 };
     run = r; cams.reset(0); begin(); frame(0); if (!world.fine) R.compile(world.scene, cam); frame(0); frame(0); world.tune?.(cam);
@@ -140,7 +140,7 @@ function loop(now) {
   } catch (e) { fail(e); if (++broken > 5) ui.toast('The game hit a problem. Reload the page to continue.', 9000); }
 }
 
-ui.on('start', ({ def, vehicle, quali }) => start(def, vehicle, { quali })); ui.on('restart', () => { if (!run) return; run.ev.restart(); begin(); audio.pause(false); });
+ui.on('start', ({ def, vehicle, quali }) => start(def, vehicle, { quali })); ui.on('restart', ({ def, again }) => { if (!run) return; if (again && def?.kind === 'race' && !run.net) { audio.pause(false); return start(run.def, run.me.v.kind); } run.ev.restart(); begin(); audio.pause(false); });
 ui.on('quit', () => { token++; drop(); audio.pause(true); }); ui.on('next', () => { token++; drop(); }); ui.on('pause', () => audio.pause(true)); ui.on('resume', () => { audio.pause(false); last = performance.now(); acc = 0; });
 ui.on('camera', () => { if (run) ui.toast(cams.next(run.me.v.kind), 1200); }); ui.on('sound', k => audio.beep(k));
 ui.on('setting', ({ key }) => { audio.volume(S.volume); audio.mute(S.muted); if (key === 'quality') size(); });

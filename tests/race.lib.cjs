@@ -8,7 +8,7 @@ const bytes = f => mine(f) || process.env.RACE_LIVE ? (fs.existsSync(path.join(R
 globalThis.G ??= {};
 const has = f => !!bytes(f);
 const load = f => { const b = bytes(f); if (b) vm.runInThisContext(b.toString('utf8'), { filename: f }); };
-['js/util.js', 'js/worlds.js', 'js/circuit.js', 'js/harbour.js', 'js/ground.js', 'js/formula.js', 'js/rivals.js', 'js/crash.js', 'js/race.js', 'js/racing.js', 'js/events.js', 'js/alps.js'].forEach(load);
+['js/util.js', 'js/weather.js', 'js/worlds.js', 'js/circuit.js', 'js/harbour.js', 'js/ground.js', 'js/formula.js', 'js/rivals.js', 'js/crash.js', 'js/race.js', 'js/racing.js', 'js/events.js', 'js/alps.js'].forEach(load);
 
 function readPng(file) {
   const b = bytes(path.relative(ROOT, path.resolve(ROOT, file))); let p = 8, w, h, bits, type; const idat = []; let pal;

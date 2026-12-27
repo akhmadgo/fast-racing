@@ -150,7 +150,7 @@ class Ground {
 
   step(dt, input) {
     const n = max(1, Math.ceil(dt / SUB - 1e-6)); this.aid(dt, input || {}); this.look(this.cx, this.cz); this.impact = 0; this.into = 0;
-    for (const w of this.wheels) { const s = this.data.surface ? this.data.surface(w.gx || this.x, w.gz || this.z) : null; if (s) { w.mu = s.mu; w.roll = s.roll; w.soft = s.soft; } }
+    for (const w of this.wheels) { const s = this.data.surface ? this.data.surface(w.gx || this.x, w.gz || this.z) : null; if (s) { w.mu = s.mu; w.roll = s.roll; w.soft = s.soft; if (this.water) { const q = min(1, this.water[this.wheels.indexOf(w)]); w.mu *= s.soft > 0.05 ? 1 - 0.1 * q : G.Weather.grip('knob', q, this.speed); } } }      // water: 0..1 under each wheel, set by js/race.js
     if (this.data.surface) G.limp?.(this);
     for (let i = 0; i < n; i++) this.sub(dt / n);
     this.after(dt);

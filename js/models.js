@@ -174,6 +174,7 @@ function topOf(g, x, z) { const P = g.attributes.position.array; let y = -1; for
 function slick(W, band, hi = 1) {                                                                       // tyre and covered rim; axle along x, +x is the outer face
   const b = new Kit(), R = .36, H = W / 2, r = .236, rx = [0, 0, -PI / 2], n = hi > 1 ? 72 : hi ? 44 : 20, ring = (p, s, m = n) => b.add(lathe(p, m), s, 0, 0, 0, ...rx);
   ring(hi ? [[R - .022, -H * .945], [R - .009, -H * .86], [R - .0035, -H * .72], [R, -H * .4], [R + .0005, 0], [R, H * .4], [R - .0035, H * .72], [R - .009, H * .86], [R - .022, H * .945]] : [[R - .02, -H * .94], [R - .003, -H * .7], [R, 0], [R - .003, H * .7], [R - .02, H * .94]], treadS);
+  if (band.wet && hi) for (let k = 0; k < (hi > 1 ? 44 : 26); k++) for (let j = -2; j <= 2; j++) b.add(box(H * .3, .006, hi > 1 ? .034 : .055).rotateY(j * -.22).translate(j * H * .37, R - Math.abs(j) * .0011, 0).rotateX((k + (j & 1) * .5) / (hi > 1 ? 44 : 26) * 2 * PI), treadS);      // rain tyre: blocks with grooves between them
   ring([[r, -H * .84], [r + .02, -H * .97], [r + .06, -H * 1.01], [R - .04, -H * .99], [R - .022, -H * .945]], rubberS);
   const wall = [[R - .022, H * .945], [R - .034, H * .985], [r + .064, H * 1.012], [r + .03, H * .99], [r + .008, H * .93], [r, H * .84]], g = lathe(wall, n), U = g.attributes.uv; b.add(g, wallS(band.c), 0, 0, 0, ...rx);      // the lettering runs around the wall
   { const o = b.t.length / 4 - U.count; for (let i = 0; i < U.count; i++) { const q = wall[i % wall.length][0], t = uvIn(SH.tyre, 1 - Math.floor(i / wall.length) / n, (q - r) / (R - .022 - r)); b.t[(o + i) * 4] = t[0]; b.t[(o + i) * 4 + 1] = t[1]; } }
@@ -275,7 +276,7 @@ G.carParts = hi => { load(); ROUND = 2; const o = { L: formula(hi), tyreF: tyre(
 function load() { if (lib) return lib; T = G.THREE; const I = .0254; lib = { quad: quad(), buggy: buggy(), shock: shocks(), rider: body() };
   lib.quad.w0 = wheel(10.5 * I, 7 * I, 5 * I + .012); lib.quad.w1 = wheel(10 * I, 10 * I, 4.5 * I + .012); lib.buggy.w0 = wheel(14.5 * I, 9 * I, 7 * I + .015, true); lib.buggy.w1 = wheel(14.5 * I, 11 * I, 7 * I + .015, true); lib.formula = formula(1); lib.formula0 = formula(0); return lib; }
 // Slicks: the coloured ring shows the rubber.
-const tyre = (f, c, hi) => lib[`tyre${f}${c}${hi}`] ||= slick(f ? .305 : .405, c === 'hard' ? silver : amber, hi);
+const tyre = (f, c, hi) => lib[`tyre${f}${c}${hi}`] ||= slick(f ? .305 : .405, c === 'hard' ? silver : c === 'wet' ? { c: 0x2f86ff, wet: true } : amber, hi);
 
 function material(color) {
   const u = { uPaint: { value: new T.Color(color) }, uTail: { value: .5 }, uHead: { value: 1 }, uDirt: { value: 0 }, uDust: { value: new T.Color(0xa8764a) } }, m = new T.MeshStandardMaterial({ vertexColors: true }); m.userData.u = u;
