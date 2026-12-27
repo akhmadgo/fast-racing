@@ -41,13 +41,13 @@ const C = G.layCircuit(D); Object.assign(C, { sea, SHORE, BAY, EAST, MOLE, wood:
 
 const E = G.WORLDS.circuit;
 G.WORLDS.harbour = { id: 'harbour', name: 'Port Velane', place: 'An invented harbour city at night', measured: false, drone: false, circuit: C,
-  blurb: 'A 3 km street circuit in a harbour city, at night under floodlights. The walls stand two metres from the road. We designed it for this game. It does not exist, and it copies no real city or track.',
+  blurb: 'A 3 km street circuit under floodlights, with a tunnel and a bridge over the bay. The walls stand two metres from the road. We designed it for this game. It does not exist, and it copies no real city or track.',
   g: E.g, rho: E.rho, a: E.a, tempC: 18, wind: 1, sun: { az: 215, el: 68 }, palette: { ink: '#0d1420', accent: '#7fe3ff' }, dust: 0x5b5f66,
   ground: { mu: .92, roll: .02, soft: .05 }, hard: [.92, .02], deep: [.92, .02], rock: null, data: { ...E.data }, build: C.build, finish: C.finish, sources: E.sources,
   estimates: ['The place is invented: the city, the road, the corner names, the buildings and every company name on the boards.', 'The road looks wet, but the tyres grip as on dry asphalt.', 'Road width (12 to 15 m), wall distance (2 to 3 m), kerb height (5 cm) and the pit lane limit (80 km/h) are our choices.', 'The floodlights are drawn as one light from above with bright patches on the road, not as hundreds of lamps.'] };
 const base = { world: 'harbour', closed: true, points: C.points, width: 12, gates: 16, needs: 0, vehicle: 'formula' };
 G.WORLDS.harbour.events = [
-  { ...base, id: 'harbour-gp', kind: 'race', name: 'Port Velane night race', brief: 'Race two laps of the harbour streets in the single-seater against five rivals.', laps: 2, rivals: [['mira', .9], ['kesi', .72], ['nadia', .55], ['rafa', .38], ['ilya', .2]], unit: 'place', medals: { gold: 1, silver: 2, bronze: 3 }, limit: 600, grid: 3, levels: { full: [.42, .3, .18, .08, 0], some: [.8, .71, .63, .55, .46], off: [.96, .88, .8, .7, .6] } },
+  { ...base, id: 'harbour-gp', kind: 'race', name: 'Port Velane night race', brief: 'Race two laps of the harbour streets in the single-seater against five rivals.', laps: 2, rivals: [['mira', .9], ['kesi', .72], ['nadia', .55], ['rafa', .38], ['ilya', .2]], unit: 'place', medals: { gold: 1, silver: 2, bronze: 3 }, limit: 600, grid: 1, levels: { full: [.42, .3, .18, .08, 0], some: [.8, .71, .63, .55, .46], off: [.96, .88, .8, .7, .6] } },
   { ...base, id: 'harbour-trial', kind: 'trial', name: 'One lap at night', brief: 'Drive one lap of the harbour streets in the single-seater as fast as you can, from a rolling start.', laps: 1, rivals: [], unit: 's', medals: { gold: 65, silver: 75, bronze: 95 }, limit: 420, flying: 300 }];
 }
 // ============================================================ drawing ============================================================
