@@ -17,7 +17,7 @@ let bad = 0, n = 0; const ok = (c, m, x = '') => { n++; if (!c) { bad++; console
   ok(tot(r => r.close) / R.length > .85, 'a car is within 3 s for most of the race', tot(r => r.close) / R.length);
   ok(tot(r => r.touches.byRival) <= 2, 'rivals do not drive into the player', tot(r => r.touches.byRival)); ok(tot(r => r.touches.rivals) <= 4, 'rivals do not drive into each other', tot(r => r.touches.rivals)); ok(tot(r => r.touches.start) <= 3, 'a clean start', tot(r => r.touches.start));
   ok(tot(r => r.passes.rivals) >= 7, 'rivals pass each other', tot(r => r.passes.rivals)); ok(by(b => b.tries) >= 14 && by(b => b.won) >= 1, 'they plan attacks', by(b => b.tries) + ' ' + by(b => b.won)); ok(tot(r => r.mistakes) >= 4 && tot(r => r.mistakes) <= 45, 'some mistakes, not many', tot(r => r.mistakes));
-  ok(R.filter(r => r.who === 'fast').every(r => r.place <= 3 && r.win > (r.assist === 'some' ? -7 : -4)), 'a fast driver is at the front, but not alone', R.filter(r => r.who === 'fast').map(r => r.place + ' ' + r.win.toFixed(1)).join()); ok(R.filter(r => r.who === 'beginner').every(r => r.win > -30), 'a beginner is not left behind');
+  ok(R.filter(r => r.who === 'fast').every(r => r.place <= 3 && r.win > -4), 'a fast driver is at the front, but not alone', R.filter(r => r.who === 'fast').map(r => r.place + ' ' + r.win.toFixed(1)).join()); ok(R.filter(r => r.who === 'beginner').every(r => r.win > -30), 'a beginner is not left behind');
   ok(R.every(r => r.news.length <= 8), 'few messages', R.map(r => r.news.length).join()); ok(worst < 1, 'nobody jumps (a finished car is parked in its box)', worst.toFixed(2));
   ok(Math.min(...R.map(r => r.ms)) < .6, 'cheap to compute', R.map(r => r.ms.toFixed(2)).join());
 

@@ -310,7 +310,7 @@ G.makeEvent = (def, opts = {}) => {
   const easier = def.levels?.[opts.assist ?? G.settings?.help]; if (easier) cast.forEach((o, i) => { o.skill = easier[i]; });       // rivals follow the driving help the player has chosen
   if (easier && def.vehicle === 'formula') { const r = G.rng(seed * 57 + 5), key = new Map(cast.map((o, i) => [o, i + (r() + r() - 1) * 5])); cast.sort((a, b) => key.get(a) - key.get(b)); }       // the favourites mostly start in front, not always
   ev.easy = opts.players ? opts.easy === true : cast.length > 0 && (opts.assist ?? G.settings?.help) === 'some';      // rivals may drive as slowly as a beginner (online the host decides, for every computer): js/rivals.js for the single-seater, tempo() above for the others
-  const slot = Math.min(ev.easy && def.vehicle === 'formula' ? 3 : def.grid ?? 2, cast.length);                // player's place on the starting grid, 0 = front
+  const slot = Math.min(ev.easy && def.narrow ? 3 : def.grid ?? 2, cast.length);                // player's place on the starting grid, 0 = front
   const mkUnit = (o, q) => { const vehicle = G.makeVehicle(def.vehicle, { data, env, seed: seed * 31 + q * 7 + 1 }); return { ...o, vehicle, grid: q }; };
   const order = cast.slice(); order.splice(slot, 0, null);
   const online = !!opts.players;
