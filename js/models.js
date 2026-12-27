@@ -353,7 +353,7 @@ function skyMap(world) { const id = SKY[world] ? world : '', q0 = id && G.WORLDS
 
 function lacquer(color, world, number) {                                                                 // the one material of a single-seater: lacquered paint, carbon fibre, rubber, cloth, visor and display
   const base = new T.Color(color), V = livery(base), low = G.settings?.quality === 'low', map = sheetOf(V, V.coat || '#' + base.getHexString(), number, low ? .5 : 1), dash = display(), own = '#' + base.getHexString(), col = [own, V.b, V.c, V.wing, V.end].map(c => new T.Color(c === own && V.coat || c));
-  const u = { uPaint: { value: col[0] }, uTail: { value: .5 }, uHead: { value: 1 }, uDirt: { value: 0 }, uDust: { value: new T.Color(0xa8764a) }, uSpin: { value: 0 }, uCol: { value: col }, uPat: { value: V.pat }, uMarks: { value: map }, uScreen: { value: dash.t } }, m = new T.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, clearcoatRoughness: .1, envMap: skyMap(world), envMapIntensity: world === '' ? 1.15 : 1 }); m.userData.u = u; m.dash = dash.draw;
+  const u = { uPaint: { value: col[0] }, uTail: { value: .5 }, uHead: { value: 1 }, uDirt: { value: 0 }, uDust: { value: new T.Color(0xa8764a) }, uSpin: { value: 0 }, uCol: { value: col }, uPat: { value: V.pat }, uMarks: { value: map }, uScreen: { value: dash.t } }, m = new T.MeshPhysicalMaterial({ vertexColors: true, clearcoat: 1, clearcoatRoughness: .1, envMap: G.WORLDS?.[world]?.carSky?.(T) || skyMap(world), envMapIntensity: world === '' ? 1.15 : 1 }); m.userData.u = u; m.dash = dash.draw;
   m.onBeforeCompile = s => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aM,aT;varying vec4 vM,vT;varying vec3 vO,vN,vU;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvM=aM;vT=aT;vO=position;vN=normal;vU=normalize(mat3(modelMatrix)*normal);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec4 vM,vT;varying vec3 vO,vN,vU;uniform vec3 uPaint,uDust,uCol[5];uniform float uTail,uHead,uDirt,uSpin,uPat;uniform sampler2D uMarks,uScreen;uniform mat3 normalMatrix;
@@ -396,7 +396,7 @@ const IN = { quad: { piv: [.13, .33, .47], arm: .33, hubIn: .1, shockTop: [.13, 
   formula: { piv: [.16, .36], piv1: [.13, .36], hubIn: .12, bars: [0, .59, -.13], tilt: -.42 } };
 
 G.makeModel = (kind, { color = 0xd9482b, rider = true, world = '', dust, number } = {}) => {
-  load(); const L = lib[kind], K = IN[kind], num = number ?? 2 + new T.Color(color).getHex() % 97, mat = kind === 'formula' ? lacquer(color, world, num) : material(color), root = new T.Group(), part = {}, all = [], P = G.SPEC && G.SPEC[kind]; mat.userData.u.uDust.value.set(dust ?? { moon: 0x77756f, earth: 0xc4b48e, titan: 0x8a4a20, circuit: 0x6f6a5c }[world] ?? 0xa8764a);
+  load(); const L = lib[kind], K = IN[kind], num = number ?? 2 + new T.Color(color).getHex() % 97, mat = kind === 'formula' ? lacquer(color, world, num) : material(color), root = new T.Group(), part = {}, all = [], P = G.SPEC && G.SPEC[kind]; mat.userData.u.uDust.value.set(dust ?? { moon: 0x77756f, earth: 0xc4b48e, titan: 0x8a4a20, circuit: 0x6f6a5c }[world] ?? G.WORLDS?.[world]?.dust ?? 0xa8764a);
   const mesh = (g, par = root, name) => { const o = new T.Mesh(g, mat); o.castShadow = o.receiveShadow = true; par.add(o); all.push(o); if (name) part[name] = o; return o; };
   const up = V3(0, 1, 0), a = V3(), b = V3(), c = V3(), q = new T.Quaternion(), debris = []; let broken = false, shown = null, band = 'soft', near = 1;
 

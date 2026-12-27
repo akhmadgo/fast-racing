@@ -2,7 +2,7 @@
 { globalThis.G ??= {};
 // On the asphalt circuit the road is painted, so there are no posts: only the start lights, and arrows on the road that show the line and when to brake.
 function circuitView(scene, data, ev) {
-  const T = G.THREE, root = new T.Group(), N = 30, guide = G.Circuit.makeGuide(ev); scene.add(root); let lastS = 0;
+  const T = G.THREE, root = new T.Group(), N = 30, guide = (data.cfg?.circuit || G.Circuit).makeGuide(ev); scene.add(root); let lastS = 0;
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute([-1.3, 0, .75, 0, 0, -.75, 0, 0, .15, 1.3, 0, .75], 3)); g.setIndex([0, 2, 1, 2, 3, 1]);
   const m = new T.MeshBasicMaterial({ transparent: true, opacity: .9, depthWrite: false, side: T.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), o = new T.InstancedMesh(g, m, N), COL = [0x37d67a, 0xffc62b, 0xff3b30].map(c => new T.Color(c)), M4 = new T.Matrix4(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(); o.frustumCulled = false; o.renderOrder = 1; for (let i = 0; i < N; i++) o.setColorAt(i, COL[0]); root.add(o);
   return { root, plumb: null,

@@ -31,6 +31,15 @@ const VIA = [[1.5, 2.5], [2.6, 11.5], [3.35, 22.8], [7.5, 12.5], [11.5, 6.5], [0
 const START_X = 230, GRID = 12, KERB = 1.5, KERB_H = .05, NEAR = 92, EDGE = 2;     // EDGE: the road mesh reaches this far behind the walls
 const PIT = { from: -372, out: -232, a: -212, b: 32, back: 58, to: 205, d: 21.25, w: 7.75, lane: 2.75, speed: 80 / 3.6, wall: 4.8, box0: -170, gap: 15 };   // s values; from/to: leaves and joins the road
 
+// ---------- hills ----------
+const h3 = (a, b, k) => { let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(k, 2147483629); n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
+const vn = (x, z, k) => { const i = floor(x), j = floor(z), u = x - i, v = z - j, a = u * u * u * (u * (u * 6 - 15) + 10), b = v * v * v * (v * (v * 6 - 15) + 10); return mix(mix(h3(i, j, k), h3(i + 1, j, k), a), mix(h3(i, j + 1, k), h3(i + 1, j + 1, k), a), b) - .5; };
+const hills = (x, z) => { const r = hypot(x - 60, z), far = step(900, 6500, r); return 7 + 20 * vn(x / 620 + 3.3, z / 620 + 8.1, 1) + 9 * vn(x / 260, z / 260, 2) + step(850, 1900, r) * (26 + 46 * vn(x / 900, z / 900, 3)) + far * (120 + 330 * vn(x / 3600 + .4, z / 3600, 4) + 90 * vn(x / 1100, z / 1100, 5)); };
+const wood = (x, z) => vn(x / 210 + 9, z / 210, 7) + .55 * vn(x / 70, z / 70 + 4, 8);                // above about 0.14: trees
+
+// Lays out one circuit from its design. Every circuit made in code uses this: Fallowmere here, the street circuit in js/harbour.js.
+// d: V, VIA, START_X, GRID, PIT, hills(x, z), and, where a circuit differs from Fallowmere: HW(s, k), W(s, side, k), wall(side, s, room, k) with wallH, face and wallStep, rest (the surface beside the road), carve(H, D, k).
+const lay = d => { const { V, VIA, START_X, GRID, PIT, hills } = d;
 const smooth = (a, sig) => {                                        // Gaussian on a closed list, metre spacing
   const n = a.length, R = Math.ceil(sig * 3), w = [], q = new Float64Array(n + 2 * R), o = new Float64Array(n); let t = 0; for (let k = -R; k <= R; k++) { const v = exp(-k * k / (2 * sig * sig)); w.push(v); t += v; }
   for (let i = 0; i < q.length; i++) q[i] = a[(i - R + n) % n]; for (let i = 0; i < n; i++) { let v = 0; for (let k = 0; k <= 2 * R; k++) v += w[k] * q[i + k]; o[i] = v / t; } return o; };
@@ -64,9 +73,9 @@ const P = (() => {
   const knots = [...C.map(c => [mid(c), c.h]), ...VIA.map(([q, h]) => { const a = mid(C[floor(q)]), b = mid(C[(floor(q) + 1) % C.length]); return [(a + (q % 1) * ((b - a + T.L) % T.L)) % T.L, h]; })].sort((a, b) => a[0] - b[0]);
   const Y = smooth(fill(s => { let j = knots.findIndex(k => k[0] > s); if (j < 0) j = 0; const a = knots[(j - 1 + knots.length) % knots.length], b = knots[j], l = (b[0] - a[0] + T.L) % T.L; return mix(a[1], b[1], ((s - a[0] + T.L) % T.L) / l); }), 38);
   const B = smooth(fill((s, i) => .058 * Math.tanh(T.K[i] * 110) * (abs(T.K[i]) > 1 / 40 ? .35 : 1)), 9);                                        // cross slope, positive: falls to the right
-  const HW = smooth(fill(s => 6.5 + max(win(s, C[0].s1, C[1].s0, 40), .5 * win(s, C[1].s0, C[1].s1, 60)) - .3 * win(s, C[8].s0, C[9].s1, 40)), 12);
+  const kit = { win, near, C, T }, HW = smooth(fill(d.HW ? s => d.HW(s, kit) : s => 6.5 + max(win(s, C[0].s1, C[1].s0, 40), .5 * win(s, C[1].s0, C[1].s1, 60)) - .3 * win(s, C[8].s0, C[9].s1, 40)), 12);
   const KA = [0, 1].map(q => smooth(fill(s => { let v = 0; for (const c of C) { const l = len(c); v = max(v, q === c.side ? win(s, c.s0 + l * .12, c.s1 - l * .06, 0) : max(win(s, c.s1 - min(14, l * .2), c.s1 + 42, 0), win(s, c.s0 - 34, c.s0 + 6, 0))); } return v; }), 2));
-  const W = [0, 1].map(q => smooth(fill(s => { let v = q ? 7 : 8; for (const c of C) if (q !== c.side) v = max(v, mix(7, c.off, win(s, c.s0 - 34, c.s1 + 42, 46, 60))); return v; }), 14));
+  kit.HW = HW; const W = [0, 1].map(q => smooth(fill(d.W ? s => d.W(s, q, kit) : s => { let v = q ? 7 : 8; for (const c of C) if (q !== c.side) v = max(v, mix(7, c.off, win(s, c.s0 - 34, c.s1 + 42, 46, 60))); return v; }), d.W ? .7 : 14));
   // the pit lane runs beside the main straight on the right
   const PD = fill(s => { const q = near(s, 0); return q < (PIT.a + PIT.b) / 2 ? mix(4.4, PIT.d, step5((q - PIT.from) / (PIT.out - PIT.from))) : mix(4.4, PIT.d, step5((PIT.to - q) / (PIT.to - PIT.back))); });
   const PW = fill(s => { const q = near(s, 0); return q < PIT.from || q > PIT.to ? 0 : mix(PIT.lane, PIT.w, min(step(PIT.out, PIT.a, q), 1 - step(PIT.b, PIT.back, q))); });
@@ -76,10 +85,10 @@ const P = (() => {
   const room = [0, 1].map(q => { const sd = q ? 1 : -1, a = fill((s, i) => { let v = 150; const x = T.X[i], z = T.Z[i], nx = -T.TZ[i] * sd, nz = T.TX[i] * sd; for (let j = i % 3; j < T.n; j += 3) { const dx = T.X[j] - x, dz = T.Z[j] - z, b = dx * nx + dz * nz; if (b > .5) { const R = (dx * dx + dz * dz) / (2 * b); if (R < v) v = R; } } return v; });
     const m = a.map((_, i) => { let v = 1e9; for (let k = -24; k <= 24; k++) v = min(v, a[T.ix(i + k)]); return v; }); return smooth(m, 11); });
   for (const q of [0, 1]) for (let i = 0; i < T.n; i++) W[q][i] = min(W[q][i], room[q][i] * .8 - HW[i]);
-  const RO = [0, 1].map(q => fill((s, i) => { let v = 0; for (const c of C) if (q !== c.side) v = max(v, (c.r < 40 ? 16 : 11) * win(s, c.s0 - 40, c.s1 + 45, 20, 30)); return max(0, min(v, W[q][i] - 6)); }));                 // asphalt run-off beyond the kerb: room for a beginner's mistake
-  const GA = [0, 1].map(q => fill((s, i) => KERB + RO[q][i] + 1.2)), GB = [0, 1].map(q => { const g = fill((s, i) => { const v = W[q][i] - 2.6 - GA[q][i]; return v > 6 && !(q && PW[i]) ? v : -1.5; }), t = smooth(g, 5); return fill((s, i) => GA[q][i] + min(t[i], max(-1, W[q][i] - 2.4 - GA[q][i]))); });   // gravel from, to
-  const E0 = [0, 1].map(q => fill((s, i) => min(q ? mix(4 + W[q][i] * .3, 42, win(s, T.L + PIT.from, PIT.to, 120)) : 5 + W[q][i] * .25, room[q][i] * .5 - HW[i] + 2)));                                       // the road plane reaches this far, then it blends into the hills
-  const E1 = [0, 1].map(q => fill((s, i) => min(E0[q][i] + 30, room[q][i] * .88 - HW[i])));
+  const RO = [0, 1].map(q => fill(d.W ? () => 0 : (s, i) => { let v = 0; for (const c of C) if (q !== c.side) v = max(v, (c.r < 40 ? 16 : 11) * win(s, c.s0 - 40, c.s1 + 45, 20, 30)); return max(0, min(v, W[q][i] - 6)); }));                 // asphalt run-off beyond the kerb: room for a beginner's mistake
+  const GA = [0, 1].map(q => fill((s, i) => KERB + RO[q][i] + 1.2)), GB = [0, 1].map(q => { const g = fill((s, i) => { const v = W[q][i] - 2.6 - GA[q][i]; return v > 6 && !(q && PW[i]) ? v : -1.5; }), t = smooth(g, 5); return fill(d.W ? (s, i) => GA[q][i] - 1 : (s, i) => GA[q][i] + min(t[i], max(-1, W[q][i] - 2.4 - GA[q][i]))); });   // gravel from, to
+  const E0 = [0, 1].map(q => fill(d.W ? (s, i) => W[q][i] + EDGE : (s, i) => min(q ? mix(4 + W[q][i] * .3, 42, win(s, T.L + PIT.from, PIT.to, 120)) : 5 + W[q][i] * .25, room[q][i] * .5 - HW[i] + 2)));                                       // the road plane reaches this far, then it blends into the hills
+  const E1 = [0, 1].map(q => fill((s, i) => d.W ? E0[q][i] + 14 : min(E0[q][i] + 30, room[q][i] * .88 - HW[i])));
   return { Y, B, HW, KA, W, PD, PW, RO, GA, GB, E0, E1, room };
 })();
 const lerpAt = (a, s) => { const q = ((s / T.ds) % T.n + T.n) % T.n, i = floor(q) % T.n; return mix(a[i], a[(i + 1) % T.n], q - floor(q)); };
@@ -88,9 +97,9 @@ const place = (s, d) => { const x = lerpAt(T.X, s), z = lerpAt(T.Z, s); let tx =
 // ---------- walls ----------
 // Two closed rings, one each side, and the pit wall. A corner's outside gets tyres, the pit side concrete, the rest guard rail.
 const WALLS = (() => {
-  const out = [], kind = (q, s, i) => { const n = near(s, 0); if (n > -330 && n < 190 && (q || n > -260)) return 'concrete'; for (const c of C) if (q !== c.side && win(s, c.s0 + 2, c.s1 + 14, 0) === 1 && P.W[q][i] > 15) return 'tyres'; return 'rail'; };
+  const out = [], kind = d.wall ? (q, s, i) => d.wall(q, s, P.W[q][i], { near, win, C }) : (q, s, i) => { const n = near(s, 0); if (n > -330 && n < 190 && (q || n > -260)) return 'concrete'; for (const c of C) if (q !== c.side && win(s, c.s0 + 2, c.s1 + 14, 0) === 1 && P.W[q][i] > 15) return 'tyres'; return 'rail'; };
   // face: how far the drawn wall stands out from its line towards the road (rail with its boards, foot of the concrete, tyre stacks); crash.js stops cars there
-  const h = { tyres: 1.05, rail: .95, concrete: 1.05 }, face = { tyres: .17, rail: .13, concrete: .29 }, rings = [0, 1].map(q => { const l = []; for (let i = 0; i < T.n - 2; i += 4) { const w = (P.HW[i] + P.W[q][i]) * (q ? 1 : -1); l.push({ x: T.X[i] - T.TZ[i] * w, z: T.Z[i] + T.TX[i] * w, s: i * T.ds, kind: kind(q, i * T.ds, i) }); } return l; });
+  const h = d.wallH || { tyres: 1.05, rail: .95, concrete: 1.05 }, face = d.face || { tyres: .17, rail: .13, concrete: .29 }, rings = [0, 1].map(q => { const l = []; for (let i = 0; i < T.n - 2; i += d.wallStep || 4) { const w = (P.HW[i] + P.W[q][i]) * (q ? 1 : -1); l.push({ x: T.X[i] - T.TZ[i] * w, z: T.Z[i] + T.TX[i] * w, s: i * T.ds, kind: kind(q, i * T.ds, i) }); } return l; });
   rings.forEach((l, q) => l.forEach((a, i) => { const b = l[(i + 1) % l.length]; out.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z, h: h[a.kind], face: face[a.kind], kind: a.kind, side: q, s: a.s }); }));
   const a = PIT.out + 6, b = PIT.back + 4, m = round((b - a) / 5), pw = lerpAt(P.HW, 0) + PIT.wall, p = []; for (let i = 0; i <= m; i++) p.push({ ...place(a + (b - a) * i / m, pw), s: a + (b - a) * i / m, kind: 'concrete' });
   for (let i = 0; i < m; i++) out.push({ x1: p[i].x, z1: p[i].z, x2: p[i + 1].x, z2: p[i + 1].z, h: 1.05, face: .36, kind: 'concrete', side: 2, s: p[i].s });
@@ -108,11 +117,6 @@ const track = (() => {
 // Points for G.EVENTS: closer together in tight corners, so the race course follows the painted road within centimetres.
 const points = (() => { const o = []; let s = 0; while (s < T.L - 5) { const p = place(s, 0); o.push([round(p.x * 1000) / 1000, round(p.z * 1000) / 1000]); s += clamp(.2 / (max(abs(lerpAt(T.K, s)), abs(lerpAt(T.K, s + 10)), abs(lerpAt(T.K, s + 20))) + .012), 5, 16); } return o; })();
 
-// ---------- hills ----------
-const h3 = (a, b, k) => { let n = Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(k, 2147483629); n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
-const vn = (x, z, k) => { const i = floor(x), j = floor(z), u = x - i, v = z - j, a = u * u * u * (u * (u * 6 - 15) + 10), b = v * v * v * (v * (v * 6 - 15) + 10); return mix(mix(h3(i, j, k), h3(i + 1, j, k), a), mix(h3(i, j + 1, k), h3(i + 1, j + 1, k), a), b) - .5; };
-const hills = (x, z) => { const r = hypot(x - 60, z), far = step(900, 6500, r); return 7 + 20 * vn(x / 620 + 3.3, z / 620 + 8.1, 1) + 9 * vn(x / 260, z / 260, 2) + step(850, 1900, r) * (26 + 46 * vn(x / 900, z / 900, 3)) + far * (120 + 330 * vn(x / 3600 + .4, z / 3600, 4) + 90 * vn(x / 1100, z / 1100, 5)); };
-const wood = (x, z) => vn(x / 210 + 9, z / 210, 7) + .55 * vn(x / 70, z / 70 + 4, 8);                // above about 0.14: trees
 
 function build() {
   const n = N * N, H = new Float32Array(n), near16 = new Int16Array(n).fill(-1), dist = new Float32Array(n).fill(NEAR * NEAR);
@@ -130,6 +134,7 @@ function build() {
   const D = H.slice();
   for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++, k++) { if (near16[k] < 0) continue; locate((i - N / 2 + .5) * S, (j - N / 2 + .5) * S, near16[k]); const hw = at2(P.HW), q = pd < 0 ? 0 : 1, out = abs(pd) - hw, a = at2(P.E0[q]), b = at2(P.E1[q]);
     if (out < b) { const h = at2(P.Y) - at2(P.B) * pd; H[k] = out <= a ? h : mix(h, H[k], step5((out - a) / (b - a))); } const e = at2(P.W[q]) + EDGE - out; D[k] = e > 3 ? H[k] - 1.2 * step(3, 8, e) - .12 : H[k]; }
+  d.carve?.(H, D, (x, z, k) => { if (near16[k] < 0) return 99; locate(x, z, near16[k]); return abs(pd) - at2(P.HW) - at2(P.W[pd < 0 ? 0 : 1]) - EDGE; });      // metres beyond the drawn road, 99 far from it
   const NF = 512, SF = 60, HF = new Float32Array(NF * NF); for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) HF[j * NF + i] = hills((i - NF / 2 + .5) * SF, (j - NF / 2 + .5) * SF);
   return { H, D, HF, near16, A, M, G0, soft: new Uint8Array(n) };
 }
@@ -170,7 +175,7 @@ function finish(w) {
   const surface = (x, z) => {
     const g = guess(x, z); if (!(g >= 0)) return SURF.grass; locate(x, z, g); const q = pd < 0 ? 0 : 1, e = abs(pd) - at2(P.HW); if (e <= 0) return SURF.asphalt;
     if (q && e < 30) { const w = at2(P.PW); if (w && abs(pd - at2(P.PD)) < w) return SURF.pit; }
-    if (e < KERB && at2(P.KA[q]) > .5) return SURF.kerb; const ro = at2(P.RO[q]); if (ro > .3 && e < KERB + ro) return SURF.asphalt; if (e > at2(P.GA[q]) && e < at2(P.GB[q])) return SURF.gravel; return SURF.grass; };
+    if (e < KERB && at2(P.KA[q]) > .5) return SURF.kerb; const ro = at2(P.RO[q]); if (ro > .3 && e < KERB + ro) return SURF.asphalt; if (e > at2(P.GA[q]) && e < at2(P.GB[q])) return SURF.gravel; return d.rest || SURF.grass; };
   // walls by 16 m squares; each square also lists what lies within 8 m of it
   const CELL = 16, map = new Map(), key = (a, b) => (a + 200) * 4096 + b + 200, none = [];
   WALLS.list.forEach(l => { for (let a = floor((min(l.x1, l.x2) - 8) / CELL); a <= floor((max(l.x1, l.x2) + 8) / CELL); a++) for (let b = floor((min(l.z1, l.z2) - 8) / CELL); b <= floor((max(l.z1, l.z2) + 8) / CELL); b++) { const k = key(a, b); if (!map.has(k)) map.set(k, []); map.get(k).push(l); } });
@@ -185,19 +190,20 @@ function finish(w) {
 }
 // Reference numbers, all estimates. mu 1 on asphalt is for an ordinary good tyre; a racing slick multiplies it. Roll 0.012: usual for car tyres on asphalt.
 const SURF = { asphalt: { mu: 1, roll: .012, soft: 0, kind: 'asphalt' }, kerb: { mu: .9, roll: .016, soft: 0, kind: 'kerb' }, pit: { mu: .98, roll: .012, soft: 0, kind: 'pit' }, grass: { mu: .5, roll: .06, soft: .25, kind: 'grass' }, gravel: { mu: .45, roll: .22, soft: .9, kind: 'gravel' } };
-
+return { points, track, T, P, C, V, WALLS, PIT, KERB, KERB_H, EDGE, GRID, place, at: lerpAt, near, win, mid, kerbShape, HALF, step, mix, h3, vn, build, finish }; };
+G.layCircuit = lay; const lap = lay({ V, VIA, START_X, GRID, PIT, hills });
 const rho = 101325 * .0289652 / (8.314462618 * 288.15);
 G.WORLDS ??= {};
 G.WORLDS.circuit = { id: 'circuit', name: 'Fallowmere', place: 'An invented circuit on Earth', measured: false, drone: false,
   blurb: 'A 5 km asphalt circuit in green hills. We designed it for this game. It does not exist, and it copies no real track.',
   g: 9.80665, rho, a: sqrt(1.4 * 8.314462618 * 288.15 / .0289652), tempC: 15, wind: 1.5, sun: { az: 205, el: 44 }, palette: { ink: '#17211a', accent: '#d8e06a' },
   ground: { mu: .5, roll: .06, soft: .25 }, hard: [.5, .06], deep: [.5, .06], rock: null,
-  data: { y0: 0, base: 0, step: .001, nf: 512, sf: 60, fbase: 0, fstep: .02, R: 6371000 }, build, finish,
+  data: { y0: 0, base: 0, step: .001, nf: 512, sf: 60, fbase: 0, fstep: .02, R: 6371000 }, build: lap.build, finish: lap.finish,
   sources: [
     { label: 'Gravity 9.80665 m/s2, the standard value: NIST', url: 'https://physics.nist.gov/cgi-bin/cuu/Value?gn' },
     { label: 'Air at sea level, 15 °C and 1013.25 hPa: standard atmosphere, NASA Glenn', url: 'https://www.grc.nasa.gov/www/k-12/airplane/atmosmet.html' }],
   estimates: ['The place is invented: the hills, the road, the corner names, the buildings and every company name on the boards.', 'Tyre grip on asphalt, kerbs, grass and gravel is an estimate, and so is the drag of the gravel.', 'Road width (12 to 15 m), kerb height (5 cm), banking (up to 6%) and the pit lane limit (80 km/h) are our choices, picked to be usual for permanent circuits.'] };
-G.Circuit = { points, track, T, P, C, V, WALLS, PIT, KERB, KERB_H, EDGE, GRID, place, at: lerpAt, near, win, mid, wood, hills, h3, vn, kerbShape, HALF, step, mix };
+G.Circuit = G.WORLDS.circuit.circuit = Object.assign(lap, { wood, hills });      // circuit on a world: its lap is made in code, so the race rules and the race screens apply
 }
 // ============================================================ drawing ============================================================
 {

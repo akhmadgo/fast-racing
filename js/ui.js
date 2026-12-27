@@ -1,6 +1,6 @@
 // Front end: planet pictures, menus, HUD, input. Vanilla DOM. See the end of the file for G.makeUI / G.readInput.
 { globalThis.G ??= {};
-const ALL = ['mars', 'moon', 'earth', 'titan', 'proxima'], IDS = [...ALL.slice(0, 4), 'circuit'];      // IDS: places with races. ALL: worlds you can walk on and travel to
+const ALL = ['mars', 'moon', 'earth', 'titan', 'proxima'], IDS = [...ALL.slice(0, 4), 'circuit', 'harbour'], paved = w => !!G.WORLDS?.[w]?.circuit;      // IDS: places with races. ALL: worlds you can walk on and travel to
 // ---------- planet pictures: a small ray-marched landscape per world, drawn once and kept as a flat picture ----------
 const FRAG = `#version 300 es
 precision highp float; out vec4 O; uniform vec2 R; uniform int W, AA, GL; uniform float SH;
@@ -53,8 +53,8 @@ vec3 globe(vec2 u){float r=length(u);if(r>1.)return vec3(-1.);vec3 n=vec3(u,sqrt
 vec3 tone(vec3 c){if(W!=1)c=c/(1.+.18*c);return pow(clamp(c,0.,1.),vec3(.86));}
 void main(){vec3 c=vec3(0);float al=0.;for(int j=0;j<AA;j++)for(int i=0;i<AA;i++){vec2 f=gl_FragCoord.xy+(vec2(i,j)+.5)/float(AA)-.5;if(GL==1){vec3 g=globe((f-R*.5)/(R.y*.485));if(g.x>=0.){c+=tone(g);al+=1.;}}else{c+=tone(land((f-.5*R)/max(R.y,R.x*.56)*2.*vec2(1.)));al+=1.;}}
  float n2=float(AA*AA);O=vec4(c/n2,al/n2);if(GL==0)O.rgb+=(h1(gl_FragCoord.xy)-.5)/200.;}`;
-const FLAT = { mars: ['#7d5035', '#cc9162', '#7a3f22', '#3a1c0f'], moon: ['#050506', '#0c0c0e', '#8b8985', '#2b2b2b'], earth: ['#3a72a8', '#cfdadb', '#d7a469', '#8b5a34'], titan: ['#8b5418', '#c98a35', '#6b451b', '#2c1c07'], proxima: ['#2a161a', '#9c4c33', '#4a2f2a', '#1d1013'], circuit: ['#4f86c4', '#c9d8e2', '#6f8a3e', '#3d4a2a'] };
-const PHOTO = { circuit: 'data/circuit/menu.jpg' };                // places shown with a picture taken in the game
+const FLAT = { mars: ['#7d5035', '#cc9162', '#7a3f22', '#3a1c0f'], moon: ['#050506', '#0c0c0e', '#8b8985', '#2b2b2b'], earth: ['#3a72a8', '#cfdadb', '#d7a469', '#8b5a34'], titan: ['#8b5418', '#c98a35', '#6b451b', '#2c1c07'], proxima: ['#2a161a', '#9c4c33', '#4a2f2a', '#1d1013'], circuit: ['#4f86c4', '#c9d8e2', '#6f8a3e', '#3d4a2a'], harbour: ['#0b1226', '#3a2c33', '#1b2a42', '#0a0f1a'] };
+const PHOTO = { circuit: 'data/circuit/menu.jpg', harbour: 'data/harbour/menu.jpg' };                // places shown with a picture taken in the game
 const Scenes = (() => {
   let gl, cv, U, bad = false, busy = false, hold = false; const cache = new Map(), queue = [];
   function init() {
@@ -95,6 +95,7 @@ const WORDS = {
   moon: { name: 'Moon', air: 'None', drive: 'You weigh a sixth of your Earth weight. Every bump can lift the wheels, and stopping takes a long time. There is no air, so drones cannot fly.' },
   earth: { name: 'Earth desert', air: 'Normal air', drive: 'Full weight on the tyres gives the shortest stops of the four worlds. Deep sand slows you down.' },
   circuit: { name: 'Fallowmere', air: 'Normal air', drive: 'Asphalt grips well, so you can brake late and corner fast. Arrows on the road turn red where you should brake. Grass and gravel slow you down.' },
+  harbour: { name: 'Port Velane', air: 'Normal air', drive: 'City streets at night, with walls beside the road. Brake at the 100 board before the sharp corners. If you miss a corner, the blue road straight ahead gives you room to stop.' },
   proxima: { name: 'Proxima b', air: 'Unknown', drive: 'Nobody has seen this ground. Everything you see here is invented.' },
   titan: { name: 'Titan', air: 'Thick, cold nitrogen', drive: 'Gravity is weaker than on the Moon, but the air is thicker than on Earth. It slows you at speed, and drones lift off with little effort.' }
 };
@@ -227,7 +228,7 @@ G.makeUI = root => {
       <dl class="facts"><div><dd class="num">${ratio(g)}</dd><dt>gravity, ${num(w.g).toFixed(2)} m/s²</dt></div><div><dd class="num">${ratio(r)}</dd><dt>${r < 1e-4 ? 'so sound does not travel here' : 'air density, ' + (w.rho < .1 ? w.rho.toFixed(3) : w.rho.toFixed(1)) + ' kg/m³'}</dt></div><div><dd class="num">${dist(stopLen(w))}</dd><dt>to stop from ${spd(50 / 3.6)} ${sunit()}, calculated</dt></div></dl>
       <button class="main" data-f data-a="world:${picked}">See ${esc(wname(picked))} events</button></div>
       <div class="pick" role="group" aria-label="Planets, drawn to the same scale">${IDS.map(i => { const [a, b] = count(i); return `<button data-a="look:${i}" id="pick-${i}" aria-pressed="${i === picked}"><span class="globe" data-g="${i}"></span><b>${esc(wname(i))}</b><span>${b ? `${a} of ${b} medals` : ''}</span></button>`; }).join('')}</div>`,
-        after() { const R = { earth: 1, mars: .532, titan: .404, moon: .2727 }; scr.querySelectorAll('.globe').forEach(async e => { if (e.dataset.g === 'circuit') return e.innerHTML = G.Circuit.badge(); const c = await Scenes.globe(e.dataset.g), v = document.createElement('canvas'), s = Math.round(e.clientWidth * R[e.dataset.g]); v.width = v.height = s * 2; v.style.cssText = `width:${s}px;height:${s}px`; const x = v.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, s * 2, s * 2); e.replaceChildren(v); }); } };
+        after() { const R = { earth: 1, mars: .532, titan: .404, moon: .2727 }; scr.querySelectorAll('.globe').forEach(async e => { if (paved(e.dataset.g)) return e.innerHTML = G.WORLDS[e.dataset.g].circuit.badge(); const c = await Scenes.globe(e.dataset.g), v = document.createElement('canvas'), s = Math.round(e.clientWidth * R[e.dataset.g]); v.width = v.height = s * 2; v.style.cssText = `width:${s}px;height:${s}px`; const x = v.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, s * 2, s * 2); e.replaceChildren(v); }); } };
     },
     events(p) {
       picked = p.world || picked; const l = eventsOf(picked), n = nextUp(picked), pts = points(), locked = l.filter(d => !open(d));
@@ -237,7 +238,7 @@ G.makeUI = root => {
     },
     brief(p) {
       const d = p.def = byId(p.def || p.id), b = best(d), w = world(d.world), roam = isRoam(d), k = p.vehicle ||= d.vehicle || d.vehicles?.[0] || 'quad', cars = (d.vehicles || ['quad', 'buggy', 'drone']).filter(i => i !== 'drone' || w.drone !== false);
-      return { cls: 'brief', h: `${topbar('Event list')}<div class="body"><div>${roam ? '' : track(d)}<h1 tabindex="-1">${esc(d.name)}</h1><p class="goal">${esc(d.brief)}</p><p class="bits">${roam ? '' : esc(sub(d)) + '. '}${esc(wname(d.world))}, gravity ${ratio(num(w.g) / 9.81).replace('Same as', 'the same as on')}.${b?.value != null ? ` Your best is ${value(d, b.value)}.` : ''}</p>${roam ? `<h2 style="margin-top:22px">Your vehicle</h2><div class="tabs cars">${cars.map(i => `<button data-a="ride:${i}" id="ride-${i}" aria-pressed="${i === k}">${veh(i)}${esc(vname(i))}</button>`).join('')}</div>${cars.includes('drone') ? '' : '<p class="bits">No drone here: there is no air for its blades to push.</p>'}` : targets(d)}<div class="acts go"><button class="main" data-f data-a="go">Start${d.world === 'circuit' && d.kind === 'race' ? ' the race' : ''}</button>${d.world === 'circuit' && d.kind === 'race' ? '<button class="q2" data-a="go:quali"><b>Qualify first</b><span>Two laps. The best one decides your starting place</span></button>' : ''}</div></div>${keysFor(k, d.world === 'circuit')}</div>` };
+      return { cls: 'brief', h: `${topbar('Event list')}<div class="body"><div>${roam ? '' : track(d)}<h1 tabindex="-1">${esc(d.name)}</h1><p class="goal">${esc(d.brief)}</p><p class="bits">${roam ? '' : esc(sub(d)) + '. '}${esc(wname(d.world))}, gravity ${ratio(num(w.g) / 9.81).replace('Same as', 'the same as on')}.${b?.value != null ? ` Your best is ${value(d, b.value)}.` : ''}</p>${roam ? `<h2 style="margin-top:22px">Your vehicle</h2><div class="tabs cars">${cars.map(i => `<button data-a="ride:${i}" id="ride-${i}" aria-pressed="${i === k}">${veh(i)}${esc(vname(i))}</button>`).join('')}</div>${cars.includes('drone') ? '' : '<p class="bits">No drone here: there is no air for its blades to push.</p>'}` : targets(d)}<div class="acts go"><button class="main" data-f data-a="go">Start${paved(d.world) && d.kind === 'race' ? ' the race' : ''}</button>${paved(d.world) && d.kind === 'race' ? '<button class="q2" data-a="go:quali"><b>Qualify first</b><span>Two laps. The best one decides your starting place</span></button>' : ''}</div></div>${keysFor(k, paved(d.world))}</div>` };
     },
     loading(p) {
       const d = byId(p.def), id = d?.world || p.world || picked, w = world(id);
@@ -248,7 +249,7 @@ G.makeUI = root => {
     },
     keys(p) { const d = byId(p.def || props.def) || {}; return { cls: 'over brief', over: true, h: `${topbar('Back')}<div class="body" style="grid-template-columns:minmax(0,1fr)"><div>${keysFor(p.kind || hud?.kind || d.vehicle)}</div></div>` }; },
     results(p) {
-      const d = p.def = byId(p.def), r = p.result || {}, m = r.medal, b = best(d), un = (p.unlocked || r.unlocked || []).map(byId).filter(Boolean), nx = p.next = (d.world === 'circuit' ? [after(d), byId(p.next)] : [byId(p.next), after(d)]).find(q => q && q.id !== d.id) || null;
+      const d = p.def = byId(p.def), r = p.result || {}, m = r.medal, b = best(d), un = (p.unlocked || r.unlocked || []).map(byId).filter(Boolean), nx = p.next = (paved(d.world) ? [after(d), byId(p.next)] : [byId(p.next), after(d)]).find(q => q && q.id !== d.id) || null;
       const up = d.medals && d.medals.gold > d.medals.bronze, ladder = ['bronze', 'silver', 'gold'], goal = d.medals && ladder[ladder.indexOf(m) + 1], gap = goal && r.value != null ? Math.abs(r.value - d.medals[goal]) : null, had = r.value != null;
       const plc = d.unit === 'place'; const head = m ? `${m[0].toUpperCase() + m.slice(1)} medal` : had ? 'No medal this time' : 'Not finished', why = p.why || r.why;
       const t = Array.isArray(r.table) ? r.table : [], me = q => q.player || q.you || q.isPlayer || /^you$/i.test(q.name);
@@ -454,7 +455,7 @@ G.makeUI = root => {
   function play(p = {}) {
     layer.querySelectorAll('.screen').forEach(e => e.remove()); scr = null; const cur0 = cur; cur = 'hud'; html.classList.remove('filming'); const free = FREE(p.def) ? p.def : !p.def && hud?.world ? hud.def : null; if (free) { html.dataset.world = free.world; if (!hud?.world || !playing || hud.def.id !== free.id || hud.world !== free.world) { hud?.el.remove(); hud = makeWorldHud(free, p.vehicle); } else if (p.vehicle) hud.setKind(p.vehicle); hud.el.hidden = false; playing = true; Scenes.hold(true); backdrop(null, false); if (cur0 !== 'hud') G.readInput.clear(); talking = hud.talking; document.activeElement?.blur?.(); if (cur0 !== 'hud') toastBox.replaceChildren(); return; }
     const def = byId(p.def) || hud?.def, kind = p.vehicle || (def && ride?.id === def.id && ride.vehicle) || def?.vehicle || hud?.kind || 'quad';
-    if (def?.world || p.world) html.dataset.world = def?.world || p.world; if (!hud || !playing || hud.def !== def || hud.kind !== kind) { hud?.el.remove(); hud = def?.world === 'circuit' && !isRoam(def) && G.makeRaceHud ? G.makeRaceHud(def, kind, { esc, kb, clock, ord, spd, sunit, dist, css, html, settings, saveSettings, wirePads, tool, snd, layer, hintBar }) : makeHud(def, kind); } hud.el.hidden = false; playing = true; Scenes.hold(true); backdrop(null, false); G.readInput.clear(); document.activeElement?.blur?.(); emit('manual', manual);
+    if (def?.world || p.world) html.dataset.world = def?.world || p.world; if (!hud || !playing || hud.def !== def || hud.kind !== kind) { hud?.el.remove(); hud = paved(def?.world) && !isRoam(def) && G.makeRaceHud ? G.makeRaceHud(def, kind, { esc, kb, clock, ord, spd, sunit, dist, css, html, settings, saveSettings, wirePads, tool, snd, layer, hintBar }) : makeHud(def, kind); } hud.el.hidden = false; playing = true; Scenes.hold(true); backdrop(null, false); G.readInput.clear(); document.activeElement?.blur?.(); emit('manual', manual);
   }
   function endPlay() { G.readInput.clear(); playing = talking = false; hud?.el.remove(); hud = null; }
   const pause = () => { if (cur !== 'hud') return; const def = hud.def; show('pause', { def, free: !!hud.world, from: hud.from }); emit('pause', { def }); }, resume = () => { play({}); emit('resume'); }, list = () => { if (hud?.world) { const { world: w, from } = hud; endPlay(); emit('quit', { world: w }); back = []; return show(from === 'explore' ? 'explore' : 'story', { world: w }); } const w = byId(props.def)?.world || picked; endPlay(); emit('quit', { world: w }); back = []; show('events', { world: w }); };
