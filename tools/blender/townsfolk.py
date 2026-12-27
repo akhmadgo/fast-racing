@@ -14,7 +14,7 @@ if '--' not in sys.argv:
 from common import *
 from mathutils import Vector, Matrix
 import bmesh
-R = np.random.default_rng(41); s = fresh(64)
+R = np.random.default_rng(41); s = fresh(32)
 w = bpy.data.worlds.new('w'); s.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (1, 1, 1, 1); w.node_tree.nodes['Background'].inputs[1].default_value = 1.0
 s.render.film_transparent = True; s.render.resolution_x, s.render.resolution_y = W, H
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); s.collection.objects.link(cam); s.camera = cam; cam.data.type = 'ORTHO'
@@ -32,7 +32,7 @@ def limb(a, b, r0, r1, m): rod(a, b, r0, r1, m); ball(a, r0, m); ball(b, r1, m)
 POSE = ['lap', 'wave', 'phone', 'lap', 'both', 'lap', 'clap', 'phone', 'wave', 'rail', 'both', 'phone', 'hips', 'fold', 'flag', 'rail', 'wave', 'walk', 'fold', 'both', 'phone', 'walk', 'flag', 'hips']
 def person(i):                                            # faces +y
     for o in made: bpy.data.objects.remove(o)
-    made.clear(); sit = i < NS; pose = POSE[i]; woman = i % 2 == 1; dress = woman and i % 4 == 3 and not sit; skin = mat('s', SKIN[int(R.integers(0, 6))], .6); top = mat('t', TOP[(i * 5) % 12], .9); leg = mat('g', LEG[int(R.integers(0, 6))], .9); hair = mat('h', HAIR[int(R.integers(0, 6))], .7)
+    made.clear(); sit = i < NS; pose = POSE[i]; woman = i % 2 == 1; short = i % 5 in (1, 3); dress = woman and i % 4 == 3 and not sit; skin = mat('s', SKIN[int(R.integers(0, 6))], .6); top = mat('t', TOP[(i * 5) % 12], .9); leg = mat('g', LEG[int(R.integers(0, 6))], .9); hair = mat('h', HAIR[int(R.integers(0, 6))], .7)
     w = (.90 if woman else 1.0) + .10 * R.random(); hip = .47 if sit else .93; shift = R.normal() * .03; c = Vector((shift, 0, hip)); ch = c + Vector((-shift * .6, .02 + R.normal() * .03, .37)); nk = ch + Vector((0, .015, .14)); hd = nk + Vector((R.normal() * .02, .03, .13))
     rod(c + Vector((0, 0, -.06)), c + Vector((0, 0, .15)), .165 * w, .135 * w, top, 1.0); rod(c + Vector((0, 0, .14)), ch + Vector((0, 0, .05)), .135 * w, .165 * w, top); ball(c + Vector((0, 0, -.03)), .165 * w, top if dress else leg, (1, .85, .8)); limb(ch + Vector((-.13 * w, 0, .06)), ch + Vector((.13 * w, 0, .06)), .072 * w, .072 * w, top); ball(ch + Vector((0, 0, .0)), .17 * w, top, (1, .72, .8)); limb(ch, nk + Vector((0, 0, .04)), .07, .05, skin)
     if woman: ball(ch + Vector((0, .07, .0)), .12, top, (1.15, .8, .7))
@@ -57,10 +57,10 @@ def person(i):                                            # faces +y
         hp = c + Vector((k * .085, 0, -.03)); st = k * .16 if pose == 'walk' else k * .03 * R.normal()
         if sit: kn = hp + Vector((k * .05, .42, .02)); ft = kn + Vector((0, .03, -.42))
         else: kn = hp + Vector((k * .02, st * .6, -.44)); ft = Vector((kn.x + k * .02, st - (.05 if pose == 'walk' else 0), .06))
-        short = R.random() < .4 or dress; limb(hp, kn, .085, .060, leg if not dress else skin); limb(kn, ft, .055, .040, skin if short else leg); ball(ft + Vector((0, .06, -.015)), .05, mat('b', (.75, .73, .7) if R.random() < .5 else (.12, .07, .04)), (.85, 1.9, .7))
+        limb(hp, kn, .085, .060, leg if not dress else skin); limb(kn, ft, .055, .040, skin if short or dress else leg); ball(ft + Vector((0, .06, -.015)), .05, mat('b', (.75, .73, .7) if i % 3 else (.12, .07, .04)), (.85, 1.9, .7))
     if dress: rod(Vector((c.x, 0, .45)), c + Vector((0, 0, .05)), .27, .14, top)
     if pose == 'phone': ball(hd + Vector((0, .27, .01)), .055, mat('p', (.01, .01, .012), .2), (1.5, .2, .8))
-    if pose == 'flag': p = ch + Vector((.19 * w + .15, .32, .28)); rod(p + Vector((0, 0, -.1)), p + Vector((.05, 0, .42)), .008, .008, mat('q', (.8, .8, .8))); [rod(p + Vector((.045 + .10 * j, 0, .36 - .02 * j)), p + Vector((.145 + .10 * j, 0, .34 - .02 * j)), .085, .085, mat('f%d' % j, [(.66, .10, .06), (.85, .8, .7), (.10, .32, .36)][j]), 1) for j in range(3)]
+    if pose == 'flag': p = ch + Vector((.19 * w + .15, .32, .28)); rod(p + Vector((0, 0, -.1)), p + Vector((.05, 0, .42)), .008, .008, mat('q', (.8, .8, .8))); [rod(p + Vector((.045 + .10 * j, 0, .36 - .02 * j)), p + Vector((.145 + .10 * j, 0, .34 - .02 * j)), .085, .085, mat('f%d' % j, [(.78, .30, .06), (.85, .8, .7), (.08, .22, .42)][j]), 1) for j in range(3)]
 sheet = np.zeros((N * H, 5 * W, 4), np.float32)
 for i in range(N):
     person(i); hgt = 1.5 if i < NS else 2.25; cam.data.ortho_scale = hgt

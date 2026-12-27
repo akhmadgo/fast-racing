@@ -20,7 +20,7 @@ const V = [
   { x: 500, z: 62, r: 34, h: 14, off: 3, name: 'Tile Works' }];
 const VIA = [[.12, 2.3], [.5, 2.2], [.88, 2.4], [3.45, 42], [7.45, 48], [8.55, 7.5], [8.8, 4.2], [10.5, 9.5]];
 const PIT = { from: -300, out: -204, a: -188, b: -6, back: 18, to: 128, d: 21.25, w: 7.75, lane: 2.75, speed: 80 / 3.6, wall: 4.8, box0: -170, gap: 13.5 };
-const EAST = 742, NORTH = -452, ROUND = 260, PORT = [-292, 452, 352, 640], MOUTH = [470, 600];      // the harbour beside the start straight: west, east, north, south; its mouth: north, south
+const EAST = 742, NORTH = -452, ROUND = 260, PORT = [-292, 452, 347, 640], MOUTH = [470, 600];      // the harbour beside the start straight: west, east, north, south; its mouth: north, south
 
 // How far out in the water a point is (m), negative on land: open sea in the east, a bay in the north, a headland on each side.
 const port = (x, z) => max(min(x - PORT[0], PORT[1] - x, z - PORT[2], PORT[3] - z), min(x - 300, 900 - x, z - MOUTH[0], MOUTH[1] - z));
@@ -293,7 +293,7 @@ const WATER = { vs: 'varying vec3 wp;void main(){vec4 w=modelMatrix*vec4(positio
   void main(){vec3 v=normalize(wp-cameraPosition);float d=distance(wp,cameraPosition),a=exp(-d*.010),b=exp(-d*.045);vec2 p=wp.xz;vec4 f=fld(p);bool in1=f.x>-98.;float depth=in1?clamp(-f.z*10.,0.,300.):300.,calm=in1&&p.x>${(-292).toFixed(1)}&&p.x<460.&&p.y>350.&&p.y<642.?.42:.85;
    vec2 n=vec2(wv(p*.045+uT*.12),wv(p*.045+20.-uT*.10))*.07*exp(-d*.0006)+vec2(wv(p*.35+uT*vec2(.5,.3)),wv(p*.35+20.-uT*vec2(.3,.5)))*.13*exp(-d*.0030)+vec2(wv(p*1.1+uT*.9),wv(p*1.1+40.-uT*.8))*.14*a+vec2(wv(p*3.6+uT*1.7),wv(p*3.6+9.-uT*1.5))*.10*b;n*=calm;
    vec3 N=normalize(vec3(n.x,1.,n.y)),r=reflect(v,N);r.y=abs(r.y)+.01;vec3 r1=normalize(vec3(r.x,r.y+.20,r.z));float fr=.04+.46*pow(1.-clamp(dot(-v,N),0.,1.),4.);vec3 deep=vec3(.006,.088,.190),sha=vec3(.030,.260,.300);vec3 c=mix(sha,deep,smoothstep(4.,70.,depth+24.*wv(p*.05)));float l=litAt(f,.2);c*=.55+.65*l;
-   vec3 sk=skyC(r1);if(in1&&d<320.)sk=mirror(vec3(p.x,.15,p.y),normalize(vec3(r.x,r.y,r.z)),sk);c=mix(c,sk,fr*.92);float sp=max(dot(r,${glv(SUN)}),0.),big=ns(p*.02+uT*.02);float tw=smoothstep(.70,.90,ns(p*1.9/(1.+d*.008)+vec2(uT*1.3,-uT))*.6+ns(p*5.3/(1.+d*.02)-vec2(uT*2.1,uT*1.7))*.5),wide=pow(max(dot(normalize(vec3(r.x,r.y*.35,r.z)),normalize(${glv([SUN[0], SUN[1] * .35, SUN[2]])})),0.),26.);c+=uSC*(pow(sp,420.)*20.+pow(sp,60.)*.35*(.5+big)+wide*(tw*4.5*exp(-d*.0007)+.06))*l;
+   vec3 sk=mix(uHo*.72,uTo,smoothstep(-.02,.45,r1.y))+uGl*.35*pow(max(dot(r1,${glv(SUN)}),0.),9.);if(in1&&d<320.)sk=mirror(vec3(p.x,.15,p.y),normalize(vec3(r.x,r.y,r.z)),sk);c=mix(c,sk,fr*.92);float sp=max(dot(r,${glv(SUN)}),0.),big=ns(p*.02+uT*.02);float tw=smoothstep(.70,.90,ns(p*1.9/(1.+d*.008)+vec2(uT*1.3,-uT))*.6+ns(p*5.3/(1.+d*.02)-vec2(uT*2.1,uT*1.7))*.5),wide=pow(max(dot(normalize(vec3(r.x,r.y*.35,r.z)),normalize(${glv([SUN[0], SUN[1] * .35, SUN[2]])})),0.),26.);c+=uSC*(pow(sp,420.)*20.+pow(sp,60.)*.35*(.5+big)+wide*(tw*5.5*exp(-d*.0006)+.02))*l;
    float foam=smoothstep(2.2,.2,depth+1.2*sin(uT*.8+wp.x*.13+wp.z*.11)+3.*wv(p*.6))*step(depth,6.)*step(.6,calm);c=mix(c,vec3(.80,.74,.64)*(.5+.5*l),foam*.7);gl_FragColor=vec4(haze(c,wp),1.);
    ${TAIL}
   }` };
