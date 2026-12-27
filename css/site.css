@@ -70,3 +70,5 @@ footer a{padding:8px 0}
  .rivals{grid-template-columns:minmax(0,1fr);gap:26px}.rivals li{display:grid;grid-template-columns:124px minmax(0,1fr);gap:0 16px;align-content:start}.rivals img{grid-row:1/3}.rivals h3{margin:12px 0 4px}
  .cap{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:86px}.cap .sh{grid-area:3/1/4/4}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.hero h1{margin-left:0;line-height:0}.hero h1 img{width:clamp(270px,37vw,600px);height:auto}
+footer img{align-self:center}

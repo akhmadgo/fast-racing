@@ -120,7 +120,7 @@ G.makeUI = root => {
     title() {
       const d = nextUp(), first = !IDS.some(w => count(w)[0]), b = best(d);
       return { cls: 'title', h: `<header class="top"><div class="r"><button data-a="nav:garage">Cars</button><button data-a="nav:sources">Real numbers</button></div></header>
-      <div class="copy"><h1 tabindex="-1">Fast Racing</h1><i class="kerb"></i>
+      <div class="copy"><h1 tabindex="-1"><img src="assets/brand/logo-stack.svg" width="689" height="330" alt="Fast Racing"></h1><i class="kerb"></i>
       <button class="race" data-f data-a="brief:${esc(d.id)}"><b>Race</b><span>${first ? `${esc(wname(d.world))}, two laps against five rivals. Start here` : `${esc(d.name)}${b?.value != null ? `. Your best: ${value(d, b.value)}` : ''}`}</span></button>
       <nav class="menu"><button data-a="nav:tracks">Tracks</button><button data-a="nav:trials">Time trials</button>${G.Net ? '<button data-a="nhost">Race friends</button>' : ''}<button data-a="nav:settings">Settings</button></nav></div>` };
     },

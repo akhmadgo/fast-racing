@@ -47,5 +47,6 @@ The trees, spectators, barriers, stands and baked light in the same folder are o
 - [three.js](https://threejs.org) 0.180, MIT.
 - [PeerJS](https://peerjs.com) 1.5.5, MIT. Loaded only when you race friends.
 - [Barlow](https://fontsource.org/fonts/barlow) font, SIL Open Font License.
+- **Logo**: made for this game. The letters are Barlow ExtraBold Italic, drawn as outlines and leaned further; the F is our own shape. Files in `assets/brand`.
 
 Sources for the facts and numbers are listed in the game under **Real numbers**.

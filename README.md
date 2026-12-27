@@ -1,17 +1,22 @@
-# Fast Racing
+<h1 align="center"><a href="https://akhmadgo.github.io/fast-racing/"><img src="docs/banner.jpg" width="1280" alt="Fast Racing. An orange single-seater at speed on an asphalt circuit"></a></h1>
 
 A free car racing game that runs in the browser. Drive a single-seater against five rivals who each race in their own way, or race your friends with a link.
 
 **[Play now](https://akhmadgo.github.io/fast-racing/)**. Nothing to install. Best in Chrome on a computer.
 
-[![Fast Racing front page: an orange single-seater at speed](docs/title.jpg)](https://akhmadgo.github.io/fast-racing/)
-
 ## The tracks
 
-| | |
+Every picture is taken in the game.
+
+| Fallowmere | Port Velane |
 |---|---|
-| ![Single-seaters at Fallowmere](data/circuit/menu.jpg) <br> **Fallowmere.** A 5 km circuit in green hills. Two-lap race with qualifying, one-lap time trial, and a buggy race. | ![Single-seaters at night in Port Velane](data/harbour/menu.jpg) <br> **Port Velane.** Harbour streets at night, between walls and through a tunnel. Two-lap race and time trial. |
-| ![A buggy on a packed snow track](data/site/alps.webp) <br> **Snow mountain.** Packed snow and ice above Zermatt, on measured heights. A buggy race down the mountain, a quad bike race over a frozen lake, and a timed run with jumps. | ![Buggies in the dunes](data/earth/menu.jpg) <br> **Glamis dunes.** Real desert dunes in California, on measured heights. A buggy race and a time trial. |
+| ![An orange single-seater in a bend at Fallowmere](data/site/circuit.webp) | ![A red and a blue single-seater side by side at night in Port Velane](data/site/harbour.webp) |
+| A 5 km circuit in green hills. Two-lap race, one-lap time trial, and a buggy race. | 3 km of harbour streets at night, between walls and through a tunnel. Two-lap race and time trial. |
+
+| Snow mountain | Glamis dunes |
+|---|---|
+| ![A blue buggy on a packed snow track below the Matterhorn](data/site/alps.webp) | ![Two buggies between sand dunes](data/site/earth.webp) |
+| Packed snow and ice above Zermatt, on measured heights. A buggy race down the mountain, a quad bike race over a frozen lake, and a timed run with jumps. | Real desert dunes in California, on measured heights. A buggy race and a time trial. |
 
 The single-seater races have start lights, qualifying, slipstream, boost, tyre wear, pit stops, penalties and damage. The snow and the desert also have free driving without a clock.
 
@@ -89,4 +94,4 @@ npm run shots         # retake the pictures from the game
 
 The code is under the [MIT licence](LICENSE). Terrain data and other material are listed in [CREDITS.md](CREDITS.md). The game was built with Claude Code.
 
-Drones and planets? Play [Planet Racers](https://akhmadgo.github.io/planet-racers/).
+Drones and planets? Play [Planet Explorers](https://akhmadgo.github.io/planet-explorers/).

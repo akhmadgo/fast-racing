@@ -12,7 +12,7 @@ const S = process.env.MORE ? JSON.parse(process.env.MORE) : [
   { n: 'friends', to: 'data/site/friends.webp', ev: 'circuit-gp', t: 16, who: 'me', pace: 1, cam: [9, .3, 2, .6, 50, 6], size: [1200, 750], q: .7 },
   ...['mira', 'kesi', 'nadia', 'rafa', 'ilya'].map(k => ({ n: k, to: `data/site/${k}.webp`, ev: 'circuit-gp', t: 26, who: k, pace: 1, cam: [7.2, 2.62, 1.1, .5, 42, -.3, -.07], size: [480, 600], q: .74 })),
   { n: 'drive', to: 'data/site/drive.jpg', ev: 'circuit-gp', t: 1e3, hud: 7, size: [1600, 900], q: .74 },      // the screen while driving
-  { n: 'harbour', to: 'data/site/harbour.webp', ev: 'harbour-gp', t: 22, who: 'me', pace: 1, cam: [9, .45, 2.1, .8, 56, 7], size: [1200, 800], q: .72, menu: 'data/harbour/menu.jpg' },
+  { n: 'harbour', to: 'data/site/harbour.webp', ev: 'harbour-gp', t: 14, who: 'mira', pace: 1, cam: [7.5, -2.75, .6, .9, 44, -1], size: [1200, 800], q: .72, menu: 'data/harbour/menu.jpg' },
   { n: 'alps', to: 'data/site/alps.webp', ev: 'alps-descent', t: 14, who: 'kesi', cam: [9, .7, 2.2, .9, 50, 4], size: [1200, 800], q: .72, menu: 'data/alps/menu.jpg' },
   { n: 'earth', to: 'data/site/earth.webp', ev: 'earth-buggy', t: 11, who: 'me', pace: 1, cam: [7.2, 2.6, 1.1, .7, 46, -1], size: [1200, 800], q: .72, menu: 'data/earth/menu.jpg' }
 ]; const LIST = S.filter(s => !names || names.includes(s.n)), mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml' };
