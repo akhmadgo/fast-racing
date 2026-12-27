@@ -29,7 +29,7 @@ const FIRE = [0, 90, 240, 330, 480, 570].map(a => a / 720);        // where in t
 // Returns { data, hz } where hz = working cycles (two turns) a second in the loop.
 function engine({ rpm, load = 1, secs = 2, seed = 1 }) {
   const R = rng(seed * 7919 + rpm), N = round(secs * rpm / 120), n = round(N * SR * 120 / rpm), P = n / N, x = new Float32Array(n), air = new Float32Array(n), ms = SR / 1000;
-  const own = FIRE.map(() => 1 + bell(R) * (load ? .05 : .16)), late = FIRE.map((_, c) => bell(R) * .004 + (c % 2 ? .28 * ms / P : 0)), rough = load ? .055 : .24, high = min(1, rpm / 11000);
+  const own = FIRE.map((_, c) => (c % 2 ? .80 : 1.16) * (1 + bell(R) * (load ? .05 : .16))), late = FIRE.map((_, c) => bell(R) * .004 + (c % 2 ? .10 * ms / P : 0)), rough = load ? .055 : .24, high = min(1, rpm / 11000);
   let drift = 0;
   for (let k = 0; k < N; k++) { drift += (bell(R) - drift) * .3;
     for (let c = 0; c < 6; c++) {

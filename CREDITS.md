@@ -14,6 +14,21 @@ The MIT licence covers the code in this repository. The material below comes fro
 
 If you own any of this material and something here is wrong, please open an issue.
 
+## Recordings in `data/sound/`
+
+All are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) by their makers on Freesound. `tools/sound/clips.sh` cut them from the site's public previews. All other sound is synthesized in `js/soundbank.js` and `js/audio.js`.
+
+| File | Recording | By |
+|---|---|---|
+| `crash`, `crash2` | [Various side swipes and metallic crashes](https://freesound.org/s/675850/) | craigsmith |
+| `debris` | [Fall debris (crash)](https://freesound.org/s/703248/) | xkeril |
+| `gravel` | [Tires on Gravel Road 1](https://freesound.org/s/251661/) | OBXJohn |
+| `scrape` | [Metal Rail Scrape Mono](https://freesound.org/s/385939/) | Pól |
+| `wrench` | [Air Impact Wrench](https://freesound.org/s/349398/) | sevenbsb |
+| `crowd` | [MLB Crowd Cheer](https://freesound.org/s/649156/) | tylermyers1992 |
+| `cheer` | [Large Crowd Screaming and Whistling](https://freesound.org/s/480725/) | craigsmith |
+| `birds` | [Single Skylark](https://freesound.org/s/387426/) | Kinoton |
+
 ## In the code
 
 - **Stars** in `js/travel.js`: [d3-celestial](https://github.com/ofrohn/d3-celestial), Copyright (c) 2015 Olaf Frohn, BSD 3-clause. The full licence text is in that file.
