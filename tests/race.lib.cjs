@@ -2,13 +2,13 @@
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 // Other builders' files are read from the last commit, never from their half-edited working copies. RACE_LIVE=1 reads the disk.
-const mine = f => /^(js\/(race|events)\.js|tests\/)/.test(f);
+const mine = f => /^(js\/(race|events|alps)\.js|tests\/)/.test(f);
 const git = (...a) => { try { return require('child_process').execFileSync('git', ['-C', ROOT, ...a], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return null; } };
 const bytes = f => mine(f) || process.env.RACE_LIVE ? (fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f)) : null) : git('show', 'HEAD:' + f);
 globalThis.G ??= {};
 const has = f => !!bytes(f);
 const load = f => { const b = bytes(f); if (b) vm.runInThisContext(b.toString('utf8'), { filename: f }); };
-['js/util.js', 'js/sim.js', 'js/worlds.js', 'js/circuit.js', 'js/harbour.js', 'js/ground.js', 'js/formula.js', 'js/rivals.js', 'js/crash.js', 'js/race.js', 'js/racing.js', 'js/events.js'].forEach(load);
+['js/util.js', 'js/sim.js', 'js/worlds.js', 'js/circuit.js', 'js/harbour.js', 'js/ground.js', 'js/formula.js', 'js/rivals.js', 'js/crash.js', 'js/race.js', 'js/racing.js', 'js/events.js', 'js/alps.js'].forEach(load);
 
 function readPng(file) {
   const b = bytes(path.relative(ROOT, path.resolve(ROOT, file))); let p = 8, w, h, bits, type; const idat = []; let pal;

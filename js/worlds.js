@@ -87,11 +87,11 @@ G.worldData = async (id, readPng = fetchPng) => {
   const H = new Float32Array(N * N), HF = new Float32Array(NF * NF), soft = new Uint8Array(N * N), d = near.data, f = far.data, plants = new Map(); let nPlants = 0;
   for (let i = 0; i < H.length; i++) { const k = i * 4, b = d[k + 2]; H[i] = D.base - D.y0 + (d[k] * 256 + d[k + 1]) * D.step; soft[i] = (b >> 4) * 17;
     const v = b & 15; if (v) { const x = (i % N - N / 2 + .5) * S + hash(i, 1, 7) * 2 - 1, z = ((i / N | 0) - N / 2 + .5) * S + hash(i, 2, 7) * 2 - 1, R = v * .15, key = (x + 4096 >> 5) * 1024 + (z + 4096 >> 5);
-      if (!plants.has(key)) plants.set(key, []); plants.get(key).push({ x, z, r: Math.max(.25, R * .45), h: R * (1 + .5 * hash(i, 3, 7)), wide: R, kind: 'shrub', seed: i }); nPlants++; } }
+      if (!plants.has(key)) plants.set(key, []); plants.get(key).push(W.plant ? W.plant(x, z, v, i) : { x, z, r: Math.max(.25, R * .45), h: R * (1 + .5 * hash(i, 3, 7)), wide: R, kind: 'shrub', seed: i }); nPlants++; } }
   // Undo rounding: move each height towards its neighbours' average, never more than half a step from the stored value. Stops 4 mm stairs from shaking the wheels.
   { const Q = H.slice(), lim = D.step * .5; for (let n = 0; n < 3; n++) { const A = H.slice(); for (let j = 1; j < N - 1; j++) for (let i = 1, k = j * N + 1; i < N - 1; i++, k++) { const m = (A[k - 1] + A[k + 1] + A[k - N] + A[k + N]) * .2 + A[k] * .2 - Q[k]; H[k] = Q[k] + (m > lim ? lim : m < -lim ? -lim : m); } } }
   for (let i = 0; i < HF.length; i++) HF[i] = D.fbase - D.y0 + (f[i * 4] * 256 + f[i * 4 + 1]) * D.fstep;
-  return lookups(W, id, H, HF, soft, plants, nPlants);
+  const w = lookups(W, id, H, HF, soft, plants, nPlants); return W.finish ? W.finish(w) : w;                                 // finish: a world with its own surfaces
 };
 function lookups(W, id, H, HF, soft, plants, nPlants, extra) {
   const D = W.data, NF = D.nf, SF = D.sf;

@@ -1,11 +1,11 @@
 const fs = require('fs'), path = require('path'), readPng = require('./readpng.cjs'); const root = path.join(__dirname, '..');
-for (const f of ['util', 'worlds']) require(path.join(root, 'js', f + '.js'));
+for (const f of ['util', 'worlds', 'race', 'events', 'alps']) require(path.join(root, 'js', f + '.js'));
 let bad = 0; const ok = (c, m) => { if (!c) { bad++; console.log('  FAIL ' + m); } };
-(async () => { for (const id of ['mars', 'moon', 'earth', 'titan', 'proxima']) { const W = G.WORLDS[id], t0 = performance.now(), w = await G.worldData(id, readPng), ms = performance.now() - t0, r = G.rng(5), P = () => (r() * 2 - 1) * 1480;
+(async () => { for (const id of ['mars', 'moon', 'earth', 'titan', 'proxima', 'alps']) { const W = G.WORLDS[id], t0 = performance.now(), w = await G.worldData(id, readPng), ms = performance.now() - t0, r = G.rng(5), P = () => (r() * 2 - 1) * 1480;
   ok(w.H.every(Number.isFinite) && w.HF.every(Number.isFinite), id + ' heights finite'); let jump = 0, lo = 1e9, hi = -1e9, sl = [], s0 = 1, s1 = 0, n = 0;
   for (let i = 0; i < 40000; i++) { const x = P(), z = P(), h = w.ground(x, z), a = r() * 6.283, d = Math.abs(w.ground(x + Math.cos(a) * .001, z + Math.sin(a) * .001) - h); jump = Math.max(jump, d); lo = Math.min(lo, h); hi = Math.max(hi, h);
-    const q = w.normal(x, z); if (Math.abs(Math.hypot(...q) - 1) > 1e-6 || !(q[1] > 0)) n++; sl.push(Math.acos(q[1]) * 57.3); const s = w.surface(x, z); s0 = Math.min(s0, s.soft); s1 = Math.max(s1, s.soft); if (!(s.mu > .3 && s.mu < 1 && s.roll > .01 && s.roll < .3 && s.soft >= 0 && s.soft <= 1)) n++; }
-  sl.sort((a, b) => a - b); ok(jump < .006, id + ' ground is continuous, biggest step over 1 mm ' + jump); ok(n === 0, id + ` normals and surface in range (${n} bad)`);
+    const q = w.normal(x, z); if (Math.abs(Math.hypot(...q) - 1) > 1e-6 || !(q[1] > 0)) n++; sl.push(Math.acos(q[1]) * 57.3); const s = w.surface(x, z); s0 = Math.min(s0, s.soft); s1 = Math.max(s1, s.soft); if (!(s.mu > (id === 'alps' ? .15 : .3) && s.mu < 1 && s.roll > .01 && s.roll < .3 && s.soft >= 0 && s.soft <= 1)) n++; }
+  sl.sort((a, b) => a - b); ok(jump < (id === 'alps' ? .012 : .006), id + ' ground is continuous, biggest step over 1 mm ' + jump); ok(n === 0, id + ` normals and surface in range (${n} bad)`);
   let seam = 0; for (let x = -1536; x < 1536; x += 7) for (const e of [[x, 1536], [x, -1536], [1536, x], [-1536, x]]) seam = Math.max(seam, Math.abs(w.ground(e[0] * .99999, e[1] * .99999) - w.ground(e[0] * 1.00001, e[1] * 1.00001))); ok(seam < .15, id + ' seam ' + seam);
   for (const [x, z] of [[9000, 200], [-20000, 9], [1e5, 1e5]]) ok(Number.isFinite(w.ground(x, z)), id + ' finite outside');
   const w2 = await G.worldData(id, readPng), A = w.rocks(100, -200, 300), key = l => l.map(o => [o.x, o.z, o.r, o.h].join()).sort().join('|'); w2.rocks(-900, 900, 500); ok(key(A) === key(w2.rocks(100, -200, 300)), id + ' rocks are the same every time');
