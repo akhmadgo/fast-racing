@@ -2,20 +2,30 @@
 (async () => {
 const STEP = 1 / 120, $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)');
 const ui = G.makeUI($('ui')), audio = G.makeAudio(), S = G.settings; G.Career.load();
-let R, cam, cams, world = null, run = null, token = 0, last = 0, acc = 0, broken = 0;
+let R, pace, cam, cams, world = null, run = null, token = 0, last = 0, acc = 0, broken = 0;
 const t = globalThis.__t = { get run() { return run; }, get world() { return world; }, ui, audio, auto: 0, speed: 1, frames: [], errors: [], input: null };
 const fail = e => { t.errors.push(String(e?.stack || e)); console.error(e); };
 const lib = import('https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js').then(m => {
-  G.THREE = m; R = t.R = new m.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' }); cam = t.cam = new m.PerspectiveCamera(62, innerWidth / innerHeight, .12, 20000); cams = t.cams = G.makeCameras(cam); R.info.autoReset = false; size();
+  G.THREE = m; R = t.R = new m.WebGLRenderer({ canvas: $('view'), antialias: false, depth: false, powerPreference: 'high-performance' }); pace = t.pace = G.makePace(R); cam = t.cam = new m.PerspectiveCamera(62, innerWidth / innerHeight, .12, 20000); cams = t.cams = G.makeCameras(cam); R.info.autoReset = false; size();
 });
 lib.catch(() => {});
-function size() { if (!R) return; const top = { low: 1, medium: 1.5, high: 2 }[S.quality] || 2; R.setPixelRatio(Math.min(devicePixelRatio || 1, top)); R.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
+function size() { if (!R) return; const most = { low: 1, medium: 1.5, high: 2 }[S.quality] || 2; pace.fit(world?.id, world?.fine ? Math.min(1.5, most) : most); R.setSize(innerWidth, innerHeight); pace.fit(world?.id); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }      // the detailed look is as sharp at 1.5 dots
 addEventListener('resize', size);
 
 function drop() { if (!run) return; const r = run; run = null; r.cast.forEach(c => c.model.dispose()); r.fx.dispose(); r.view.dispose(); r.line?.dispose(); world.clearDents(); }
-async function enter(id, me, tell) {                           // loads a world unless it is already here
-  await lib; if (me !== token) return false; if (world?.id === id && world.asked === !!G.Fine?.wanted(id)) return true; world?.dispose(); world = null; R.renderLists.dispose();
-  const w = await G.makeWorld(id, { renderer: R, onProgress: tell }); if (me !== token) { w.dispose(); return false; } world = w; return true;
+// Loads a world unless it is already here or on its way. It starts while the player reads about the race, so most of the wait is over before Play.
+let coming = null;
+function bring(id, tell) {
+  const asked = !!G.Fine?.wanted(id); if (coming && coming.id === id && coming.asked === asked) { coming.tell = tell; return coming.p; } if (coming) coming.dead = true; if (!coming && world?.id === id && world.asked === asked) return Promise.resolve();
+  const c = coming = { id, asked, tell, dead: false }; world?.dispose(); world = null; R.renderLists.dispose();
+  c.p = G.makeWorld(id, { renderer: R, onProgress: p => c.tell?.(p) }).then(w => { if (c.dead) return w.dispose(); world = w; }).finally(() => { if (coming === c) coming = null; }); return c.p;
+}
+async function enter(id, me, tell) { await lib; if (me !== token) return false; await bring(id, tell); return me === token && world?.id === id; }
+const early = ({ id, def }) => { const w = (def || G.EVENTS?.find(e => e.id === id))?.world; if (w && !navigator.connection?.saveData) setTimeout(() => lib.then(() => { if (!run && ui.screen === 'brief') bring(w).catch(() => {}); }).catch(() => {}), 350); };
+// Everything that may come into view later is drawn once now: start lights, sparks, broken bits, the other shapes of the cars.
+function warm(r) {
+  const spare = new G.THREE.Group(); for (const c of new Map(r.cast.map(c => [c.model.kind, c])).values()) for (const g of c.model.shapes?.() || []) { const o = new G.THREE.Mesh(g, c.model.material); o.position.copy(c.model.root.position); o.castShadow = o.receiveShadow = true; spare.add(o); }
+  world.scene.add(spare); world.setLights?.(5); G.warm(R, world.scene, () => { world.update(cam, focus, 0); world.update(cam, focus, 0); world.draw(cam); });      world.setLights?.(0); world.scene.remove(spare);      // update draws the mirror picture, every second time on a slow computer
 }
 async function start(def, vehicle, { race = null, quali = false } = {}) {                    // race: an online race from js/net.js
   const me = ++token; drop();
@@ -26,7 +36,7 @@ async function start(def, vehicle, { race = null, quali = false } = {}) {       
     const d = { ...def, vehicle: vehicle || def.vehicle }, W = world.cfg, ev = G.makeEvent(d, { data: world, env: { g: W.g, rho: W.rho, a: W.a, wind: W.wind }, seed: race?.seed ?? 7, quali: race ? race.quali : quali, host: race?.host, playerColor: '#e6542c', players: race?.players(), remote: race?.place });
     const cast = ev.units.map(u => { const model = G.makeModel(d.vehicle, { color: u.color, rider: true, world: def.world }); world.scene.add(model.root); model.root.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; }); return { u, v: u.vehicle, model, down: false }; });
     const r = { def, ev, cast, me: cast.find(c => c.u.player), fx: G.makeFx(world.scene, world), view: G.makeCourseView(world.scene, world, ev), shown: false, after: 0, over: null, ground: 0, net: race || null, sim: race ? -race.lead : -3 };
-    run = r; cams.reset(0); begin(); frame(0); if (!world.fine) R.compile(world.scene, cam); frame(0); frame(0); world.tune?.(cam);
+    run = r; size(); cams.reset(0); begin(); frame(0); warm(r); frame(0); pace.tune(() => world.draw(cam));
     await new Promise(q => setTimeout(q, 60)); if (me !== token) return; if (race) { race.bind(ev); net.loaded(); if (race.at == null) { ui.show('loading', { def, progress: .98, step: 'Waiting for the others to load' }); await new Promise(q => { net.onGo = q; }); if (me !== token) return; } audio.pause(false); } ui.show('play', { def, vehicle: d.vehicle }); acc = 0; last = performance.now();
   } catch (e) { fail(e); if (me === token && race) { const code = room; closeNet(); drop(); ui.show('neterr', { why: 'world', code }); } else if (me === token) { drop(); ui.show('events', { world: def.world }); ui.toast('This track did not load. Check the connection and try again.', 6000); } }
 }
@@ -42,7 +52,7 @@ const view = () => cams.state.view, eyes = () => view() === 1 && !cams.state.out
 function physics(dt) {
   const r = run, ev = r.ev, kind = r.me.v.kind; let inp = G.readInput(kind); if (ev.state === 'done') inp = null; t.input = inp; if (ev.rules) { r.me.v.assist = S.help; if (ev.run !== r.runN) begin(); }
   acc += Math.min(dt, .1) * t.speed;                             // time is never rounded; drawing blends the last two steps instead
-  let n = 0, was = r.me.v.impact || 0; while (acc >= STEP - 1e-9 && n < 12 * t.speed) { acc -= STEP; n++; for (const c of r.cast) keep(c); ev.step(STEP, t.auto ? ev.autopilot(t.auto) : inp); if (inp?.recover) inp = { ...inp, recover: false }; }
+  let n = 0, was = r.me.v.impact || 0; while (acc >= STEP - 1e-9 && n < 12 * t.speed) { acc -= STEP; n++; for (const c of r.cast) keep(c); ev.step(STEP, t.auto ? ev.autopilot(t.auto) : inp); if (inp?.recover) inp = { ...inp, recover: false }; } if (acc > STEP) acc %= STEP;      // time that could not be made up is dropped at once, not carried into the next pictures
   knocks(r, was);
 }
 function knocks(r, was) {                                      // sounds, shakes and broken cars after the steps of one frame
@@ -65,7 +75,7 @@ function frame(dt) {
   for (const c of r.cast) c.model.update(c.v, dt); raceLook(r); r.me.model.firstPerson?.(eyes());
   cams.update(dt || STEP, p, world, { calm: calm.matches, eye: r.me.model.eye }); focus.x = p.x; focus.y = p.y; focus.z = p.z;
   r.view.update(p); r.fx.update(r.cast.filter(c => !c.ghost && !c.v.gone).map(c => c.v), dt, cam); world.update(cam, focus, dt); r.ground = p.y - world.ground(p.x, p.z);
-  R.info.reset(); world.draw(cam); t.draw = { tris: R.info.render.triangles, calls: R.info.render.calls };
+  R.info.reset(); pace.begin(); world.draw(cam); pace.end(); t.draw = { tris: R.info.render.triangles, calls: R.info.render.calls };
 }
 function finish() {
   const r = run, res = r.ev.result; if (r.shown || !res || (r.after += 1 / 60) < 1.6) return; r.shown = true; const c = G.Career.record(r.def.id, res); if (res.medal) audio.beep(res.medal); r.over = c;
@@ -81,7 +91,7 @@ function netSteps(to, inp) {
   acc = Math.max(0, to - r.sim);
 }
 function netFrame(now, dt) {
-  const r = run, to = r.net.time(now); if (to == null || !['hud', 'pause', 'keys', 'settings', 'netresults'].includes(ui.screen)) return; t.frames.push(dt * 1000); if (t.frames.length > 1200) t.frames.shift();
+  const r = run, to = r.net.time(now); if (to == null || !['hud', 'pause', 'keys', 'settings', 'netresults'].includes(ui.screen)) return; t.frames.push(dt * 1000); if (t.frames.length > 1200) t.frames.shift(); pace.step(dt * 1000, 0);
   const was = r.me.v.impact || 0, inp = ui.playing && !r.ev.result ? G.readInput(r.me.v.kind) : null; t.input = inp; net.setAway(!ui.playing && !r.ev.result); netSteps(Math.max(to, r.sim), inp); knocks(r, was);
   for (const c of r.cast) c.model.root.visible = !c.u.gone; blended(() => { frame(dt); nameTags(); }); if (ui.playing) { const e = cam.matrixWorld.elements; ui.hud({ event: r.ev, height: r.ground, camYaw: Math.atan2(e[8], e[10]), input: inp }); }
   audio.set({ vehicles: r.cast.filter(c => !c.u.gone).map(c => c.v), player: r.me.v, camera: cam, world, event: r.ev });
@@ -129,20 +139,21 @@ ui.on('netLobby', () => { if (!net?.room) return; token++; if (run?.net) run.net
 addEventListener('pagehide', () => { try { net?.leave(); } catch {} }); addEventListener('hashchange', () => { const c = G.Net.readCode(location.hash); if (c && !(net && c === room)) joinRoom(c); });
 Object.defineProperty(t, 'net', { get: () => net }); Object.defineProperty(t, 'invite', { get: () => invite });
 
+let work = 0;
 function loop(now) {
-  requestAnimationFrame(loop); const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; if (broken > 5 || !run) return;
+  requestAnimationFrame(loop); const t0 = performance.now(), dt = Math.min(.1, (now - last) / 1000 || 0); last = now; if (broken > 5 || !run) return;
   try {
     if (run?.net) { if (!document.hidden) netFrame(now, dt); broken = 0; return; }
     const on = ui.playing || ui.screen === 'results'; if (!on || document.hidden) return; t.frames.push(dt * 1000); if (t.frames.length > 1200) t.frames.shift();
-    physics(dt); if (!run) return; blended(() => frame(dt));
+    pace.step(dt * 1000, work); physics(dt); if (!run) return; blended(() => frame(dt));
     if (ui.playing) { const p = run.me.v, e = cam.matrixWorld.elements; ui.hud({ event: run.ev, height: run.ground, camYaw: Math.atan2(e[8], e[10]), input: t.input }); }
     audio.set({ vehicles: run.cast.filter(c => !c.ghost && !c.v.gone).map(c => c.v), player: run.me.v, camera: cam, world, event: run.ev }); if (run.ev.state === 'done') finish(); broken = 0;
-  } catch (e) { fail(e); if (++broken > 5) ui.toast('The game hit a problem. Reload the page to continue.', 9000); }
+  work = performance.now() - t0; } catch (e) { fail(e); if (++broken > 5) ui.toast('The game hit a problem. Reload the page to continue.', 9000); }
 }
 
 ui.on('start', ({ def, vehicle, quali }) => start(def, vehicle, { quali })); ui.on('restart', () => { if (!run) return; run.ev.restart(); begin(); audio.pause(false); });
 ui.on('quit', () => { token++; drop(); audio.pause(true); }); ui.on('next', () => { token++; drop(); }); ui.on('pause', () => audio.pause(true)); ui.on('resume', () => { audio.pause(false); last = performance.now(); acc = 0; });
-ui.on('camera', () => { if (run) ui.toast(cams.next(run.me.v.kind), 1200); }); ui.on('sound', k => audio.beep(k));
+ui.on('pickEvent', early); ui.on('next', early); ui.on('camera', () => { if (run) ui.toast(cams.next(run.me.v.kind), 1200); }); ui.on('sound', k => audio.beep(k));
 ui.on('setting', ({ key }) => { audio.volume(S.volume); audio.mute(S.muted); if (key === 'quality') size(); });
 const wake = () => { audio.start(); audio.volume(S.volume); audio.mute(S.muted); if (ui.playing) audio.pause(false); }; addEventListener('pointerdown', wake); addEventListener('keydown', wake);
 document.addEventListener('visibilitychange', () => audio.pause(document.hidden || !ui.playing));
