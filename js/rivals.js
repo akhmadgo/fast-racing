@@ -6,7 +6,7 @@
 // those of the player. Everything follows from the seed and from what happens on the road, so it also works online, where the host thinks for all rivals.
 //   goal, pull   where it wants to be on the road (metres right of the middle) and how much it wants that. null: the racing line
 //   pace         0..1, how much of the grip it uses. alone on the road 0.2 laps in about 101 s, 0.5 in 90 s, 0.95 in 79 s
-//                with "some" help down to -1, for races against a person who drives slowly: brakes early and is slow in bends, but not on a straight
+//                with "some" help down to -2, for races against a person who drives slowly: brakes early and is slow in bends, but not on a straight
 //   out          seconds before reaching a slower car at which it pulls out
 //   boost        'go' use it now, 'save' keep it, null as usual
 //   mode         '', 'follow', 'attack', 'outside', 'switch', 'defend': for tests and messages
@@ -31,20 +31,20 @@ const DRIVERS = G.RIVALS = {
   ilya:  { spread: .03, place: 1.2, attack: .45, run: 3, late: 0, side: 0, cut: .5, defend: 0, room: .5, slip: .006, nerve: .7, slow: 0, fast: 0, hands: .5 }             // careful: leaves room, passes only when it is easy
 };
 const PACE = G.RIVAL_PACE = { range: .36, up: .45, start: .14, gap: .1, catch: .11, most: .32, day: 2.8, field: 1.2, give: 4.2, end: 900, hunt: .12, calm: .4 };      // range, up: most that the pace follows the player below and above the rival's own level. gap, catch: pace for every second ahead of its place and behind it, at most "most". end: over the last metres nobody waits for anybody. give: seconds less for a person who drives slowly, and more for a fast one. day, field: seconds by which a good or bad day moves the place of one rival, and of all of them together. hunt: extra pace to catch a car less than 3 s ahead
-const CALM = { lat: .24, slow: .62, brk: .16 };      // pace -1, only in races with "some" help (ev.easy): shares of the grip in bends, in hairpins and on the brakes of somebody who drives a fast car for the first time
+const CALM = { lat: .21, slow: .6, brk: .24 }, CRAWL = { lat: .135, slow: .45, brk: .17 };      // pace -1 and -2, only in races with "some" help (ev.easy): shares of the grip in bends, in hairpins and on the brakes of somebody who drives a fast car for the first time
 const NEWS = { rest: 12, first: 16, again: 50 };
 
 // ---------- the road, once for a course ----------
 // plans: three speed plans, pace 0, 0.5 and 1. bends: places worth a pass, each with where braking starts, the turn-in, the slowest point and the way out (stations).
 G.rivalRoad = (c, env) => {
-  if (c.minds) return c.minds; const { n, ix, ds } = c, plan = w => G.formulaPlan(c, env, { pace: 1, lat: .49 + .51 * w, slow: .94 + .06 * w, brk: .34 + .66 * w }), plans = [plan(0), plan(.5), plan(1)], P = plans[1], calm = G.formulaPlan(c, env, { pace: 1, ...CALM });
+  if (c.minds) return c.minds; const { n, ix, ds } = c, plan = w => G.formulaPlan(c, env, { pace: 1, lat: .49 + .51 * w, slow: .94 + .06 * w, brk: .34 + .66 * w }), plans = [plan(0), plan(.5), plan(1)], P = plans[1], calm = G.formulaPlan(c, env, { pace: 1, ...CALM }), crawl = G.formulaPlan(c, env, { pace: 1, ...CRAWL });
   const reach = (p, q) => { const v = p.slice(), a = s => min(7 + 4 * q, 630e3 * .95 * (.6 + .2 * q) / (800 * max(s, 10))) - .5 * (env.rho || 0) * 1.3 * s * s / 800; for (let t = 0; t < 2 * n; t++) { const i = ix(t), j = ix(t + 1); v[j] = min(v[j], sqrt(v[i] ** 2 + 2 * ds * max(a(v[i]), 0))); } return v; }, quick = plans.map(reach), slow = reach(calm, 0);      // what a car really reaches, out of the bends too
   const bends = [], m = k => round(k / ds); let last = -1e9;
   for (let i = 0; i < n; i++) { let low = true; for (let k = -m(75); k <= m(75) && low; k++) if (P[ix(i + k)] < P[i] || P[ix(i + k)] === P[i] && k < 0) low = false; if (!low || i - last < m(80)) continue;
     let from = i, top = P[i]; for (let k = 1; k < m(420); k++) { const v = P[ix(i - k)]; if (v > top + .02) { top = v; from = i - k; } else if (k * ds > 160 && v < top - 12) break; } const drop = top - P[i]; if (drop < 9) continue;
     let turn = from; while (turn < i && abs(c.k[ix(turn)]) < .0045) turn++; let to = i + m(20); while (to < i + m(110) && abs(c.k[ix(to)]) > .003) to++; let run = 0; while (run < m(700) && P[ix(from - run)] > top * .93) run++;
     bends.push({ from, turn, apex: i, to, dir: sign(c.k[ix(turn)]) || 1, drop, v: P[i], run: run * ds, n: bends.length }); last = i; }
-  return c.minds = { plans, quick, bends, calm, slow };
+  return c.minds = { plans, quick, bends, calm, crawl, slow };
 };
 
 // ---------- what everybody can see: how the others drive ----------
@@ -57,7 +57,7 @@ G.rivalWatch = (ev, road) => {
     for (const u of ev.units) { if (u.gone || u.finished || u.vehicle.state === 'crashed' || u.pit?.in) continue; const o = W.of(u), i = u.i, s = u.along, [lo, , hi] = road.quick;
       if (person(u) && u.s > road.bends[0].to * ds && s > (ev.easy ? .2 : .35) * lo[i] && abs(u.lat) < c.hw + 2) {       // behind another car a person cannot show more than its pace, so clear road counts for more
         const d = s * h, k = Math.exp(-d / 1600), add = q => { q.A = q.A * k + h; q.L = q.L * k + d / lo[i]; q.H = q.H * k + d / hi[i]; q.C = q.C * k + d / road.slow[i]; q.d += d; return q.d > (ev.easy ? 120 : 350) ? ev.easy && q.A > q.L ? max(-1.5, (q.L - q.A) / max(q.C - q.L, .1)) : clamp((q.L - q.A) / max(q.L - q.H, .1), -.3, 1.2) : null; }, jam = ev.units.some(q => q !== u && !q.gone && q.s > u.s && q.s - u.s < 12 + s * .7);
-        o.any = add(o.all); if (!jam) o.free = add(o.clear); const w = o.free == null ? o.any == null ? null : o.any + .05 : max(o.free, o.any); o.w = w == null ? null : max(w, (o.w ?? -1) - (ev.easy ? .005 : .003) * h); }      // held up or off the road for a while: still the same driver
+        o.any = add(o.all); if (!jam) o.free = add(o.clear); const w = o.free == null ? o.any == null ? null : o.any + .05 : max(o.free, o.any); o.w = w == null ? null : max(w, (o.w ?? -1) - (ev.easy ? o.all.d < 1300 ? .03 : .005 : .003) * h); }      // held up or off the road for a while: still the same driver
       let b = road.bends.findIndex(b => { const k = c.ix(i - b.from); return k <= b.apex - b.from + 4; });
       if (b !== o.b) { if (o.b >= 0 && o.en) { const B = road.bends[o.b], e = o.e / o.en, a = o.low / road.plans[1][c.ix(B.apex)]; o.entry[o.b] = o.entry[o.b] ? (o.entry[o.b] + e) / 2 : e; o.apex[o.b] = o.apex[o.b] ? (o.apex[o.b] + a) / 2 : a; } o.b = b; o.e = o.en = 0; o.low = 1e9; }
       if (b >= 0) { o.e += s / road.plans[1][i]; o.en++; o.low = min(o.low, s); } }
@@ -68,7 +68,7 @@ G.rivalWatch = (ev, road) => {
 // ---------- one rival ----------
 G.rivalMind = (ev, unit, style, rng) => {
   const who = DRIVERS[unit.driver] ? unit.driver : unit.id, D = DRIVERS[who]; if (!D || !ev.course.closed || !ev.racing) return null;
-  const c = ev.course, road = G.rivalRoad(c, ev.env), v = unit.vehicle, S = ev.seen && (ev.total ? ev.seen.t >= 0 : ev.seen.t < 0) ? ev.seen : G.rivalWatch(ev, road), name = unit.name.split(' ')[0], base = unit.skill, [P0, P1, P2] = road.plans, hw = c.hw, floor = ev.easy ? -1.35 : 0, rate = ev.easy ? .06 : .03;
+  const c = ev.course, road = G.rivalRoad(c, ev.env), v = unit.vehicle, S = ev.seen && (ev.total ? ev.seen.t >= 0 : ev.seen.t < 0) ? ev.seen : G.rivalWatch(ev, road), name = unit.name.split(' ')[0], base = unit.skill, [P0, P1, P2] = road.plans, hw = c.hw, floor = ev.easy ? -2 : 0, rate = ev.easy ? .06 : .03;
   const luck = () => clamp((rng() + rng() + rng() - 1.5) * 1.63, -2, 2), day = luck(), slowDay = luck() * .04, fastDay = luck() * .04, launch = rng();      // good and bad days: overall, in slow and in fast bends, off the line
   const gift = road.bends.map(b => (b.v < 40 ? D.slow + slowDay : D.fast + fastDay) + (rng() - .5) * .07);              // good at some bends, less good at others: this is what makes chances
   const M = { D, name, goal: null, pull: 0, pace: base, top: 98, gas: 1, out: 4, boost: null, mode: '', extra: D.room, hands: D.hands, wide: 0, mistakes: 0, tries: 0, won: 0, covers: 0, pressure: 0, foe: null };
@@ -76,7 +76,7 @@ G.rivalMind = (ev, unit, style, rng) => {
   const tell = (text, u, once) => {                                                                    // to the person it is about: here, or by way of js/net.js to a guest
     if (!u || !S.person(u) || ev.total < NEWS.first || ev.state !== 'running') return; const N = S.news.get(u) || { t: -99, said: {} }; if (ev.total - N.t < NEWS.rest || N.said[text] > (once ? 0 : ev.total - NEWS.again)) return;
     N.said[text] = N.t = ev.total; S.news.set(u, N); if (u.player) ev.rivalNews = { text, t: ev.total }; else ev.rivalNewsFor[u.id] = { text, t: ev.total }; };
-  M.speed = i => { i = c.ix(i); const p = M.pace; return min(M.top, p < 0 ? P0[i] + (road.calm[i] - P0[i]) * -p : p < .5 ? P0[i] + (P1[i] - P0[i]) * p * 2 : P1[i] + (P2[i] - P1[i]) * (p - .5) * 2); };
+  M.speed = i => { i = c.ix(i); const p = M.pace; return min(M.top, p < -1 ? road.calm[i] + (road.crawl[i] - road.calm[i]) * (-1 - p) : p < 0 ? P0[i] + (road.calm[i] - P0[i]) * -p : p < .5 ? P0[i] + (P1[i] - P0[i]) * p * 2 : P1[i] + (P2[i] - P1[i]) * (p - .5) * 2); };
   const inside = (b, u) => hw - 1.2 - b.dir * u.lat - 1.05;                                            // free road on the inside of a car, metres
 
   M.think = (h, near) => {
@@ -90,7 +90,7 @@ G.rivalMind = (ev, unit, style, rng) => {
 
     // pace: that of the person it races, with its own place around it, never far from its own level
     let H = null, hd = 1e18; if (race) for (const u of ev.units) if (S.person(u) && !u.gone && !u.left && !u.finished) { const d = abs(u.s - unit.s); if (d < hd) { hd = d; H = u; } }
-    let want = base + D.spread, ease = 0; if (H) { const o = S.of(H), gap = (unit.s - H.s) / 48, left = ev.laps * L - unit.s, known = o.w == null ? 0 : ev.easy ? clamp((o.all.d - 120) / 380, 0, 1) : clamp((o.all.d - 300) / 1200, 0, 1); want = first * (1 - known) + (known ? (o.w + D.spread) * known : 0); if (left > PACE.end) { const far = place - PACE.give * clamp((.6 - (o.w ?? .35)) / .4, -.5, ev.easy ? 1.2 : .8) - gap; if (tb < 1.5) ease = clamp(-far / 2.5, 0, 1) * (B.me ? 1 : .6); want += clamp((far - clamp(far, -.5, .5)) * (far > 0 ? PACE.catch : PACE.gap), ev.easy ? -.4 : -PACE.most, ev.easy ? .45 : .22); } else want += .03; }
+    let want = base + D.spread, ease = 0; if (H) { const o = S.of(H), gap = (unit.s - H.s) / 48, left = ev.laps * L - unit.s, known = o.w == null ? 0 : ev.easy && o.w < 0 ? clamp((o.all.d - 120) / 380, 0, 1) : clamp((o.all.d - 300) / 1200, 0, 1); want = first * (1 - known) + (known ? (o.w + D.spread) * known : 0); if (left > PACE.end) { const far = place - PACE.give * clamp((.6 - (o.w ?? .35)) / .4, -.5, ev.easy ? 1.9 : .8) - gap; if (tb < 1.5) ease = clamp(-far / 2.5, 0, 1) * (B.me ? 1 : .6); want += clamp((far - clamp(far, -.5, .5)) * (far > 0 ? PACE.catch : PACE.gap), ev.easy ? -.6 : -PACE.most, ev.easy ? .45 : .22); } else want += .03; }
     if (A && race) want += PACE.hunt * D.attack * clamp(1.5 - A.ahead / sp / 2, 0, 1);
     want = clamp(want + form, ev.easy ? floor : max(0, base - PACE.range + D.spread * .6), min(1, base + PACE.up + D.spread * .6 + (ev.easy ? .18 : 0))); w += clamp(want - w, -rate * dt, rate * (ev.easy ? 1.6 : 1) * dt);
 
@@ -129,7 +129,7 @@ G.rivalMind = (ev, unit, style, rng) => {
     if (ease && !act) { if (toTurn < 0 && toApex > -10) more -= .1 * ease; if (!slip && late && !near.some(u => abs(u.ahead) < 11 && abs(u.lat - unit.lat) > 1)) M.wide = -(toApex < 0 ? b.dir : p.dir) * 1.8 * late; }
     if (race && !calm && toBrake < 0) more += .15;      // the first bend: no waiting about, or the queue grows
     const in1 = toBrake < 60 ? gift[b.n] : 0; let goal = clamp(w + in1 + more, floor, 1); if (B?.me && tb < 1.1 && toApex > 0 && !slip) goal = max(goal, min((S.of(B.u).w ?? base) + (toBrake < 90 ? .22 : .08), base + PACE.up));      // never brakes early in front of a person who is close behind
-    M.pace += clamp(goal - M.pace, -1.2 * dt, 1.2 * dt); M.base = w; { const p = max(0, M.pace); const go = !!act && M.boost === 'go'; M.top = go ? 98 : 98 * (.76 + .24 * p); M.gas = calm ? go ? 1 : (.6 + .4 * p) * (1 - .5 * late) : ev.total < .05 + .35 * launch ? 0 : toApex < 0 ? .95 : (.5 + .5 * (ev.easy ? 1 : base)) * (.85 + .15 * (1 - launch)); }     // a slower driver is gentler on the gas and lifts earlier at the end of a straight, except in a fight. Everybody is careful at the start
+    M.pace += clamp(goal - M.pace, -1.2 * dt, 1.2 * dt); M.base = w; { const p = max(0, M.pace); const go = !!act && M.boost === 'go'; M.top = go || ev.easy ? 98 : 98 * (.76 + .24 * p); M.gas = calm ? go ? 1 : ev.easy ? 1 - .4 * late : (.6 + .4 * p) * (1 - .5 * late) : ev.total < .05 + .35 * launch ? 0 : toApex < 0 ? .95 : (.5 + .5 * (ev.easy ? 1 : base)) * (.85 + .15 * (1 - launch)); }     // a slower driver is gentler on the gas and lifts earlier at the end of a straight, except in a fight. Everybody is careful at the start
   };
   M.slipping = () => !!slip; M.news = tell; return M;
 };
