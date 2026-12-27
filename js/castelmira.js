@@ -15,7 +15,7 @@ const V = [
   { x: -330, z: -170, r: 50, h: 53, off: 3, name: 'Clock Tower' },
   { x: -170, z: -340, r: 60, h: 63, off: 5, name: 'Belvedere' },                     // the viewpoint over the bay
   { x: 130, z: -366, r: 160, h: 62, off: 5, name: 'Cypress' },
-  { x: 700, z: -230, r: 260, h: 25, off: 12, name: 'Long Fall' },                    // the fast sweep down to the sea
+  { x: 700, z: -230, r: 330, h: 25, off: 16, name: 'Long Fall' },                    // the fast sweep down to the sea
   { x: 700, z: 215, r: 15.5, h: 4.6, off: 4, run: 64, name: 'Viaduct Hairpin' },
   { x: 500, z: 62, r: 34, h: 14, off: 3, name: 'Tile Works' }];
 const VIA = [[.12, 2.3], [.5, 2.2], [.88, 2.4], [3.45, 42], [7.45, 48], [8.55, 7.5], [8.8, 4.2], [10.5, 9.5]];
