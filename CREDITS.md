@@ -50,3 +50,7 @@ The trees, spectators, barriers, stands and baked light in the same folder are o
 - **Logo**: made for this game. The letters are Barlow ExtraBold Italic, drawn as outlines and leaned further; the F is our own shape. Files in `assets/brand`.
 
 Sources for the facts and numbers are listed in the game under **Real numbers**.
+
+## Trailer
+
+Filmed in the game with extra cameras and lens effects. The music is our own, made in code. The commentary is synthetic: the voices were invented from a written description with [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) 1.7B, Apache 2.0, on our own computer. No recording of a person was used. Crowd sounds are the game's CC0 recordings above.
